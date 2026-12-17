@@ -1,2 +1,8 @@
-// Sealed Room: Universal AI Wand Engine (Create / Edit / Base On) (Target: Phase 1)
-export const WANDS_MODULE_STATUS = 'planned-phase-1' as const;
+export type { EntityTypeOption, WandModalProps } from './WandModal';
+export { WandModal } from './WandModal';
+export type { WandEntitySnapshot, WandGenerateParams, WandMode } from './types';
+export {
+  buildWandMessages,
+  generateWandProposals,
+  parseWandResponseToProposals,
+} from './wandService';

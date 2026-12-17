@@ -1,2 +1,24 @@
-// Sealed Room: Worlds, World Spine, & Custom Calendars (Target: Phase 1)
-export const WORLDS_MODULE_STATUS = 'planned-phase-1' as const;
+export {
+  createWorld,
+  deleteWorld,
+  getActiveWorldId,
+  getMainCanonBranch,
+  getWorld,
+  listBranches,
+  listWorlds,
+  parseCalendarConfig,
+  setActiveWorldId,
+  updateWorld,
+} from './repository';
+export {
+  DEFAULT_CALENDAR_CONFIG,
+  type BranchStatus,
+  type CalendarConfig,
+  type CreateWorldInput,
+  type TimelineBranchRecord,
+  type UpdateWorldInput,
+  type WorldRecord,
+} from './types';
+export { useWorld, WorldProvider } from './WorldContext';
+export { WorldModal } from './WorldModal';
+export type { WorldModalProps } from './WorldModal';

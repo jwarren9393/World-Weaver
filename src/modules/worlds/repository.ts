@@ -1,0 +1,223 @@
+import { dbClient, type SqlRow } from '../../core/db';
+import {
+  DEFAULT_CALENDAR_CONFIG,
+  type BranchStatus,
+  type CalendarConfig,
+  type CreateWorldInput,
+  type TimelineBranchRecord,
+  type UpdateWorldInput,
+  type WorldRecord,
+} from './types';
+
+const ACTIVE_WORLD_KV_KEY = 'active_world_id';
+
+export function parseCalendarConfig(raw: string | null | undefined): CalendarConfig {
+  if (!raw) return { ...DEFAULT_CALENDAR_CONFIG, months: [...DEFAULT_CALENDAR_CONFIG.months] };
+  try {
+    const parsed = JSON.parse(raw) as Partial<CalendarConfig>;
+    const epochLabel =
+      typeof parsed.epochLabel === 'string' && parsed.epochLabel.trim()
+        ? parsed.epochLabel.trim()
+        : DEFAULT_CALENDAR_CONFIG.epochLabel;
+    const daysPerWeek =
+      typeof parsed.daysPerWeek === 'number' && Number.isFinite(parsed.daysPerWeek) && parsed.daysPerWeek > 0
+        ? Math.round(parsed.daysPerWeek)
+        : DEFAULT_CALENDAR_CONFIG.daysPerWeek;
+    const months = Array.isArray(parsed.months) && parsed.months.length > 0
+      ? parsed.months
+          .filter((m): m is { name: string; days: number } =>
+            Boolean(m && typeof m.name === 'string' && m.name.trim() && typeof m.days === 'number' && m.days > 0),
+          )
+          .map((m) => ({ name: m.name.trim(), days: Math.round(m.days) }))
+      : [...DEFAULT_CALENDAR_CONFIG.months];
+    return {
+      epochLabel,
+      daysPerWeek,
+      months: months.length > 0 ? months : [...DEFAULT_CALENDAR_CONFIG.months],
+    };
+  } catch {
+    return { ...DEFAULT_CALENDAR_CONFIG, months: [...DEFAULT_CALENDAR_CONFIG.months] };
+  }
+}
+
+function mapWorldRow(row: SqlRow): WorldRecord {
+  return {
+    id: String(row['id'] ?? ''),
+    name: String(row['name'] ?? ''),
+    tagline: String(row['tagline'] ?? ''),
+    genreTone: String(row['genre_tone'] ?? ''),
+    worldSpine: String(row['world_spine'] ?? ''),
+    artStylePrompt: String(row['art_style_prompt'] ?? ''),
+    calendar: parseCalendarConfig(typeof row['calendar_json'] === 'string' ? row['calendar_json'] : '{}'),
+    defaultSkin: String(row['default_skin'] ?? 'parchment'),
+    createdAt: Number(row['created_at'] ?? 0),
+    updatedAt: Number(row['updated_at'] ?? 0),
+  };
+}
+
+function mapBranchRow(row: SqlRow): TimelineBranchRecord {
+  return {
+    id: String(row['id'] ?? ''),
+    worldId: String(row['world_id'] ?? ''),
+    name: String(row['name'] ?? ''),
+    parentBranchId: typeof row['parent_branch_id'] === 'string' ? row['parent_branch_id'] : null,
+    forkDateOrder: Number(row['fork_date_order'] ?? 0),
+    status: (row['status'] as BranchStatus) ?? 'canon',
+    summary: String(row['summary'] ?? ''),
+    createdAt: Number(row['created_at'] ?? 0),
+  };
+}
+
+export async function listWorlds(): Promise<WorldRecord[]> {
+  const rows = await dbClient.query(
+    'SELECT * FROM worlds ORDER BY updated_at DESC, created_at DESC',
+  );
+  return rows.map(mapWorldRow);
+}
+
+export async function getWorld(worldId: string): Promise<WorldRecord | null> {
+  const rows = await dbClient.query('SELECT * FROM worlds WHERE id = ? LIMIT 1', [worldId]);
+  const first = rows[0];
+  return first ? mapWorldRow(first) : null;
+}
+
+export async function createWorld(input: CreateWorldInput): Promise<{
+  world: WorldRecord;
+  mainBranch: TimelineBranchRecord;
+}> {
+  const now = Date.now();
+  const worldId = crypto.randomUUID();
+  const branchId = crypto.randomUUID();
+  const calendar = input.calendar ?? DEFAULT_CALENDAR_CONFIG;
+
+  const world: WorldRecord = {
+    id: worldId,
+    name: input.name.trim() || 'Untitled World',
+    tagline: (input.tagline ?? '').trim(),
+    genreTone: (input.genreTone ?? '').trim(),
+    worldSpine: (input.worldSpine ?? '').trim(),
+    artStylePrompt: (input.artStylePrompt ?? '').trim(),
+    calendar,
+    defaultSkin: input.defaultSkin ?? 'parchment',
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const mainBranch: TimelineBranchRecord = {
+    id: branchId,
+    worldId,
+    name: 'Main Canon',
+    parentBranchId: null,
+    forkDateOrder: 0,
+    status: 'canon',
+    summary: 'Primary canonical timeline.',
+    createdAt: now,
+  };
+
+  await dbClient.batch([
+    {
+      sql: `INSERT INTO worlds (id, name, tagline, genre_tone, world_spine, art_style_prompt, calendar_json, default_skin, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      bind: [
+        world.id,
+        world.name,
+        world.tagline,
+        world.genreTone,
+        world.worldSpine,
+        world.artStylePrompt,
+        JSON.stringify(world.calendar),
+        world.defaultSkin,
+        world.createdAt,
+        world.updatedAt,
+      ],
+    },
+    {
+      sql: `INSERT INTO timeline_branches (id, world_id, name, parent_branch_id, fork_date_order, status, summary, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      bind: [
+        mainBranch.id,
+        mainBranch.worldId,
+        mainBranch.name,
+        mainBranch.parentBranchId,
+        mainBranch.forkDateOrder,
+        mainBranch.status,
+        mainBranch.summary,
+        mainBranch.createdAt,
+      ],
+    },
+  ]);
+
+  await setActiveWorldId(world.id);
+  return { world, mainBranch };
+}
+
+export async function updateWorld(worldId: string, patch: UpdateWorldInput): Promise<WorldRecord | null> {
+  const existing = await getWorld(worldId);
+  if (!existing) return null;
+
+  const updated: WorldRecord = {
+    ...existing,
+    name: patch.name !== undefined ? patch.name.trim() || existing.name : existing.name,
+    tagline: patch.tagline !== undefined ? patch.tagline.trim() : existing.tagline,
+    genreTone: patch.genreTone !== undefined ? patch.genreTone.trim() : existing.genreTone,
+    worldSpine: patch.worldSpine !== undefined ? patch.worldSpine.trim() : existing.worldSpine,
+    artStylePrompt: patch.artStylePrompt !== undefined ? patch.artStylePrompt.trim() : existing.artStylePrompt,
+    calendar: patch.calendar ?? existing.calendar,
+    defaultSkin: patch.defaultSkin ?? existing.defaultSkin,
+    updatedAt: Date.now(),
+  };
+
+  await dbClient.exec(
+    `UPDATE worlds
+     SET name = ?, tagline = ?, genre_tone = ?, world_spine = ?, art_style_prompt = ?, calendar_json = ?, default_skin = ?, updated_at = ?
+     WHERE id = ?`,
+    [
+      updated.name,
+      updated.tagline,
+      updated.genreTone,
+      updated.worldSpine,
+      updated.artStylePrompt,
+      JSON.stringify(updated.calendar),
+      updated.defaultSkin,
+      updated.updatedAt,
+      worldId,
+    ],
+  );
+
+  return updated;
+}
+
+export async function deleteWorld(worldId: string): Promise<void> {
+  await dbClient.exec('DELETE FROM worlds WHERE id = ?', [worldId]);
+}
+
+export async function listBranches(worldId: string): Promise<TimelineBranchRecord[]> {
+  const rows = await dbClient.query(
+    'SELECT * FROM timeline_branches WHERE world_id = ? ORDER BY created_at ASC',
+    [worldId],
+  );
+  return rows.map(mapBranchRow);
+}
+
+export async function getMainCanonBranch(worldId: string): Promise<TimelineBranchRecord | null> {
+  const rows = await dbClient.query(
+    "SELECT * FROM timeline_branches WHERE world_id = ? AND status = 'canon' ORDER BY created_at ASC LIMIT 1",
+    [worldId],
+  );
+  const first = rows[0];
+  if (first) return mapBranchRow(first);
+
+  const fallback = await dbClient.query(
+    'SELECT * FROM timeline_branches WHERE world_id = ? ORDER BY created_at ASC LIMIT 1',
+    [worldId],
+  );
+  return fallback[0] ? mapBranchRow(fallback[0]) : null;
+}
+
+export async function getActiveWorldId(): Promise<string | null> {
+  return dbClient.getKv(ACTIVE_WORLD_KV_KEY);
+}
+
+export async function setActiveWorldId(worldId: string): Promise<void> {
+  await dbClient.setKv(ACTIVE_WORLD_KV_KEY, worldId);
+}

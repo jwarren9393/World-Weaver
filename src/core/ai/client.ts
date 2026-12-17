@@ -10,6 +10,8 @@ import {
   NanoGptError,
   type CompletionRequest,
   type CreditUsageResult,
+  type GeneratedImageResult,
+  type ImageGenerationRequest,
   type NanoGptImageModel,
   type NanoGptModel,
   type NanoGptSettings,
@@ -362,6 +364,68 @@ export class NanoGptClient {
       choices?: Array<{ message?: { content?: string | null } }>;
     };
     return json.choices?.[0]?.message?.content ?? '';
+  }
+
+  async generateImage(request: ImageGenerationRequest): Promise<GeneratedImageResult> {
+    const settings = this.getSettings();
+    const apiKey = this.requireApiKey();
+    const origin = getApiOrigin(settings);
+    const model = request.model ?? settings.defaultImageModel;
+    if (!model) {
+      throw new NanoGptError('No image model selected. Choose one in Settings or the generator.', null);
+    }
+
+    const res = await this.fetchFn(`${origin}/api/generate-image`, {
+      method: 'POST',
+      headers: {
+        ...this.buildHeaders(apiKey, true),
+        'x-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        prompt: request.prompt,
+        model,
+        size: request.size ?? '1024x1024',
+        n: request.n ?? 1,
+        response_format: 'b64_json',
+      }),
+    });
+
+    if (!res.ok) {
+      throw new NanoGptError(await this.readErrorMessage(res), res.status);
+    }
+
+    const json = (await res.json()) as {
+      data?: Array<{ b64_json?: string; url?: string; revised_prompt?: string }>;
+      imageDataUrl?: string;
+      imageUrl?: string;
+    };
+
+    const first = json.data?.[0];
+    const revisedPrompt = first?.revised_prompt;
+
+    if (first?.b64_json) {
+      const b64 = first.b64_json.replace(/^data:[^;]+;base64,/, '');
+      const binary = atob(b64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const mimeType = 'image/png';
+      return { blob: new Blob([bytes], { type: mimeType }), mimeType, revisedPrompt };
+    }
+
+    const url = first?.url ?? json.imageDataUrl ?? json.imageUrl;
+    if (url) {
+      const imgRes = await this.fetchFn(url);
+      if (!imgRes.ok) {
+        throw new NanoGptError(`Failed to download generated image (${imgRes.status}).`, imgRes.status);
+      }
+      const blob = await imgRes.blob();
+      const mimeType = blob.type || 'image/png';
+      return { blob, mimeType, revisedPrompt };
+    }
+
+    throw new NanoGptError('NanoGPT image response did not contain image data.', res.status);
   }
 }
 

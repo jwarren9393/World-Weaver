@@ -1,29 +1,1045 @@
-import React from 'react';
-import { Compass } from 'lucide-react';
-import { Badge, Card } from '../../shared';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Check,
+  ChevronRight,
+  Compass,
+  Eye,
+  EyeOff,
+  Hexagon,
+  Layers,
+  MapPin,
+  MousePointer2,
+  PenTool,
+  Plus,
+  Route,
+  Ruler,
+  Settings2,
+  Trash2,
+  Undo2,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { getMediaAsset, listEntities, type EntityRecord } from '../entities';
+import { useWorld } from '../worlds';
+import { Badge, Button, Card } from '../../shared';
+import { AtlasCanvas, type AtlasCanvasHandle } from './AtlasCanvas';
+import {
+  buildMapBreadcrumbs,
+  computePathDistance,
+  defaultLayerKindForTool,
+  formatDistance,
+  isLayerVisible,
+  isRangeVisibleInEra,
+} from './geometry';
+import { MapModal } from './MapModal';
+import { PinPopover } from './PinPopover';
+import {
+  createMap,
+  createMapLayer,
+  createMapPin,
+  createMapStroke,
+  deleteMap,
+  deleteMapLayer,
+  deleteMapPin,
+  deleteMapStroke,
+  listErasForAtlas,
+  listMapLayers,
+  listMapPins,
+  listMaps,
+  listMapStrokes,
+  updateMap,
+  updateMapLayer,
+  updateMapPin,
+  updateMapStroke,
+} from './repository';
+import {
+  CARTOGRAPHY_COLORS,
+  MAP_LAYER_KINDS,
+  type AtlasEraRecord,
+  type AtlasTool,
+  type CreateMapInput,
+  type MapLayerKind,
+  type MapLayerRecord,
+  type MapPinRecord,
+  type MapRecord,
+  type MapStrokeRecord,
+  type StrokePoint,
+  type StrokeTool,
+  type UpdateMapInput,
+  type UpdateMapPinInput,
+} from './types';
+
+function buildMapHierarchyOptions(
+  maps: readonly MapRecord[],
+): Array<{ map: MapRecord; depth: number }> {
+  const byParent = new Map<string | null, MapRecord[]>();
+  const ids = new Set(maps.map((m) => m.id));
+  for (const m of maps) {
+    const parentKey = m.parentMapId && ids.has(m.parentMapId) ? m.parentMapId : null;
+    const list = byParent.get(parentKey) ?? [];
+    list.push(m);
+    byParent.set(parentKey, list);
+  }
+
+  const out: Array<{ map: MapRecord; depth: number }> = [];
+  const visited = new Set<string>();
+
+  const walk = (parentId: string | null, depth: number) => {
+    const children = byParent.get(parentId) ?? [];
+    for (const child of children) {
+      if (visited.has(child.id)) continue;
+      visited.add(child.id);
+      out.push({ map: child, depth });
+      walk(child.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return out;
+}
 
 export function AtlasPage(): React.JSX.Element {
-  return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <Card elevated className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-accent)]">
-              <Compass className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="font-literary text-xl font-semibold">The Atlas</h2>
-              <p className="text-sm text-[var(--ww-text-muted)]">
-                Interactive maps, nested regions, and stylus cartography
-              </p>
-            </div>
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { activeWorld, activeBranch } = useWorld();
+
+  const canvasRef = useRef<AtlasCanvasHandle | null>(null);
+
+  const [maps, setMaps] = useState<MapRecord[]>([]);
+  const [activeMapId, setActiveMapId] = useState<string | null>(null);
+  const [layers, setLayers] = useState<MapLayerRecord[]>([]);
+  const [pins, setPins] = useState<MapPinRecord[]>([]);
+  const [strokes, setStrokes] = useState<MapStrokeRecord[]>([]);
+  const [eras, setEras] = useState<AtlasEraRecord[]>([]);
+  const [entities, setEntities] = useState<EntityRecord[]>([]);
+  const [baseMediaOpfsPath, setBaseMediaOpfsPath] = useState<string | null>(null);
+
+  const [tool, setTool] = useState<AtlasTool>('select');
+  const [penOnly, setPenOnly] = useState(false);
+  const [strokeColor, setStrokeColor] = useState<string>(CARTOGRAPHY_COLORS[0]);
+  const [strokeWidth, setStrokeWidth] = useState<number>(3);
+  const [fillOpacity, setFillOpacity] = useState<number>(0.2);
+
+  const [layerOverrides, setLayerOverrides] = useState<Record<string, boolean>>({});
+  const [activeEraId, setActiveEraId] = useState<string | null>(null);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [newLayerName, setNewLayerName] = useState('');
+  const [newLayerKind, setNewLayerKind] = useState<MapLayerKind>('annotations');
+
+  const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
+  const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
+  const [strokeLabelDraft, setStrokeLabelDraft] = useState('');
+  const [draftVertexCount, setDraftVertexCount] = useState(0);
+  const [undoStack, setUndoStack] = useState<string[]>([]);
+  const [zoomPercent, setZoomPercent] = useState(100);
+
+  const [mapModalOpen, setMapModalOpen] = useState(false);
+  const [editingMap, setEditingMap] = useState<MapRecord | null>(null);
+
+  const requestedMapId = searchParams.get('map');
+  const requestedPinId = searchParams.get('pin');
+
+  const loadWorldMaps = useCallback(async () => {
+    if (!activeWorld || !activeBranch) {
+      setMaps([]);
+      setActiveMapId(null);
+      setEras([]);
+      setEntities([]);
+      return;
+    }
+
+    const [worldMaps, worldEras, worldEntities] = await Promise.all([
+      listMaps(activeWorld.id),
+      listErasForAtlas(activeWorld.id, activeBranch.id),
+      listEntities(activeWorld.id, activeBranch.id),
+    ]);
+
+    setMaps(worldMaps);
+    setEras(worldEras);
+    setEntities(worldEntities);
+
+    setActiveMapId((prev) => {
+      if (requestedMapId && worldMaps.some((m) => m.id === requestedMapId)) {
+        return requestedMapId;
+      }
+      if (prev && worldMaps.some((m) => m.id === prev)) {
+        return prev;
+      }
+      return worldMaps[0]?.id ?? null;
+    });
+  }, [activeWorld, activeBranch, requestedMapId]);
+
+  useEffect(() => {
+    void loadWorldMaps();
+  }, [loadWorldMaps]);
+
+  const activeMap = useMemo(
+    () => maps.find((m) => m.id === activeMapId) ?? null,
+    [maps, activeMapId],
+  );
+
+  // Sync ?map= URL parameter when activeMapId changes
+  const selectMap = useCallback(
+    (mapId: string, focusPinId?: string | null) => {
+      setActiveMapId(mapId);
+      setSelectedPinId(focusPinId ?? null);
+      setSelectedStrokeId(null);
+      setUndoStack([]);
+      const next = new URLSearchParams(searchParams);
+      next.set('map', mapId);
+      if (focusPinId) {
+        next.set('pin', focusPinId);
+      } else {
+        next.delete('pin');
+      }
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams],
+  );
+
+  // Load layers, pins, strokes, and base media asset for the active map
+  useEffect(() => {
+    if (!activeMap || !activeBranch) {
+      setLayers([]);
+      setPins([]);
+      setStrokes([]);
+      setBaseMediaOpfsPath(null);
+      return;
+    }
+
+    let cancelled = false;
+    setSelectedStrokeId(null);
+    setUndoStack([]);
+
+    void Promise.all([
+      listMapLayers(activeMap.id),
+      listMapPins(activeMap.id, activeBranch.id),
+      listMapStrokes(activeMap.id, activeBranch.id),
+      activeMap.baseMediaId ? getMediaAsset(activeMap.baseMediaId) : Promise.resolve(null),
+    ]).then(([mapLayers, mapPins, mapStrokes, media]) => {
+      if (cancelled) return;
+      setLayers(mapLayers);
+      setPins(mapPins);
+      setStrokes(mapStrokes);
+      setBaseMediaOpfsPath(media?.opfsPath ?? null);
+
+      if (requestedPinId) {
+        const target = mapPins.find((p) => p.id === requestedPinId);
+        if (target) {
+          setSelectedPinId(target.id);
+          window.requestAnimationFrame(() => {
+            canvasRef.current?.centerOnNorm(target.xNorm, target.yNorm);
+          });
+        }
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMap, activeBranch, requestedPinId]);
+
+  const activeEra = useMemo(
+    () => eras.find((e) => e.id === activeEraId) ?? null,
+    [eras, activeEraId],
+  );
+
+  const visibleLayerIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const layer of layers) {
+      if (isLayerVisible(layer, layerOverrides, activeEraId)) {
+        ids.add(layer.id);
+      }
+    }
+    return ids;
+  }, [layers, layerOverrides, activeEraId]);
+
+  const visiblePins = useMemo(
+    () =>
+      pins.filter(
+        (p) =>
+          visibleLayerIds.has(p.layerId) &&
+          isRangeVisibleInEra(p.validFromOrder, p.validToOrder, activeEra),
+      ),
+    [pins, visibleLayerIds, activeEra],
+  );
+
+  const visibleStrokes = useMemo(
+    () =>
+      strokes.filter(
+        (s) =>
+          visibleLayerIds.has(s.layerId) &&
+          isRangeVisibleInEra(s.validFromOrder, s.validToOrder, activeEra),
+      ),
+    [strokes, visibleLayerIds, activeEra],
+  );
+
+  const selectedPin = useMemo(
+    () => pins.find((p) => p.id === selectedPinId) ?? null,
+    [pins, selectedPinId],
+  );
+
+  const selectedStroke = useMemo(
+    () => strokes.find((s) => s.id === selectedStrokeId) ?? null,
+    [strokes, selectedStrokeId],
+  );
+
+  useEffect(() => {
+    setStrokeLabelDraft(selectedStroke?.label ?? '');
+  }, [selectedStroke]);
+
+  const breadcrumbs = useMemo(
+    () => (activeMap ? buildMapBreadcrumbs(maps, activeMap.id) : []),
+    [maps, activeMap],
+  );
+
+  const hierarchyOptions = useMemo(() => buildMapHierarchyOptions(maps), [maps]);
+
+  // Resolve target layer for a given tool, auto-creating one if missing
+  const ensureLayerForTool = useCallback(
+    async (targetTool: AtlasTool): Promise<MapLayerRecord | null> => {
+      if (!activeMap) return null;
+      const desiredKind = defaultLayerKindForTool(targetTool);
+      if (!desiredKind) return layers[0] ?? null;
+
+      const matchingVisible = layers.find(
+        (l) => l.kind === desiredKind && visibleLayerIds.has(l.id),
+      );
+      if (matchingVisible) return matchingVisible;
+
+      const anyMatching = layers.find((l) => l.kind === desiredKind);
+      if (anyMatching) {
+        setLayerOverrides((prev) => ({ ...prev, [anyMatching.id]: true }));
+        return anyMatching;
+      }
+
+      const defaultName =
+        desiredKind.charAt(0).toUpperCase() + desiredKind.slice(1);
+      const created = await createMapLayer({
+        mapId: activeMap.id,
+        name: defaultName,
+        kind: desiredKind,
+        visibleDefault: true,
+      });
+      setLayers((prev) => [...prev, created]);
+      return created;
+    },
+    [activeMap, layers, visibleLayerIds],
+  );
+
+  const handlePlacePin = useCallback(
+    async (xNorm: number, yNorm: number) => {
+      if (!activeMap || !activeBranch) return;
+      const layer = await ensureLayerForTool('pin');
+      if (!layer) return;
+
+      const created = await createMapPin({
+        mapId: activeMap.id,
+        layerId: layer.id,
+        branchId: activeBranch.id,
+        xNorm,
+        yNorm,
+        icon: 'pin',
+        label: '',
+      });
+      setPins((prev) => [...prev, created]);
+      setSelectedStrokeId(null);
+      setSelectedPinId(created.id);
+      setTool('select');
+    },
+    [activeMap, activeBranch, ensureLayerForTool],
+  );
+
+  const handleCommitStroke = useCallback(
+    async (strokeTool: StrokeTool, points: StrokePoint[]) => {
+      if (!activeMap || !activeBranch) return;
+      const layer = await ensureLayerForTool(strokeTool);
+      if (!layer) return;
+
+      const created = await createMapStroke({
+        mapId: activeMap.id,
+        layerId: layer.id,
+        branchId: activeBranch.id,
+        tool: strokeTool,
+        color: strokeColor,
+        strokeWidth,
+        fillOpacity: strokeTool === 'polygon' ? fillOpacity : 0,
+        points,
+      });
+      setStrokes((prev) => [...prev, created]);
+      setUndoStack((prev) => [...prev, created.id]);
+    },
+    [activeMap, activeBranch, ensureLayerForTool, strokeColor, strokeWidth, fillOpacity],
+  );
+
+  const handleUndo = useCallback(async () => {
+    const lastId = undoStack[undoStack.length - 1];
+    if (!lastId) return;
+    setUndoStack((prev) => prev.slice(0, -1));
+    await deleteMapStroke(lastId);
+    setStrokes((prev) => prev.filter((s) => s.id !== lastId));
+    if (selectedStrokeId === lastId) setSelectedStrokeId(null);
+  }, [undoStack, selectedStrokeId]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        if (undoStack.length > 0) {
+          e.preventDefault();
+          void handleUndo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleUndo, undoStack.length]);
+
+  const handleSavePin = async (pinId: string, patch: UpdateMapPinInput) => {
+    const updated = await updateMapPin(pinId, patch);
+    if (updated) {
+      setPins((prev) => prev.map((p) => (p.id === pinId ? updated : p)));
+    }
+  };
+
+  const handleDeletePin = async (pinId: string) => {
+    await deleteMapPin(pinId);
+    setPins((prev) => prev.filter((p) => p.id !== pinId));
+    if (selectedPinId === pinId) setSelectedPinId(null);
+  };
+
+  const handleOpenPinTarget = (pin: MapPinRecord) => {
+    if (pin.linkedChildMapId && maps.some((m) => m.id === pin.linkedChildMapId)) {
+      selectMap(pin.linkedChildMapId);
+      return;
+    }
+    if (pin.entityId) {
+      navigate(`/wiki?entity=${pin.entityId}`);
+    }
+  };
+
+  const handleSaveStrokeLabel = async () => {
+    if (!selectedStroke) return;
+    const updated = await updateMapStroke(selectedStroke.id, {
+      label: strokeLabelDraft.trim(),
+    });
+    if (updated) {
+      setStrokes((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    }
+  };
+
+  const handleDeleteSelectedStroke = async () => {
+    if (!selectedStroke) return;
+    const id = selectedStroke.id;
+    await deleteMapStroke(id);
+    setStrokes((prev) => prev.filter((s) => s.id !== id));
+    setUndoStack((prev) => prev.filter((sid) => sid !== id));
+    setSelectedStrokeId(null);
+  };
+
+  const handleAddLayer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeMap || !newLayerName.trim()) return;
+    const created = await createMapLayer({
+      mapId: activeMap.id,
+      name: newLayerName.trim(),
+      kind: newLayerKind,
+      visibleDefault: true,
+    });
+    setLayers((prev) => [...prev, created]);
+    setNewLayerName('');
+  };
+
+  const handleCreateMap = async (input: CreateMapInput) => {
+    const created = await createMap(input);
+    setMaps((prev) => [...prev, created].sort((a, b) => a.title.localeCompare(b.title)));
+    selectMap(created.id);
+  };
+
+  const handleUpdateMap = async (mapId: string, patch: UpdateMapInput) => {
+    const updated = await updateMap(mapId, patch);
+    if (updated) {
+      setMaps((prev) =>
+        prev.map((m) => (m.id === mapId ? updated : m)).sort((a, b) => a.title.localeCompare(b.title)),
+      );
+      if (updated.baseMediaId) {
+        const asset = await getMediaAsset(updated.baseMediaId);
+        setBaseMediaOpfsPath(asset?.opfsPath ?? null);
+      } else {
+        setBaseMediaOpfsPath(null);
+      }
+    }
+  };
+
+  const handleDeleteMap = async (mapId: string) => {
+    await deleteMap(mapId);
+    const remaining = await listMaps(activeWorld?.id ?? '');
+    setMaps(remaining);
+    if (activeMapId === mapId) {
+      const nextMap = remaining[0] ?? null;
+      if (nextMap) {
+        selectMap(nextMap.id);
+      } else {
+        setActiveMapId(null);
+        const next = new URLSearchParams(searchParams);
+        next.delete('map');
+        next.delete('pin');
+        setSearchParams(next, { replace: true });
+      }
+    }
+  };
+
+  if (!activeWorld || !activeBranch) {
+    return (
+      <div className="mx-auto max-w-2xl py-8">
+        <Card elevated className="space-y-3 text-center">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-accent)]">
+            <Compass className="h-5 w-5" />
           </div>
-          <Badge tone="accent">Coming in Phase 2</Badge>
+          <h2 className="font-literary text-xl font-semibold">The Atlas</h2>
+          <p className="text-sm text-[var(--ww-text-muted)]">
+            Create or select a world in the top bar to start mapping continents, regions, and routes.
+          </p>
+        </Card>
+      </div>
+    );
+  }
+
+  if (maps.length === 0 || !activeMap) {
+    return (
+      <div className="mx-auto max-w-2xl py-8">
+        <Card elevated className="space-y-4 text-center">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-accent)]">
+            <Compass className="h-5 w-5" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="font-literary text-xl font-semibold">No Maps in {activeWorld.name}</h2>
+            <p className="text-sm text-[var(--ww-text-muted)]">
+              Import an existing map image or start with a blank cartographic canvas for pins, borders, and travel routes.
+            </p>
+          </div>
+          <div className="flex justify-center">
+            <Button
+              variant="primary"
+              onClick={() => {
+                setEditingMap(null);
+                setMapModalOpen(true);
+              }}
+            >
+              <Plus className="h-4 w-4" /> Create First Map
+            </Button>
+          </div>
+        </Card>
+
+        <MapModal
+          open={mapModalOpen}
+          worldId={activeWorld.id}
+          maps={maps}
+          editingMap={editingMap}
+          onClose={() => setMapModalOpen(false)}
+          onCreate={handleCreateMap}
+          onUpdate={handleUpdateMap}
+          onDelete={handleDeleteMap}
+        />
+      </div>
+    );
+  }
+
+  const isDrawingTool =
+    tool === 'freehand' || tool === 'polyline' || tool === 'polygon' || tool === 'ruler';
+  const isMultiPointTool = tool === 'polyline' || tool === 'polygon' || tool === 'ruler';
+
+  return (
+    <div className="flex h-[calc(100dvh-8.5rem)] min-h-[480px] flex-col gap-2.5 md:h-[calc(100dvh-5.5rem)]">
+      {/* Slim Atlas Header */}
+      <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3 py-2">
+        {/* Left: Map switcher & nested breadcrumbs */}
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1">
+            <select
+              aria-label="Select map"
+              value={activeMap.id}
+              onChange={(e) => selectMap(e.target.value)}
+              className="max-w-[180px] bg-transparent text-xs font-semibold text-[var(--ww-text)] focus:outline-none sm:max-w-[240px]"
+            >
+              {hierarchyOptions.map(({ map, depth }) => (
+                <option key={map.id} value={map.id}>
+                  {'— '.repeat(depth)}
+                  {map.title}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingMap(null);
+                setMapModalOpen(true);
+              }}
+              title="New Map"
+              className="rounded p-0.5 text-[var(--ww-text-muted)] hover:bg-[var(--ww-surface-elevated)] hover:text-[var(--ww-accent)] cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {breadcrumbs.length > 1 && (
+            <nav aria-label="Map hierarchy" className="hidden items-center gap-1 text-xs sm:flex">
+              {breadcrumbs.map((crumb, idx) => {
+                const isLast = idx === breadcrumbs.length - 1;
+                return (
+                  <React.Fragment key={crumb.id}>
+                    {idx > 0 && <ChevronRight className="h-3 w-3 text-[var(--ww-text-muted)]" />}
+                    {isLast ? (
+                      <span className="font-medium text-[var(--ww-text)]">{crumb.title}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => selectMap(crumb.id)}
+                        className="text-[var(--ww-text-muted)] hover:text-[var(--ww-accent)] cursor-pointer"
+                      >
+                        {crumb.title}
+                      </button>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </nav>
+          )}
         </div>
-        <p className="ww-reading-prose text-[var(--ww-text-muted)]">
-          This calm cartographic canvas will hold your world maps, nested regional charts, pins linked to Wiki entries, and pressure-sensitive stylus drawings for borders, trade routes, and travel distances.
-        </p>
-      </Card>
+
+        {/* Right: Era pill, Layers popover, Map Settings, Zoom */}
+        <div className="flex items-center gap-1.5">
+          {activeEra && (
+            <Badge tone="accent">
+              Era: {activeEra.name}
+            </Badge>
+          )}
+
+          <div className="relative">
+            <Button
+              size="sm"
+              variant={layersOpen ? 'primary' : 'secondary'}
+              onClick={() => setLayersOpen((prev) => !prev)}
+              title="Layers & Era Filter"
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Layers</span>
+            </Button>
+
+            {layersOpen && (
+              <div className="absolute top-full right-0 z-30 mt-2 w-72 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)] p-3 shadow-xl">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="font-literary text-sm font-semibold">Map Layers</span>
+                  <button
+                    type="button"
+                    onClick={() => setLayersOpen(false)}
+                    className="rounded p-0.5 text-[var(--ww-text-muted)] hover:bg-[var(--ww-surface-elevated)] cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {eras.length > 0 && (
+                  <div className="mb-3 border-b border-[var(--ww-border)] pb-2.5">
+                    <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
+                      Era Filter
+                    </label>
+                    <select
+                      value={activeEraId ?? ''}
+                      onChange={(e) => setActiveEraId(e.target.value || null)}
+                      className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1 text-xs text-[var(--ww-text)] focus:outline-none"
+                    >
+                      <option value="">All Eras</option>
+                      {eras.map((era) => (
+                        <option key={era.id} value={era.id}>
+                          {era.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="max-h-52 space-y-1.5 overflow-y-auto">
+                  {layers.map((layer) => {
+                    const isShown = layerOverrides[layer.id] ?? layer.visibleDefault;
+                    return (
+                      <div
+                        key={layer.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1.5 text-xs"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLayerOverrides((prev) => ({
+                              ...prev,
+                              [layer.id]: !isShown,
+                            }))
+                          }
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
+                        >
+                          {isShown ? (
+                            <Eye className="h-3.5 w-3.5 shrink-0 text-[var(--ww-accent)]" />
+                          ) : (
+                            <EyeOff className="h-3.5 w-3.5 shrink-0 text-[var(--ww-text-muted)]" />
+                          )}
+                          <span className={`truncate ${isShown ? 'font-medium' : 'text-[var(--ww-text-muted)] line-through'}`}>
+                            {layer.name}
+                          </span>
+                        </button>
+
+                        {eras.length > 0 && (
+                          <select
+                            aria-label={`Era filter for ${layer.name}`}
+                            value={layer.eraFilterId ?? ''}
+                            onChange={(e) => {
+                              const nextEra = e.target.value || null;
+                              void updateMapLayer(layer.id, { eraFilterId: nextEra }).then((u) => {
+                                if (u) {
+                                  setLayers((prev) => prev.map((l) => (l.id === u.id ? u : l)));
+                                }
+                              });
+                            }}
+                            className="max-w-[78px] rounded border border-[var(--ww-border)] bg-[var(--ww-surface)] px-1 py-0.5 text-[10px] text-[var(--ww-text-muted)]"
+                          >
+                            <option value="">Any era</option>
+                            {eras.map((era) => (
+                              <option key={era.id} value={era.id}>
+                                {era.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+
+                        {layers.length > 1 && (
+                          <button
+                            type="button"
+                            title="Delete Layer"
+                            onClick={() => {
+                              void deleteMapLayer(layer.id).then(() => {
+                                setLayers((prev) => prev.filter((l) => l.id !== layer.id));
+                                setPins((prev) => prev.filter((p) => p.layerId !== layer.id));
+                                setStrokes((prev) => prev.filter((s) => s.layerId !== layer.id));
+                              });
+                            }}
+                            className="rounded p-0.5 text-[var(--ww-text-muted)] hover:text-[var(--ww-danger)] cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <form onSubmit={(e) => void handleAddLayer(e)} className="mt-2.5 flex gap-1 border-t border-[var(--ww-border)] pt-2.5">
+                  <input
+                    type="text"
+                    value={newLayerName}
+                    onChange={(e) => setNewLayerName(e.target.value)}
+                    placeholder="New layer…"
+                    className="min-w-0 flex-1 rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1 text-xs focus:outline-none"
+                  />
+                  <select
+                    value={newLayerKind}
+                    onChange={(e) => setNewLayerKind(e.target.value as MapLayerKind)}
+                    className="rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-1.5 py-1 text-[11px] focus:outline-none"
+                  >
+                    {MAP_LAYER_KINDS.map((k) => (
+                      <option key={k} value={k}>
+                        {k}
+                      </option>
+                    ))}
+                  </select>
+                  <Button type="submit" size="sm" variant="secondary">
+                    <Plus className="h-3 w-3" />
+                  </Button>
+                </form>
+              </div>
+            )}
+          </div>
+
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              setEditingMap(activeMap);
+              setMapModalOpen(true);
+            }}
+            title="Map Settings"
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+          </Button>
+
+          <div className="hidden items-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] sm:flex">
+            <button
+              type="button"
+              onClick={() => canvasRef.current?.zoomOut()}
+              title="Zoom Out"
+              className="p-1.5 text-[var(--ww-text-muted)] hover:text-[var(--ww-text)] cursor-pointer"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => canvasRef.current?.fitToView()}
+              title="Fit Map to Screen"
+              className="px-1.5 text-[11px] font-medium text-[var(--ww-text-muted)] hover:text-[var(--ww-accent)] cursor-pointer"
+            >
+              {zoomPercent}%
+            </button>
+            <button
+              type="button"
+              onClick={() => canvasRef.current?.zoomIn()}
+              title="Zoom In"
+              className="p-1.5 text-[var(--ww-text-muted)] hover:text-[var(--ww-text)] cursor-pointer"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Interactive Cartographic Canvas */}
+      <div className="relative min-h-0 flex-1">
+        <AtlasCanvas
+          ref={canvasRef}
+          map={activeMap}
+          baseMediaOpfsPath={baseMediaOpfsPath}
+          pins={visiblePins}
+          strokes={visibleStrokes}
+          tool={tool}
+          penOnly={penOnly}
+          strokeColor={strokeColor}
+          strokeWidth={strokeWidth}
+          fillOpacity={fillOpacity}
+          selectedPinId={selectedPinId}
+          selectedStrokeId={selectedStrokeId}
+          onSelectPin={setSelectedPinId}
+          onOpenPinTarget={handleOpenPinTarget}
+          onSelectStroke={setSelectedStrokeId}
+          onPlacePin={(xNorm, yNorm) => void handlePlacePin(xNorm, yNorm)}
+          onCommitStroke={(t, pts) => void handleCommitStroke(t, pts)}
+          onDraftCountChange={setDraftVertexCount}
+          onZoomChange={setZoomPercent}
+        />
+
+        {/* Selected Pin Floating Popover */}
+        {selectedPin && (
+          <PinPopover
+            pin={selectedPin}
+            layers={layers}
+            entities={entities}
+            maps={maps}
+            onClose={() => setSelectedPinId(null)}
+            onSave={handleSavePin}
+            onDelete={handleDeletePin}
+            onOpenEntity={(entityId) => navigate(`/wiki?entity=${entityId}`)}
+            onOpenChildMap={(childMapId) => selectMap(childMapId)}
+          />
+        )}
+
+        {/* Bottom Floating Dock & Contextual Strip */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3">
+          {/* Selected Stroke Pill */}
+          {selectedStroke && tool === 'select' && (
+            <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur-sm">
+              <Badge tone="neutral">{selectedStroke.tool}</Badge>
+              {selectedStroke.tool === 'ruler' && (
+                <span className="font-semibold text-[var(--ww-accent)]">
+                  {formatDistance(
+                    computePathDistance(
+                      selectedStroke.points,
+                      activeMap.width,
+                      activeMap.height,
+                      activeMap.scaleValue,
+                    ),
+                    activeMap.scaleUnits,
+                  )}
+                </span>
+              )}
+              <input
+                type="text"
+                value={strokeLabelDraft}
+                onChange={(e) => setStrokeLabelDraft(e.target.value)}
+                onBlur={() => void handleSaveStrokeLabel()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleSaveStrokeLabel();
+                }}
+                placeholder="Add label…"
+                className="w-36 rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1 text-xs focus:border-[var(--ww-accent)] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => void handleDeleteSelectedStroke()}
+                title="Delete Stroke"
+                className="rounded-lg p-1 text-[var(--ww-danger)] hover:bg-[var(--ww-danger)]/10 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Contextual Style Strip (only when drawing) */}
+          {isDrawingTool && (
+            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur-sm">
+              <div className="flex items-center gap-1">
+                {CARTOGRAPHY_COLORS.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-label={`Color ${hex}`}
+                    onClick={() => setStrokeColor(hex)}
+                    style={{ backgroundColor: hex }}
+                    className={`h-5 w-5 rounded-full border transition-transform cursor-pointer ${
+                      strokeColor === hex
+                        ? 'scale-110 border-[var(--ww-text)] ring-2 ring-[var(--ww-accent)]/40'
+                        : 'border-white/50'
+                    }`}
+                  />
+                ))}
+              </div>
+
+              <span className="h-4 w-px bg-[var(--ww-border)]" />
+
+              <div className="flex items-center gap-1">
+                {[2, 4, 7].map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => setStrokeWidth(w)}
+                    className={`rounded-lg px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
+                      strokeWidth === w
+                        ? 'bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
+                        : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                    }`}
+                  >
+                    {w}px
+                  </button>
+                ))}
+              </div>
+
+              {tool === 'polygon' && (
+                <>
+                  <span className="h-4 w-px bg-[var(--ww-border)]" />
+                  <div className="flex items-center gap-1">
+                    {[0.15, 0.3, 0.45].map((op) => (
+                      <button
+                        key={op}
+                        type="button"
+                        onClick={() => setFillOpacity(op)}
+                        className={`rounded-lg px-1.5 py-0.5 text-[11px] font-medium cursor-pointer ${
+                          fillOpacity === op
+                            ? 'bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
+                            : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                        }`}
+                      >
+                        {Math.round(op * 100)}%
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              <span className="h-4 w-px bg-[var(--ww-border)]" />
+
+              <button
+                type="button"
+                onClick={() => setPenOnly((prev) => !prev)}
+                title="Ignore single-finger touch while drawing so touch pans instead"
+                className={`rounded-lg px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
+                  penOnly
+                    ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                    : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                }`}
+              >
+                Pen only
+              </button>
+
+              {isMultiPointTool && draftVertexCount > 0 && (
+                <>
+                  <span className="h-4 w-px bg-[var(--ww-border)]" />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    onClick={() => canvasRef.current?.finishDraft()}
+                  >
+                    <Check className="h-3.5 w-3.5" /> Finish
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => canvasRef.current?.cancelDraft()}
+                  >
+                    Cancel
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Main Cartographic Tool Dock */}
+          <div className="pointer-events-auto flex items-center gap-1 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 p-1.5 shadow-xl backdrop-blur-sm">
+            {(
+              [
+                { id: 'select', label: 'Browse', icon: MousePointer2 },
+                { id: 'pin', label: 'Pin', icon: MapPin },
+                { id: 'freehand', label: 'Draw', icon: PenTool },
+                { id: 'polyline', label: 'Route', icon: Route },
+                { id: 'polygon', label: 'Region', icon: Hexagon },
+                { id: 'ruler', label: 'Ruler', icon: Ruler },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => {
+              const active = tool === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setTool(id)}
+                  className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                      : 'text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-text)]'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{label}</span>
+                </button>
+              );
+            })}
+
+            {undoStack.length > 0 && (
+              <>
+                <span className="mx-0.5 h-5 w-px bg-[var(--ww-border)]" />
+                <button
+                  type="button"
+                  onClick={() => void handleUndo()}
+                  title="Undo Last Stroke (Ctrl + Z)"
+                  className="flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-text)] cursor-pointer"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <MapModal
+        open={mapModalOpen}
+        worldId={activeWorld.id}
+        maps={maps}
+        editingMap={editingMap}
+        defaultParentMapId={editingMap ? null : activeMap.id}
+        onClose={() => setMapModalOpen(false)}
+        onCreate={handleCreateMap}
+        onUpdate={handleUpdateMap}
+        onDelete={handleDeleteMap}
+      />
     </div>
   );
 }

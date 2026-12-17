@@ -1,2 +1,17 @@
-// Sealed Room: 4D Competing Truth & Perspectives (Target: Phase 1)
-export const KNOWLEDGE_MODULE_STATUS = 'planned-phase-1' as const;
+export { PerspectivesPanel } from './PerspectivesPanel';
+export type { HolderOption, PerspectivesPanelProps } from './PerspectivesPanel';
+export {
+  createPerspective,
+  deletePerspective,
+  listPerspectivesForEntity,
+  updatePerspective,
+} from './repository';
+export {
+  CONFIDENCE_LEVELS,
+  PERSPECTIVE_KINDS,
+  type ConfidenceLevel,
+  type CreatePerspectiveInput,
+  type EntityPerspectiveRecord,
+  type PerspectiveKind,
+  type UpdatePerspectiveInput,
+} from './types';

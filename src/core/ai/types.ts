@@ -59,6 +59,19 @@ export interface StreamCallbacks {
   onComplete?: (fullText: string) => void;
 }
 
+export interface ImageGenerationRequest {
+  prompt: string;
+  model?: string;
+  size?: string;
+  n?: number;
+}
+
+export interface GeneratedImageResult {
+  blob: Blob;
+  mimeType: string;
+  revisedPrompt?: string;
+}
+
 export class NanoGptError extends Error {
   readonly status: number | null;
 

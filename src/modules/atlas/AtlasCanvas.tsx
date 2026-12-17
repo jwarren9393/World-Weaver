@@ -1,0 +1,891 @@
+import React, {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
+import { mediaStore } from '../../core/media';
+import {
+  clampNorm,
+  computeFitViewport,
+  computePathDistance,
+  computeStrokeMidpoint,
+  formatDistance,
+  simplifyStrokePoints,
+  strokePointsToSvgPath,
+  zoomViewportAroundPoint,
+} from './geometry';
+import { PinIcon } from './PinIcon';
+import type {
+  AtlasTool,
+  MapPinRecord,
+  MapRecord,
+  MapStrokeRecord,
+  StrokePoint,
+  StrokeTool,
+  ViewportState,
+} from './types';
+
+export interface AtlasCanvasHandle {
+  zoomIn: () => void;
+  zoomOut: () => void;
+  fitToView: () => void;
+  centerOnNorm: (xNorm: number, yNorm: number) => void;
+  finishDraft: () => void;
+  cancelDraft: () => void;
+}
+
+export interface AtlasCanvasProps {
+  map: MapRecord;
+  baseMediaOpfsPath: string | null;
+  pins: readonly MapPinRecord[];
+  strokes: readonly MapStrokeRecord[];
+  tool: AtlasTool;
+  penOnly: boolean;
+  strokeColor: string;
+  strokeWidth: number;
+  fillOpacity: number;
+  selectedPinId: string | null;
+  selectedStrokeId: string | null;
+  onSelectPin: (pinId: string | null) => void;
+  onOpenPinTarget: (pin: MapPinRecord) => void;
+  onSelectStroke: (strokeId: string | null) => void;
+  onPlacePin: (xNorm: number, yNorm: number) => void;
+  onCommitStroke: (tool: StrokeTool, points: StrokePoint[]) => void;
+  onDraftCountChange?: (count: number) => void;
+  onZoomChange?: (zoomPercent: number) => void;
+}
+
+interface CommittedStrokesLayerProps {
+  strokes: readonly MapStrokeRecord[];
+  mapWidth: number;
+  mapHeight: number;
+  scaleValue: number;
+  scaleUnits: string;
+  selectedStrokeId: string | null;
+  interactive: boolean;
+  onSelectStroke: (strokeId: string) => void;
+}
+
+const CommittedStrokesLayer = React.memo(function CommittedStrokesLayer({
+  strokes,
+  mapWidth,
+  mapHeight,
+  scaleValue,
+  scaleUnits,
+  selectedStrokeId,
+  interactive,
+  onSelectStroke,
+}: CommittedStrokesLayerProps): React.JSX.Element {
+  return (
+    <svg
+      viewBox={`0 0 ${mapWidth} ${mapHeight}`}
+      className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+    >
+      {strokes.map((stroke) => {
+        const isPolygon = stroke.tool === 'polygon';
+        const isRuler = stroke.tool === 'ruler';
+        const isSmooth = stroke.tool === 'freehand';
+        const d = strokePointsToSvgPath(stroke.points, mapWidth, mapHeight, {
+          closed: isPolygon,
+          smooth: isSmooth,
+        });
+        if (!d) return null;
+
+        const isSelected = stroke.id === selectedStrokeId;
+        const midpoint = isRuler ? computeStrokeMidpoint(stroke.points) : null;
+        const distanceLabel = isRuler
+          ? formatDistance(
+              computePathDistance(stroke.points, mapWidth, mapHeight, scaleValue),
+              scaleUnits,
+            )
+          : '';
+
+        return (
+          <g key={stroke.id}>
+            {isSelected && (
+              <path
+                d={d}
+                fill="none"
+                stroke="var(--ww-accent)"
+                strokeOpacity={0.35}
+                strokeWidth={stroke.strokeWidth + 8}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            )}
+            <path
+              d={d}
+              fill={isPolygon ? stroke.color : 'none'}
+              fillOpacity={isPolygon ? stroke.fillOpacity : 0}
+              stroke={stroke.color}
+              strokeWidth={stroke.strokeWidth}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeDasharray={isRuler ? '8 6' : undefined}
+            />
+            {interactive && (
+              <path
+                d={d}
+                fill={isPolygon ? 'transparent' : 'none'}
+                stroke="transparent"
+                strokeWidth={Math.max(14, stroke.strokeWidth + 10)}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectStroke(stroke.id);
+                }}
+              />
+            )}
+            {isRuler && midpoint && (
+              <g
+                transform={`translate(${midpoint.x * mapWidth}, ${midpoint.y * mapHeight})`}
+                className="pointer-events-none"
+              >
+                <g style={{ transform: 'scale(calc(1 / var(--map-scale, 1)))' }}>
+                  <rect
+                    x={-44}
+                    y={-12}
+                    width={88}
+                    height={22}
+                    rx={6}
+                    fill="var(--ww-surface-elevated)"
+                    stroke={stroke.color}
+                    strokeWidth={1.2}
+                  />
+                  <text
+                    x={0}
+                    y={3}
+                    textAnchor="middle"
+                    fontSize={11}
+                    fontWeight={600}
+                    fill="var(--ww-text)"
+                  >
+                    {stroke.label ? `${stroke.label} · ${distanceLabel}` : distanceLabel}
+                  </text>
+                </g>
+              </g>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+});
+
+interface PinsLayerProps {
+  pins: readonly MapPinRecord[];
+  selectedPinId: string | null;
+  interactive: boolean;
+  onSelectPin: (pinId: string) => void;
+  onOpenPinTarget: (pin: MapPinRecord) => void;
+}
+
+const PinsLayer = React.memo(function PinsLayer({
+  pins,
+  selectedPinId,
+  interactive,
+  onSelectPin,
+  onOpenPinTarget,
+}: PinsLayerProps): React.JSX.Element {
+  return (
+    <div className="pointer-events-none absolute inset-0">
+      {pins.map((pin) => {
+        const isSelected = pin.id === selectedPinId;
+        const hasTarget = Boolean(pin.linkedChildMapId || pin.entityId);
+        return (
+          <button
+            key={pin.id}
+            type="button"
+            title={
+              pin.linkedChildMapId
+                ? `${pin.label || 'Pin'} (Double-click to open child map)`
+                : pin.entityId
+                  ? `${pin.label || 'Pin'} (Double-click to open Wiki)`
+                  : pin.label || 'Map Pin'
+            }
+            onPointerDown={(e) => {
+              if (interactive) e.stopPropagation();
+            }}
+            onClick={(e) => {
+              if (!interactive) return;
+              e.stopPropagation();
+              onSelectPin(pin.id);
+            }}
+            onDoubleClick={(e) => {
+              if (!interactive) return;
+              e.stopPropagation();
+              if (hasTarget) {
+                onOpenPinTarget(pin);
+              }
+            }}
+            style={{
+              left: `${pin.xNorm * 100}%`,
+              top: `${pin.yNorm * 100}%`,
+              transform: 'translate(-50%, -100%) scale(calc(1 / var(--map-scale, 1)))',
+              transformOrigin: '50% 100%',
+              pointerEvents: interactive ? 'auto' : 'none',
+            }}
+            className={`group absolute flex flex-col items-center focus:outline-none ${
+              interactive ? 'cursor-pointer' : ''
+            }`}
+          >
+            <div
+              className={`relative flex h-8 w-8 items-center justify-center rounded-full border shadow-md transition-transform group-hover:scale-110 ${
+                isSelected
+                  ? 'border-[var(--ww-accent-contrast)] bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)] ring-2 ring-[var(--ww-accent)]/50'
+                  : 'border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] text-[var(--ww-accent)]'
+              }`}
+            >
+              <PinIcon name={pin.icon} className="h-4 w-4" />
+              {pin.linkedChildMapId && (
+                <span
+                  className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-[var(--ww-surface)] bg-[var(--ww-success)]"
+                  title="Links to child map"
+                />
+              )}
+            </div>
+            {pin.label && (
+              <span className="mt-0.5 max-w-[140px] truncate rounded-md border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 px-1.5 py-0.5 text-[11px] font-medium text-[var(--ww-text)] shadow-sm">
+                {pin.label}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+});
+
+export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(function AtlasCanvas(
+  {
+    map,
+    baseMediaOpfsPath,
+    pins,
+    strokes,
+    tool,
+    penOnly,
+    strokeColor,
+    strokeWidth,
+    fillOpacity,
+    selectedPinId,
+    selectedStrokeId,
+    onSelectPin,
+    onOpenPinTarget,
+    onSelectStroke,
+    onPlacePin,
+    onCommitStroke,
+    onDraftCountChange,
+    onZoomChange,
+  },
+  ref,
+) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const draftCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rulerReadoutRef = useRef<HTMLSpanElement | null>(null);
+
+  const [bgImageUrl, setBgImageUrl] = useState<string | null>(null);
+  const [rulerActive, setRulerActive] = useState(false);
+
+  const viewportRef = useRef<ViewportState>({ x: 0, y: 0, scale: 1 });
+  const wheelSyncTimerRef = useRef<number | null>(null);
+
+  // Active pointers for pan / pinch-zoom / drawing
+  const activePointersRef = useRef<
+    Map<number, { x: number; y: number; pointerType: string }>
+  >(new Map());
+  const panAnchorRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  } | null>(null);
+  const pinchAnchorRef = useRef<{
+    dist: number;
+    midX: number;
+    midY: number;
+    origViewport: ViewportState;
+  } | null>(null);
+
+  // Draft stroke refs (never trigger React re-render on pointermove)
+  const isFreehandDrawingRef = useRef(false);
+  const draftPointsRef = useRef<StrokePoint[]>([]);
+  const draftCursorRef = useRef<StrokePoint | null>(null);
+  const rafPendingRef = useRef(false);
+
+  const mapWidth = map.width > 0 ? map.width : 1600;
+  const mapHeight = map.height > 0 ? map.height : 1000;
+
+  // Backing canvas resolution capped at 2048px on long edge
+  const canvasScale = Math.min(1, 2048 / Math.max(mapWidth, mapHeight));
+  const canvasW = Math.max(1, Math.round(mapWidth * canvasScale));
+  const canvasH = Math.max(1, Math.round(mapHeight * canvasScale));
+
+  const applyViewportDom = useCallback(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const { x, y, scale } = viewportRef.current;
+    stage.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
+    stage.style.setProperty('--map-scale', String(scale));
+  }, []);
+
+  const syncZoomDisplay = useCallback(() => {
+    onZoomChange?.(Math.round(viewportRef.current.scale * 100));
+  }, [onZoomChange]);
+
+  const fitToView = useCallback(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    viewportRef.current = computeFitViewport(rect.width, rect.height, mapWidth, mapHeight, 28);
+    applyViewportDom();
+    syncZoomDisplay();
+  }, [applyViewportDom, mapHeight, mapWidth, syncZoomDisplay]);
+
+  const zoomBy = useCallback(
+    (factor: number) => {
+      const container = containerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      viewportRef.current = zoomViewportAroundPoint(
+        viewportRef.current,
+        factor,
+        rect.width / 2,
+        rect.height / 2,
+      );
+      applyViewportDom();
+      syncZoomDisplay();
+    },
+    [applyViewportDom, syncZoomDisplay],
+  );
+
+  const centerOnNorm = useCallback(
+    (xNorm: number, yNorm: number) => {
+      const container = containerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      const targetScale = Math.max(viewportRef.current.scale, 1);
+      viewportRef.current = {
+        x: rect.width / 2 - clampNorm(xNorm) * mapWidth * targetScale,
+        y: rect.height / 2 - clampNorm(yNorm) * mapHeight * targetScale,
+        scale: targetScale,
+      };
+      applyViewportDom();
+      syncZoomDisplay();
+    },
+    [applyViewportDom, mapHeight, mapWidth, syncZoomDisplay],
+  );
+
+  const drawDraftCanvasNow = useCallback(() => {
+    rafPendingRef.current = false;
+    const canvas = draftCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const pts = draftPointsRef.current;
+    if (pts.length === 0) {
+      if (rulerReadoutRef.current) {
+        rulerReadoutRef.current.textContent = '';
+      }
+      return;
+    }
+
+    const previewPts =
+      tool !== 'freehand' && draftCursorRef.current ? [...pts, draftCursorRef.current] : pts;
+
+    ctx.save();
+    ctx.strokeStyle = strokeColor;
+    ctx.fillStyle = strokeColor;
+    ctx.lineWidth = strokeWidth * canvasScale;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (tool === 'ruler') {
+      ctx.setLineDash([8 * canvasScale, 6 * canvasScale]);
+    } else {
+      ctx.setLineDash([]);
+    }
+
+    const first = previewPts[0];
+    if (first) {
+      ctx.beginPath();
+      ctx.moveTo(first.x * canvas.width, first.y * canvas.height);
+      for (let i = 1; i < previewPts.length; i += 1) {
+        const pt = previewPts[i];
+        if (!pt) continue;
+        ctx.lineTo(pt.x * canvas.width, pt.y * canvas.height);
+      }
+      if (tool === 'polygon' && previewPts.length >= 3) {
+        ctx.closePath();
+        ctx.save();
+        ctx.globalAlpha = fillOpacity;
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.stroke();
+    }
+
+    // Draw small vertex handles for multi-point tools
+    if (tool !== 'freehand') {
+      ctx.setLineDash([]);
+      for (const pt of pts) {
+        ctx.beginPath();
+        ctx.arc(pt.x * canvas.width, pt.y * canvas.height, 4 * canvasScale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    if (tool === 'ruler' && rulerReadoutRef.current) {
+      const dist = computePathDistance(previewPts, mapWidth, mapHeight, map.scaleValue);
+      rulerReadoutRef.current.textContent = formatDistance(dist, map.scaleUnits);
+    }
+  }, [canvasScale, fillOpacity, map.scaleUnits, map.scaleValue, mapHeight, mapWidth, strokeColor, strokeWidth, tool]);
+
+  const scheduleDraftDraw = useCallback(() => {
+    if (rafPendingRef.current) return;
+    rafPendingRef.current = true;
+    window.requestAnimationFrame(drawDraftCanvasNow);
+  }, [drawDraftCanvasNow]);
+
+  const clearDraft = useCallback(() => {
+    isFreehandDrawingRef.current = false;
+    draftPointsRef.current = [];
+    draftCursorRef.current = null;
+    setRulerActive(false);
+    onDraftCountChange?.(0);
+    scheduleDraftDraw();
+  }, [onDraftCountChange, scheduleDraftDraw]);
+
+  const finishDraft = useCallback(() => {
+    if (tool === 'select' || tool === 'pin' || tool === 'freehand') {
+      clearDraft();
+      return;
+    }
+    const pts = [...draftPointsRef.current];
+    const minPts = tool === 'polygon' ? 3 : 2;
+    clearDraft();
+    if (pts.length >= minPts) {
+      onCommitStroke(tool, pts);
+    }
+  }, [clearDraft, onCommitStroke, tool]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      zoomIn: () => zoomBy(1.25),
+      zoomOut: () => zoomBy(0.8),
+      fitToView,
+      centerOnNorm,
+      finishDraft,
+      cancelDraft: clearDraft,
+    }),
+    [centerOnNorm, clearDraft, finishDraft, fitToView, zoomBy],
+  );
+
+  // Load base map image from OPFS and always revoke object URLs on cleanup
+  useEffect(() => {
+    let cancelled = false;
+    let createdUrl: string | null = null;
+
+    if (!baseMediaOpfsPath) {
+      setBgImageUrl(null);
+      return;
+    }
+
+    void mediaStore.getObjectUrl(baseMediaOpfsPath).then((url) => {
+      if (cancelled) {
+        if (url) URL.revokeObjectURL(url);
+        return;
+      }
+      createdUrl = url;
+      setBgImageUrl(url);
+    });
+
+    return () => {
+      cancelled = true;
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
+    };
+  }, [baseMediaOpfsPath]);
+
+  // Fit viewport when switching maps
+  useEffect(() => {
+    fitToView();
+    clearDraft();
+  }, [map.id, mapWidth, mapHeight, fitToView, clearDraft]);
+
+  // Clear in-progress draft when switching tools
+  useEffect(() => {
+    clearDraft();
+  }, [tool, clearDraft]);
+
+  // Keyboard shortcuts for multi-point draft tools
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (draftPointsRef.current.length === 0) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        clearDraft();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        finishDraft();
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        draftPointsRef.current.pop();
+        onDraftCountChange?.(draftPointsRef.current.length);
+        if (draftPointsRef.current.length === 0) setRulerActive(false);
+        scheduleDraftDraw();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [clearDraft, finishDraft, onDraftCountChange, scheduleDraftDraw]);
+
+  const clientToNorm = useCallback(
+    (clientX: number, clientY: number): StrokePoint | null => {
+      const container = containerRef.current;
+      if (!container) return null;
+      const rect = container.getBoundingClientRect();
+      const { x, y, scale } = viewportRef.current;
+      const localX = (clientX - rect.left - x) / scale;
+      const localY = (clientY - rect.top - y) / scale;
+      return {
+        x: clampNorm(localX / mapWidth),
+        y: clampNorm(localY / mapHeight),
+      };
+    },
+    [mapHeight, mapWidth],
+  );
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    activePointersRef.current.set(e.pointerId, {
+      x: e.clientX,
+      y: e.clientY,
+      pointerType: e.pointerType,
+    });
+
+    try {
+      container.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture errors on synthetic events
+    }
+
+    // Two-finger pinch-zoom / pan
+    if (activePointersRef.current.size >= 2) {
+      if (isFreehandDrawingRef.current) {
+        clearDraft();
+      }
+      panAnchorRef.current = null;
+      const pts = Array.from(activePointersRef.current.values());
+      const p0 = pts[0];
+      const p1 = pts[1];
+      if (p0 && p1) {
+        const rect = container.getBoundingClientRect();
+        pinchAnchorRef.current = {
+          dist: Math.max(1, Math.hypot(p1.x - p0.x, p1.y - p0.y)),
+          midX: (p0.x + p1.x) / 2 - rect.left,
+          midY: (p0.y + p1.y) / 2 - rect.top,
+          origViewport: { ...viewportRef.current },
+        };
+      }
+      return;
+    }
+
+    const isMiddleButton = e.button === 1;
+    const isTouchIgnoredByPenOnly =
+      penOnly && e.pointerType === 'touch' && tool !== 'select' && tool !== 'pin';
+
+    if (tool === 'select' || isMiddleButton || isTouchIgnoredByPenOnly) {
+      panAnchorRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: viewportRef.current.x,
+        origY: viewportRef.current.y,
+        moved: false,
+      };
+      return;
+    }
+
+    const norm = clientToNorm(e.clientX, e.clientY);
+    if (!norm) return;
+
+    if (tool === 'pin') {
+      onPlacePin(norm.x, norm.y);
+      return;
+    }
+
+    if (tool === 'freehand') {
+      isFreehandDrawingRef.current = true;
+      const pressure = e.pointerType === 'pen' && e.pressure > 0 ? clampNorm(e.pressure) : undefined;
+      draftPointsRef.current = [pressure !== undefined ? { ...norm, p: pressure } : norm];
+      scheduleDraftDraw();
+      return;
+    }
+
+    // Multi-point tools: polyline, polygon, ruler
+    draftPointsRef.current = [...draftPointsRef.current, norm];
+    draftCursorRef.current = norm;
+    onDraftCountChange?.(draftPointsRef.current.length);
+    if (tool === 'ruler') setRulerActive(true);
+    scheduleDraftDraw();
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const existing = activePointersRef.current.get(e.pointerId);
+    if (existing) {
+      existing.x = e.clientX;
+      existing.y = e.clientY;
+    }
+
+    // 2-finger pinch zoom & pan
+    if (activePointersRef.current.size >= 2 && pinchAnchorRef.current) {
+      const container = containerRef.current;
+      if (!container) return;
+      const pts = Array.from(activePointersRef.current.values());
+      const p0 = pts[0];
+      const p1 = pts[1];
+      if (!p0 || !p1) return;
+
+      const rect = container.getBoundingClientRect();
+      const newDist = Math.max(1, Math.hypot(p1.x - p0.x, p1.y - p0.y));
+      const newMidX = (p0.x + p1.x) / 2 - rect.left;
+      const newMidY = (p0.y + p1.y) / 2 - rect.top;
+
+      const anchor = pinchAnchorRef.current;
+      const factor = newDist / anchor.dist;
+      const zoomed = zoomViewportAroundPoint(
+        anchor.origViewport,
+        factor,
+        anchor.midX,
+        anchor.midY,
+      );
+      viewportRef.current = {
+        x: zoomed.x + (newMidX - anchor.midX),
+        y: zoomed.y + (newMidY - anchor.midY),
+        scale: zoomed.scale,
+      };
+      applyViewportDom();
+      return;
+    }
+
+    // Single-pointer pan
+    if (panAnchorRef.current && panAnchorRef.current.pointerId === e.pointerId) {
+      const dx = e.clientX - panAnchorRef.current.startX;
+      const dy = e.clientY - panAnchorRef.current.startY;
+      if (Math.hypot(dx, dy) > 4) {
+        panAnchorRef.current.moved = true;
+      }
+      viewportRef.current = {
+        ...viewportRef.current,
+        x: panAnchorRef.current.origX + dx,
+        y: panAnchorRef.current.origY + dy,
+      };
+      applyViewportDom();
+      return;
+    }
+
+    // Freehand drawing
+    if (isFreehandDrawingRef.current) {
+      const norm = clientToNorm(e.clientX, e.clientY);
+      if (!norm) return;
+      const pts = draftPointsRef.current;
+      const prev = pts[pts.length - 1];
+      const minDelta = 1.5 / (viewportRef.current.scale * Math.max(mapWidth, mapHeight));
+      if (!prev || Math.hypot(norm.x - prev.x, norm.y - prev.y) >= minDelta) {
+        const pressure =
+          e.pointerType === 'pen' && e.pressure > 0 ? clampNorm(e.pressure) : undefined;
+        pts.push(pressure !== undefined ? { ...norm, p: pressure } : norm);
+        scheduleDraftDraw();
+      }
+      return;
+    }
+
+    // Rubber-band preview for multi-point tools
+    if (
+      (tool === 'polyline' || tool === 'polygon' || tool === 'ruler') &&
+      draftPointsRef.current.length > 0
+    ) {
+      const norm = clientToNorm(e.clientX, e.clientY);
+      if (norm) {
+        draftCursorRef.current = norm;
+        scheduleDraftDraw();
+      }
+    }
+  };
+
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const container = containerRef.current;
+    if (container) {
+      try {
+        if (container.hasPointerCapture(e.pointerId)) {
+          container.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    activePointersRef.current.delete(e.pointerId);
+
+    if (activePointersRef.current.size < 2 && pinchAnchorRef.current) {
+      pinchAnchorRef.current = null;
+      syncZoomDisplay();
+    }
+
+    if (panAnchorRef.current && panAnchorRef.current.pointerId === e.pointerId) {
+      const wasTap = !panAnchorRef.current.moved;
+      panAnchorRef.current = null;
+      if (wasTap && tool === 'select') {
+        onSelectPin(null);
+        onSelectStroke(null);
+      }
+      return;
+    }
+
+    if (isFreehandDrawingRef.current) {
+      isFreehandDrawingRef.current = false;
+      const rawPts = [...draftPointsRef.current];
+      draftPointsRef.current = [];
+      scheduleDraftDraw();
+      const simplified = simplifyStrokePoints(rawPts, 0.0012);
+      if (simplified.length >= 2) {
+        onCommitStroke('freehand', simplified);
+      }
+    }
+  };
+
+  const handleDoubleClick = () => {
+    if (tool === 'polyline' || tool === 'polygon' || tool === 'ruler') {
+      finishDraft();
+    }
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const container = containerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const anchorX = e.clientX - rect.left;
+    const anchorY = e.clientY - rect.top;
+    const factor = e.deltaY < 0 ? 1.12 : 0.89;
+    viewportRef.current = zoomViewportAroundPoint(viewportRef.current, factor, anchorX, anchorY);
+    applyViewportDom();
+
+    if (wheelSyncTimerRef.current !== null) {
+      window.clearTimeout(wheelSyncTimerRef.current);
+    }
+    wheelSyncTimerRef.current = window.setTimeout(() => {
+      syncZoomDisplay();
+      wheelSyncTimerRef.current = null;
+    }, 120);
+  };
+
+  const cursorClass =
+    tool === 'select'
+      ? 'cursor-grab active:cursor-grabbing'
+      : 'cursor-crosshair';
+
+  return (
+    <div
+      ref={containerRef}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUpOrCancel}
+      onPointerCancel={handlePointerUpOrCancel}
+      onDoubleClick={handleDoubleClick}
+      onWheel={handleWheel}
+      style={{ touchAction: 'none' }}
+      className={`relative h-full w-full select-none overflow-hidden rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-bg)] ${cursorClass}`}
+    >
+      {/* Transformed Map Stage */}
+      <div
+        ref={stageRef}
+        style={{
+          width: `${mapWidth}px`,
+          height: `${mapHeight}px`,
+          transformOrigin: '0 0',
+        }}
+        className="relative shadow-lg"
+      >
+        {/* Base Map Image or Calm Cartographic Grid */}
+        {bgImageUrl ? (
+          <img
+            src={bgImageUrl}
+            alt={map.title}
+            draggable={false}
+            className="pointer-events-none h-full w-full select-none object-fill"
+          />
+        ) : (
+          <div
+            className="pointer-events-none h-full w-full border border-[var(--ww-border)] bg-[var(--ww-surface)]"
+            style={{
+              backgroundImage:
+                'linear-gradient(to right, color-mix(in srgb, var(--ww-border) 45%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in srgb, var(--ww-border) 45%, transparent) 1px, transparent 1px)',
+              backgroundSize: '64px 64px',
+            }}
+          />
+        )}
+
+        {/* Committed Strokes (memoized) */}
+        <CommittedStrokesLayer
+          strokes={strokes}
+          mapWidth={mapWidth}
+          mapHeight={mapHeight}
+          scaleValue={map.scaleValue}
+          scaleUnits={map.scaleUnits}
+          selectedStrokeId={selectedStrokeId}
+          interactive={tool === 'select'}
+          onSelectStroke={(id) => {
+            onSelectPin(null);
+            onSelectStroke(id);
+          }}
+        />
+
+        {/* In-progress Stylus/Pointer Draft Canvas */}
+        <canvas
+          ref={draftCanvasRef}
+          width={canvasW}
+          height={canvasH}
+          className="pointer-events-none absolute inset-0 h-full w-full"
+        />
+
+        {/* Pins Layer (memoized) */}
+        <PinsLayer
+          pins={pins}
+          selectedPinId={selectedPinId}
+          interactive={tool === 'select'}
+          onSelectPin={(id) => {
+            onSelectStroke(null);
+            onSelectPin(id);
+          }}
+          onOpenPinTarget={onOpenPinTarget}
+        />
+      </div>
+
+      {/* Live Ruler Distance Pill */}
+      {rulerActive && (
+        <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-full border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)]/95 px-3 py-1 text-xs font-semibold text-[var(--ww-text)] shadow-sm">
+          Distance: <span ref={rulerReadoutRef}>0 {map.scaleUnits}</span>
+        </div>
+      )}
+    </div>
+  );
+});

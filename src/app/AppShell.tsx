@@ -1,16 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BookOpen,
   Compass,
   Feather,
+  Globe,
   NotebookPen,
+  Plus,
   ScrollText,
+  Search,
   Settings,
   AlertTriangle,
   RefreshCw,
 } from 'lucide-react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
+import { searchAtlas } from '../modules/atlas';
+import { createEntity, SearchModal } from '../modules/entities';
+import { useWorld, WorldModal, type WorldRecord } from '../modules/worlds';
 import { Badge, Button, NotebookDrawer } from '../shared';
 import { useDb } from './DbContext';
 
@@ -38,8 +44,22 @@ const MODE_TITLES: Record<string, string> = {
 
 export function AppShell(): React.JSX.Element {
   const location = useLocation();
+  const navigate = useNavigate();
   const { state: dbState, retry } = useDb();
+  const {
+    worlds,
+    activeWorld,
+    activeBranch,
+    selectWorld,
+    createWorld,
+    updateWorld,
+    deleteWorld,
+  } = useWorld();
+
   const [notebookOpen, setNotebookOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [worldModalOpen, setWorldModalOpen] = useState(false);
+  const [editingWorld, setEditingWorld] = useState<WorldRecord | null>(null);
 
   const {
     needRefresh: [needRefresh, setNeedRefresh],
@@ -51,11 +71,38 @@ export function AppShell(): React.JSX.Element {
       if ((e.ctrlKey || e.metaKey) && e.key === '/') {
         e.preventDefault();
         setNotebookOpen((prev) => !prev);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  const handlePromoteToWiki = async (content: string) => {
+    if (!activeWorld || !activeBranch) {
+      setEditingWorld(null);
+      setWorldModalOpen(true);
+      return;
+    }
+    const lines = content
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const title = (lines[0] ?? 'Notebook Spark').slice(0, 80);
+    const created = await createEntity({
+      worldId: activeWorld.id,
+      branchId: activeBranch.id,
+      entityType: 'concept',
+      status: 'spark',
+      name: title,
+      summary: lines.slice(1).join(' ').slice(0, 200),
+      body: content,
+    });
+    setNotebookOpen(false);
+    navigate(`/wiki?entity=${created.id}`);
+  };
 
   const currentTitle = MODE_TITLES[location.pathname] ?? 'World Weaver';
 
@@ -103,6 +150,70 @@ export function AppShell(): React.JSX.Element {
           </div>
 
           <div className="flex items-center gap-2">
+            {worlds.length > 0 ? (
+              <div className="flex items-center gap-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1">
+                <Globe className="h-3.5 w-3.5 text-[var(--ww-accent)]" />
+                <select
+                  aria-label="Active world"
+                  value={activeWorld?.id ?? ''}
+                  onChange={(e) => void selectWorld(e.target.value)}
+                  className="max-w-[140px] bg-transparent text-xs font-medium text-[var(--ww-text)] focus:outline-none sm:max-w-[200px]"
+                >
+                  {worlds.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                </select>
+                {activeWorld && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingWorld(activeWorld);
+                      setWorldModalOpen(true);
+                    }}
+                    title="World Settings (Spine, Art Style, Calendar)"
+                    className="rounded px-1.5 py-0.5 text-[11px] text-[var(--ww-text-muted)] hover:bg-[var(--ww-surface-elevated)] hover:text-[var(--ww-text)] cursor-pointer"
+                  >
+                    Edit
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingWorld(null);
+                    setWorldModalOpen(true);
+                  }}
+                  title="Create New World"
+                  className="rounded p-0.5 text-[var(--ww-text-muted)] hover:bg-[var(--ww-surface-elevated)] hover:text-[var(--ww-accent)] cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setEditingWorld(null);
+                  setWorldModalOpen(true);
+                }}
+              >
+                <Globe className="h-3.5 w-3.5 text-[var(--ww-accent)]" />
+                <span className="hidden sm:inline">New World</span>
+              </Button>
+            )}
+
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setSearchOpen(true)}
+              title="Universal Search (Ctrl + K)"
+            >
+              <Search className="h-4 w-4 text-[var(--ww-accent)]" />
+              <span className="hidden sm:inline">Search</span>
+            </Button>
+
             <Button
               size="sm"
               variant="secondary"
@@ -161,7 +272,11 @@ export function AppShell(): React.JSX.Element {
         </div>
 
         {/* Route Content */}
-        <main className="flex-1 px-4 py-6 sm:px-6">
+        <main
+          className={`flex-1 ${
+            location.pathname === '/atlas' ? 'px-3 py-3 sm:px-4 sm:py-4' : 'px-4 py-6 sm:px-6'
+          }`}
+        >
           <Outlet />
         </main>
       </div>
@@ -187,7 +302,43 @@ export function AppShell(): React.JSX.Element {
         ))}
       </nav>
 
-      <NotebookDrawer open={notebookOpen} onClose={() => setNotebookOpen(false)} />
+      <NotebookDrawer
+        open={notebookOpen}
+        onClose={() => setNotebookOpen(false)}
+        onPromoteToWiki={handlePromoteToWiki}
+      />
+
+      <SearchModal
+        open={searchOpen}
+        worldId={activeWorld?.id ?? null}
+        branchId={activeBranch?.id ?? null}
+        onClose={() => setSearchOpen(false)}
+        onSelectEntity={(entityId) => navigate(`/wiki?entity=${entityId}`)}
+        onSearchAtlas={searchAtlas}
+        onSelectAtlasHit={(hit) =>
+          navigate(
+            hit.kind === 'pin'
+              ? `/atlas?map=${hit.mapId}&pin=${hit.id}`
+              : `/atlas?map=${hit.mapId}`,
+          )
+        }
+      />
+
+      <WorldModal
+        open={worldModalOpen}
+        world={editingWorld}
+        onClose={() => setWorldModalOpen(false)}
+        onSave={async (input, existingId) => {
+          if (existingId) {
+            await updateWorld(existingId, input);
+          } else {
+            await createWorld(input);
+          }
+        }}
+        onDelete={async (worldId) => {
+          await deleteWorld(worldId);
+        }}
+      />
     </div>
   );
 }

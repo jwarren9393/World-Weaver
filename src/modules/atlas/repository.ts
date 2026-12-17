@@ -1,0 +1,594 @@
+import { dbClient, type BatchStatement, type SqlRow, type SqlValue } from '../../core/db';
+import { clampNorm, parseStrokePoints, serializeStrokePoints } from './geometry';
+import {
+  DEFAULT_MAP_HEIGHT,
+  DEFAULT_MAP_WIDTH,
+  type AtlasEraRecord,
+  type AtlasSearchHit,
+  type CreateMapInput,
+  type CreateMapLayerInput,
+  type CreateMapPinInput,
+  type CreateMapStrokeInput,
+  type MapLayerKind,
+  type MapLayerRecord,
+  type MapPinRecord,
+  type MapRecord,
+  type MapStrokeRecord,
+  type StrokeTool,
+  type UpdateMapInput,
+  type UpdateMapLayerInput,
+  type UpdateMapPinInput,
+  type UpdateMapStrokeInput,
+} from './types';
+
+function mapMapRow(row: SqlRow): MapRecord {
+  return {
+    id: String(row['id'] ?? ''),
+    worldId: String(row['world_id'] ?? ''),
+    parentMapId: typeof row['parent_map_id'] === 'string' ? row['parent_map_id'] : null,
+    title: String(row['title'] ?? ''),
+    baseMediaId: typeof row['base_media_id'] === 'string' ? row['base_media_id'] : null,
+    width: Number(row['width'] ?? DEFAULT_MAP_WIDTH),
+    height: Number(row['height'] ?? DEFAULT_MAP_HEIGHT),
+    scaleUnits: String(row['scale_units'] ?? 'km'),
+    scaleValue: Number(row['scale_value'] ?? 1),
+  };
+}
+
+function mapLayerRow(row: SqlRow): MapLayerRecord {
+  return {
+    id: String(row['id'] ?? ''),
+    mapId: String(row['map_id'] ?? ''),
+    name: String(row['name'] ?? ''),
+    kind: (row['kind'] as MapLayerKind) ?? 'pins',
+    visibleDefault: Number(row['visible_default'] ?? 1) === 1,
+    eraFilterId: typeof row['era_filter_id'] === 'string' ? row['era_filter_id'] : null,
+  };
+}
+
+function mapPinRow(row: SqlRow): MapPinRecord {
+  return {
+    id: String(row['id'] ?? ''),
+    mapId: String(row['map_id'] ?? ''),
+    layerId: String(row['layer_id'] ?? ''),
+    branchId: String(row['branch_id'] ?? ''),
+    entityId: typeof row['entity_id'] === 'string' ? row['entity_id'] : null,
+    linkedChildMapId:
+      typeof row['linked_child_map_id'] === 'string' ? row['linked_child_map_id'] : null,
+    xNorm: clampNorm(Number(row['x_norm'] ?? 0.5)),
+    yNorm: clampNorm(Number(row['y_norm'] ?? 0.5)),
+    icon: String(row['icon'] ?? 'pin'),
+    label: String(row['label'] ?? ''),
+    validFromOrder: typeof row['valid_from_order'] === 'number' ? row['valid_from_order'] : null,
+    validToOrder: typeof row['valid_to_order'] === 'number' ? row['valid_to_order'] : null,
+  };
+}
+
+function mapStrokeRow(row: SqlRow): MapStrokeRecord {
+  return {
+    id: String(row['id'] ?? ''),
+    mapId: String(row['map_id'] ?? ''),
+    layerId: String(row['layer_id'] ?? ''),
+    branchId: String(row['branch_id'] ?? ''),
+    tool: (row['tool'] as StrokeTool) ?? 'freehand',
+    color: String(row['color'] ?? '#8c6239'),
+    strokeWidth: Number(row['stroke_width'] ?? 2),
+    fillOpacity: Number(row['fill_opacity'] ?? 0),
+    points: parseStrokePoints(row['points_json']),
+    label: String(row['label'] ?? ''),
+    validFromOrder: typeof row['valid_from_order'] === 'number' ? row['valid_from_order'] : null,
+    validToOrder: typeof row['valid_to_order'] === 'number' ? row['valid_to_order'] : null,
+  };
+}
+
+function mapEraRow(row: SqlRow): AtlasEraRecord {
+  return {
+    id: String(row['id'] ?? ''),
+    worldId: String(row['world_id'] ?? ''),
+    branchId: String(row['branch_id'] ?? ''),
+    name: String(row['name'] ?? ''),
+    startOrder: Number(row['start_order'] ?? 0),
+    endOrder: typeof row['end_order'] === 'number' ? row['end_order'] : null,
+    color: String(row['color'] ?? '#8c6239'),
+  };
+}
+
+// --- Maps ---
+
+export async function listMaps(worldId: string): Promise<MapRecord[]> {
+  const rows = await dbClient.query(
+    'SELECT * FROM maps WHERE world_id = ? ORDER BY title COLLATE NOCASE ASC',
+    [worldId],
+  );
+  return rows.map(mapMapRow);
+}
+
+export async function getMap(mapId: string): Promise<MapRecord | null> {
+  const rows = await dbClient.query('SELECT * FROM maps WHERE id = ? LIMIT 1', [mapId]);
+  return rows[0] ? mapMapRow(rows[0]) : null;
+}
+
+export async function createMap(input: CreateMapInput): Promise<MapRecord> {
+  const id = crypto.randomUUID();
+  const title = input.title.trim() || 'Untitled Map';
+  const width =
+    typeof input.width === 'number' && input.width > 0 ? Math.round(input.width) : DEFAULT_MAP_WIDTH;
+  const height =
+    typeof input.height === 'number' && input.height > 0
+      ? Math.round(input.height)
+      : DEFAULT_MAP_HEIGHT;
+  const scaleUnits = input.scaleUnits?.trim() || 'km';
+  const scaleValue =
+    typeof input.scaleValue === 'number' && input.scaleValue > 0 ? input.scaleValue : 100;
+
+  const defaultLayers: ReadonlyArray<{ name: string; kind: MapLayerKind }> = [
+    { name: 'Pins', kind: 'pins' },
+    { name: 'Borders', kind: 'borders' },
+    { name: 'Routes', kind: 'routes' },
+    { name: 'Annotations', kind: 'annotations' },
+  ];
+
+  const statements: BatchStatement[] = [
+    {
+      sql: `INSERT INTO maps
+            (id, world_id, parent_map_id, title, base_media_id, width, height, scale_units, scale_value)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      bind: [
+        id,
+        input.worldId,
+        input.parentMapId ?? null,
+        title,
+        input.baseMediaId ?? null,
+        width,
+        height,
+        scaleUnits,
+        scaleValue,
+      ],
+    },
+    ...defaultLayers.map((layer) => ({
+      sql: `INSERT INTO map_layers
+            (id, map_id, name, kind, visible_default, era_filter_id)
+            VALUES (?, ?, ?, ?, 1, NULL)`,
+      bind: [crypto.randomUUID(), id, layer.name, layer.kind] as SqlValue[],
+    })),
+  ];
+
+  await dbClient.batch(statements);
+
+  return {
+    id,
+    worldId: input.worldId,
+    parentMapId: input.parentMapId ?? null,
+    title,
+    baseMediaId: input.baseMediaId ?? null,
+    width,
+    height,
+    scaleUnits,
+    scaleValue,
+  };
+}
+
+export async function updateMap(
+  mapId: string,
+  patch: UpdateMapInput,
+): Promise<MapRecord | null> {
+  const existing = await getMap(mapId);
+  if (!existing) return null;
+
+  const nextTitle = patch.title !== undefined ? patch.title.trim() || existing.title : existing.title;
+  const nextParentMapId =
+    patch.parentMapId !== undefined ? patch.parentMapId : existing.parentMapId;
+  const nextBaseMediaId =
+    patch.baseMediaId !== undefined ? patch.baseMediaId : existing.baseMediaId;
+  const nextWidth =
+    patch.width !== undefined && patch.width > 0 ? Math.round(patch.width) : existing.width;
+  const nextHeight =
+    patch.height !== undefined && patch.height > 0 ? Math.round(patch.height) : existing.height;
+  const nextScaleUnits =
+    patch.scaleUnits !== undefined ? patch.scaleUnits.trim() || existing.scaleUnits : existing.scaleUnits;
+  const nextScaleValue =
+    patch.scaleValue !== undefined && patch.scaleValue > 0 ? patch.scaleValue : existing.scaleValue;
+
+  await dbClient.exec(
+    `UPDATE maps
+     SET parent_map_id = ?, title = ?, base_media_id = ?, width = ?, height = ?, scale_units = ?, scale_value = ?
+     WHERE id = ?`,
+    [
+      nextParentMapId,
+      nextTitle,
+      nextBaseMediaId,
+      nextWidth,
+      nextHeight,
+      nextScaleUnits,
+      nextScaleValue,
+      mapId,
+    ],
+  );
+
+  return {
+    ...existing,
+    parentMapId: nextParentMapId,
+    title: nextTitle,
+    baseMediaId: nextBaseMediaId,
+    width: nextWidth,
+    height: nextHeight,
+    scaleUnits: nextScaleUnits,
+    scaleValue: nextScaleValue,
+  };
+}
+
+export async function deleteMap(mapId: string): Promise<void> {
+  await dbClient.exec('DELETE FROM maps WHERE id = ?', [mapId]);
+}
+
+// --- Layers ---
+
+export async function listMapLayers(mapId: string): Promise<MapLayerRecord[]> {
+  const rows = await dbClient.query('SELECT * FROM map_layers WHERE map_id = ? ORDER BY rowid ASC', [
+    mapId,
+  ]);
+  return rows.map(mapLayerRow);
+}
+
+export async function createMapLayer(input: CreateMapLayerInput): Promise<MapLayerRecord> {
+  const id = crypto.randomUUID();
+  const name = input.name.trim() || 'Layer';
+  const visibleDefault = input.visibleDefault ?? true;
+  const eraFilterId = input.eraFilterId ?? null;
+
+  await dbClient.exec(
+    `INSERT INTO map_layers (id, map_id, name, kind, visible_default, era_filter_id)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [id, input.mapId, name, input.kind, visibleDefault ? 1 : 0, eraFilterId],
+  );
+
+  return {
+    id,
+    mapId: input.mapId,
+    name,
+    kind: input.kind,
+    visibleDefault,
+    eraFilterId,
+  };
+}
+
+export async function updateMapLayer(
+  layerId: string,
+  patch: UpdateMapLayerInput,
+): Promise<MapLayerRecord | null> {
+  const rows = await dbClient.query('SELECT * FROM map_layers WHERE id = ? LIMIT 1', [layerId]);
+  const existing = rows[0] ? mapLayerRow(rows[0]) : null;
+  if (!existing) return null;
+
+  const nextName = patch.name !== undefined ? patch.name.trim() || existing.name : existing.name;
+  const nextKind = patch.kind ?? existing.kind;
+  const nextVisible = patch.visibleDefault ?? existing.visibleDefault;
+  const nextEraFilterId =
+    patch.eraFilterId !== undefined ? patch.eraFilterId : existing.eraFilterId;
+
+  await dbClient.exec(
+    `UPDATE map_layers
+     SET name = ?, kind = ?, visible_default = ?, era_filter_id = ?
+     WHERE id = ?`,
+    [nextName, nextKind, nextVisible ? 1 : 0, nextEraFilterId, layerId],
+  );
+
+  return {
+    ...existing,
+    name: nextName,
+    kind: nextKind,
+    visibleDefault: nextVisible,
+    eraFilterId: nextEraFilterId,
+  };
+}
+
+export async function deleteMapLayer(layerId: string): Promise<void> {
+  await dbClient.exec('DELETE FROM map_layers WHERE id = ?', [layerId]);
+}
+
+// --- Pins ---
+
+export async function listMapPins(mapId: string, branchId: string): Promise<MapPinRecord[]> {
+  const rows = await dbClient.query(
+    'SELECT * FROM map_pins WHERE map_id = ? AND branch_id = ? ORDER BY rowid ASC',
+    [mapId, branchId],
+  );
+  return rows.map(mapPinRow);
+}
+
+export async function createMapPin(input: CreateMapPinInput): Promise<MapPinRecord> {
+  const id = crypto.randomUUID();
+  const xNorm = clampNorm(input.xNorm);
+  const yNorm = clampNorm(input.yNorm);
+  const icon = input.icon?.trim() || 'pin';
+  const label = input.label?.trim() ?? '';
+
+  await dbClient.exec(
+    `INSERT INTO map_pins
+     (id, map_id, layer_id, branch_id, entity_id, linked_child_map_id, x_norm, y_norm, icon, label, valid_from_order, valid_to_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      input.mapId,
+      input.layerId,
+      input.branchId,
+      input.entityId ?? null,
+      input.linkedChildMapId ?? null,
+      xNorm,
+      yNorm,
+      icon,
+      label,
+      input.validFromOrder ?? null,
+      input.validToOrder ?? null,
+    ],
+  );
+
+  return {
+    id,
+    mapId: input.mapId,
+    layerId: input.layerId,
+    branchId: input.branchId,
+    entityId: input.entityId ?? null,
+    linkedChildMapId: input.linkedChildMapId ?? null,
+    xNorm,
+    yNorm,
+    icon,
+    label,
+    validFromOrder: input.validFromOrder ?? null,
+    validToOrder: input.validToOrder ?? null,
+  };
+}
+
+export async function updateMapPin(
+  pinId: string,
+  patch: UpdateMapPinInput,
+): Promise<MapPinRecord | null> {
+  const rows = await dbClient.query('SELECT * FROM map_pins WHERE id = ? LIMIT 1', [pinId]);
+  const existing = rows[0] ? mapPinRow(rows[0]) : null;
+  if (!existing) return null;
+
+  const nextLayerId = patch.layerId ?? existing.layerId;
+  const nextEntityId = patch.entityId !== undefined ? patch.entityId : existing.entityId;
+  const nextChildMapId =
+    patch.linkedChildMapId !== undefined ? patch.linkedChildMapId : existing.linkedChildMapId;
+  const nextX = patch.xNorm !== undefined ? clampNorm(patch.xNorm) : existing.xNorm;
+  const nextY = patch.yNorm !== undefined ? clampNorm(patch.yNorm) : existing.yNorm;
+  const nextIcon = patch.icon !== undefined ? patch.icon.trim() || existing.icon : existing.icon;
+  const nextLabel = patch.label !== undefined ? patch.label : existing.label;
+  const nextFrom =
+    patch.validFromOrder !== undefined ? patch.validFromOrder : existing.validFromOrder;
+  const nextTo = patch.validToOrder !== undefined ? patch.validToOrder : existing.validToOrder;
+
+  await dbClient.exec(
+    `UPDATE map_pins
+     SET layer_id = ?, entity_id = ?, linked_child_map_id = ?, x_norm = ?, y_norm = ?, icon = ?, label = ?, valid_from_order = ?, valid_to_order = ?
+     WHERE id = ?`,
+    [
+      nextLayerId,
+      nextEntityId,
+      nextChildMapId,
+      nextX,
+      nextY,
+      nextIcon,
+      nextLabel,
+      nextFrom,
+      nextTo,
+      pinId,
+    ],
+  );
+
+  return {
+    ...existing,
+    layerId: nextLayerId,
+    entityId: nextEntityId,
+    linkedChildMapId: nextChildMapId,
+    xNorm: nextX,
+    yNorm: nextY,
+    icon: nextIcon,
+    label: nextLabel,
+    validFromOrder: nextFrom,
+    validToOrder: nextTo,
+  };
+}
+
+export async function deleteMapPin(pinId: string): Promise<void> {
+  await dbClient.exec('DELETE FROM map_pins WHERE id = ?', [pinId]);
+}
+
+// --- Strokes ---
+
+export async function listMapStrokes(mapId: string, branchId: string): Promise<MapStrokeRecord[]> {
+  const rows = await dbClient.query(
+    'SELECT * FROM map_strokes WHERE map_id = ? AND branch_id = ? ORDER BY rowid ASC',
+    [mapId, branchId],
+  );
+  return rows.map(mapStrokeRow);
+}
+
+export async function createMapStroke(input: CreateMapStrokeInput): Promise<MapStrokeRecord> {
+  const id = crypto.randomUUID();
+  const color = input.color?.trim() || '#8c6239';
+  const strokeWidth =
+    typeof input.strokeWidth === 'number' && input.strokeWidth > 0 ? input.strokeWidth : 2.5;
+  const fillOpacity =
+    typeof input.fillOpacity === 'number'
+      ? Math.min(1, Math.max(0, input.fillOpacity))
+      : input.tool === 'polygon'
+        ? 0.2
+        : 0;
+  const label = input.label?.trim() ?? '';
+  const pointsJson = serializeStrokePoints(input.points);
+
+  await dbClient.exec(
+    `INSERT INTO map_strokes
+     (id, map_id, layer_id, branch_id, tool, color, stroke_width, fill_opacity, points_json, label, valid_from_order, valid_to_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      input.mapId,
+      input.layerId,
+      input.branchId,
+      input.tool,
+      color,
+      strokeWidth,
+      fillOpacity,
+      pointsJson,
+      label,
+      input.validFromOrder ?? null,
+      input.validToOrder ?? null,
+    ],
+  );
+
+  return {
+    id,
+    mapId: input.mapId,
+    layerId: input.layerId,
+    branchId: input.branchId,
+    tool: input.tool,
+    color,
+    strokeWidth,
+    fillOpacity,
+    points: parseStrokePoints(pointsJson),
+    label,
+    validFromOrder: input.validFromOrder ?? null,
+    validToOrder: input.validToOrder ?? null,
+  };
+}
+
+export async function updateMapStroke(
+  strokeId: string,
+  patch: UpdateMapStrokeInput,
+): Promise<MapStrokeRecord | null> {
+  const rows = await dbClient.query('SELECT * FROM map_strokes WHERE id = ? LIMIT 1', [strokeId]);
+  const existing = rows[0] ? mapStrokeRow(rows[0]) : null;
+  if (!existing) return null;
+
+  const nextLayerId = patch.layerId ?? existing.layerId;
+  const nextColor = patch.color !== undefined ? patch.color.trim() || existing.color : existing.color;
+  const nextWidth =
+    patch.strokeWidth !== undefined && patch.strokeWidth > 0
+      ? patch.strokeWidth
+      : existing.strokeWidth;
+  const nextFill =
+    patch.fillOpacity !== undefined
+      ? Math.min(1, Math.max(0, patch.fillOpacity))
+      : existing.fillOpacity;
+  const nextPointsJson =
+    patch.points !== undefined
+      ? serializeStrokePoints(patch.points)
+      : serializeStrokePoints(existing.points);
+  const nextLabel = patch.label !== undefined ? patch.label : existing.label;
+  const nextFrom =
+    patch.validFromOrder !== undefined ? patch.validFromOrder : existing.validFromOrder;
+  const nextTo = patch.validToOrder !== undefined ? patch.validToOrder : existing.validToOrder;
+
+  await dbClient.exec(
+    `UPDATE map_strokes
+     SET layer_id = ?, color = ?, stroke_width = ?, fill_opacity = ?, points_json = ?, label = ?, valid_from_order = ?, valid_to_order = ?
+     WHERE id = ?`,
+    [
+      nextLayerId,
+      nextColor,
+      nextWidth,
+      nextFill,
+      nextPointsJson,
+      nextLabel,
+      nextFrom,
+      nextTo,
+      strokeId,
+    ],
+  );
+
+  return {
+    ...existing,
+    layerId: nextLayerId,
+    color: nextColor,
+    strokeWidth: nextWidth,
+    fillOpacity: nextFill,
+    points: parseStrokePoints(nextPointsJson),
+    label: nextLabel,
+    validFromOrder: nextFrom,
+    validToOrder: nextTo,
+  };
+}
+
+export async function deleteMapStroke(strokeId: string): Promise<void> {
+  await dbClient.exec('DELETE FROM map_strokes WHERE id = ?', [strokeId]);
+}
+
+// --- Eras (read-only) ---
+
+export async function listErasForAtlas(
+  worldId: string,
+  branchId: string,
+): Promise<AtlasEraRecord[]> {
+  const rows = await dbClient.query(
+    'SELECT * FROM eras WHERE world_id = ? AND branch_id = ? ORDER BY start_order ASC',
+    [worldId, branchId],
+  );
+  return rows.map(mapEraRow);
+}
+
+// --- Search (Ctrl/Cmd + K) ---
+
+export async function searchAtlas(
+  worldId: string,
+  branchId: string,
+  rawQuery: string,
+): Promise<AtlasSearchHit[]> {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return [];
+  const like = `%${trimmed}%`;
+
+  const [mapRows, pinRows] = await Promise.all([
+    dbClient.query(
+      `SELECT id, title, scale_units, scale_value
+       FROM maps
+       WHERE world_id = ? AND title LIKE ? COLLATE NOCASE
+       ORDER BY title COLLATE NOCASE ASC
+       LIMIT 15`,
+      [worldId, like],
+    ),
+    dbClient.query(
+      `SELECT p.id, p.map_id, p.label, p.icon, m.title AS map_title
+       FROM map_pins p
+       JOIN maps m ON m.id = p.map_id
+       WHERE m.world_id = ? AND p.branch_id = ? AND p.label LIKE ? COLLATE NOCASE
+       ORDER BY p.label COLLATE NOCASE ASC
+       LIMIT 20`,
+      [worldId, branchId, like],
+    ),
+  ]);
+
+  const hits: AtlasSearchHit[] = [];
+
+  for (const row of mapRows) {
+    const id = String(row['id'] ?? '');
+    const title = String(row['title'] ?? '');
+    const units = String(row['scale_units'] ?? 'km');
+    const val = Number(row['scale_value'] ?? 1);
+    hits.push({
+      kind: 'map',
+      id,
+      mapId: id,
+      title,
+      subtitle: `Map · ${val} ${units} wide`,
+    });
+  }
+
+  for (const row of pinRows) {
+    const id = String(row['id'] ?? '');
+    const mapId = String(row['map_id'] ?? '');
+    const label = String(row['label'] ?? '');
+    const mapTitle = String(row['map_title'] ?? '');
+    hits.push({
+      kind: 'pin',
+      id,
+      mapId,
+      title: label || 'Unnamed Pin',
+      subtitle: `Pin on ${mapTitle}`,
+    });
+  }
+
+  return hits;
+}

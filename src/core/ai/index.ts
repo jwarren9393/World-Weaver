@@ -19,6 +19,8 @@ export type {
   ChatMessagePayload,
   CompletionRequest,
   CreditUsageResult,
+  GeneratedImageResult,
+  ImageGenerationRequest,
   NanoGptImageModel,
   NanoGptModel,
   NanoGptSettings,

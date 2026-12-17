@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-17 · **Version:** 0.1.0 · **Active Phase:** Phase 0 Complete · **Tests:** 19 passing (7 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-17 · **Version:** 0.3.0 · **Active Phase:** Phase 2 Complete · **Tests:** 36 passing (13 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -75,21 +75,21 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   ├── media/                   # OPFS content-addressed store, SHA-256, WebP thumbnails
 │   │   ├── ai/                      # NanoGPT client, SSE parser, device-local settings
 │   │   ├── theme/                   # 5 literary skins (Light/Dark), scale/font persistence
-│   │   ├── cards/                   # Barrel placeholder (Phase 1)
+│   │   ├── cards/                   # SillyTavern/Anima JSON & PNG tEXt ('chara') import/export
 │   │   └── sync/                    # Barrel placeholder (Phase 5)
-│   ├── modules/                     # Sealed-room domain modules (barrels ready; pages for Phase 0)
-│   │   ├── worlds/                  # Phase 1
-│   │   ├── entities/                # Phase 1 (WikiPage placeholder)
-│   │   ├── wands/                   # Phase 1
-│   │   ├── knowledge/               # Phase 1
-│   │   ├── atlas/                   # Phase 2 (AtlasPage placeholder)
+│   ├── modules/                     # Sealed-room domain modules (barrels ready)
+│   │   ├── worlds/                  # World CRUD, WorldContext, WorldModal, Main Canon branch auto-creation
+│   │   ├── entities/                # WikiPage, templates, wikilinks, FTS5 SearchModal, ArtGeneratorModal, ArtHistoryModal
+│   │   ├── wands/                   # Universal AI Wand (Create / Edit / Base On)
+│   │   ├── knowledge/               # Competing Truth & Perspectives (objective/faction/region/character)
+│   │   ├── atlas/                   # Interactive maps, layers, pins, pointer/stylus strokes, MapModal, PinPopover
 │   │   ├── timeline/                # Phase 3 (ChroniclePage placeholder)
 │   │   ├── relations/               # Phase 3
 │   │   ├── dropin/                  # Phase 4
 │   │   ├── play/                    # Phase 4 (PlayPage placeholder)
 │   │   └── memory/                  # Phase 4
-│   └── shared/                      # Button, Card, Badge, NotebookDrawer
-└── tests/                           # Vitest suites (7 files, 19 tests)
+│   └── shared/                      # Button, Card, Badge, NotebookDrawer, ProposalSheet
+└── tests/                           # Vitest suites (13 files, 36 tests)
 ```
 
 ---
@@ -171,6 +171,43 @@ All 19 tables in `src/core/db/schema.ts`:
   - `fetchCreditUsage()` → `POST ${origin}/api/check-balance` (+ `GET ${origin}/api/subscription/v1/usage` in subscription mode)
   - `streamCompletion(request, callbacks)` + `cancelActiveStream()` → SSE via `parseSseStream` (aborts throw `NanoGptCancelledError`)
   - `complete(request)` → non-streaming completion.
+  - `generateImage(request)` → `POST ${origin}/api/generate-image` returning `{ blob, mimeType, revisedPrompt }` (handles `b64_json` or `url`).
+
+---
+
+## 9B. Phase 1 Modules & Contracts
+
+### 9B.1 Worlds (`src/modules/worlds/`)
+- `createWorld(input)` atomically inserts a row into `worlds` and a `Main Canon` row into `timeline_branches` (`status = 'canon'`, `fork_date_order = 0`), and persists `active_world_id` in `app_kv`.
+- `WorldProvider` / `useWorld()` subscribes to `dbClient` readiness and provides `worlds`, `activeWorld`, `activeBranch`, `selectWorld`, `createWorld`, `updateWorld`, `deleteWorld`.
+- `CalendarConfig` (`calendar_json`): `{ epochLabel, daysPerWeek, months: [{ name, days }] }` parsed safely via `parseCalendarConfig()`.
+
+### 9B.2 Wiki & Entities (`src/modules/entities/`)
+- Supports all 9 `entity_type` values (`character`, `persona`, `location`, `faction`, `item`, `species`, `religion`, `concept`, `stub`) and 5 status stages (`stub → spark → draft → canon → retired`).
+- `ENTITY_FIELD_TEMPLATES` defines type-specific fields, marking visual fields (`visual: true`) for `assembleEntityImagePrompt(world.artStylePrompt, entity)`.
+- `parseWikiLinks()` parses `[[Target]]` and `[[Target|Display]]`; `WikiTextRenderer` renders hover tooltips for existing entities and 1-click stub creation for missing targets.
+- `searchEntitiesFts()` queries `entities_fts MATCH ?` with `buildFtsPrefixQuery()` and falls back to `LIKE` if needed. Global `Ctrl/Cmd + K` opens `SearchModal` from `AppShell`.
+- `ArtGeneratorModal` enforces `subscriptionOnly` filtering, prompts for confirmation when `model.isPaid === true`, stores original + WebP thumbnail in OPFS (`mediaStore.put`) and `media_assets`, and optionally sets `avatar_media_id`. `ArtHistoryModal` lists world artwork for portrait selection or deletion.
+- `NotebookDrawer` (`Ctrl/Cmd + /`) supports `Promote to Wiki`, creating a `concept` entry with `status = 'spark'` in the active world/branch.
+
+### 9B.3 Competing Truth & Perspectives (`src/modules/knowledge/`)
+- `PerspectivesPanel` manages `entity_perspectives` rows (`objective`, `faction`, `region`, `character`) with `confidence` (`fact`, `belief`, `rumor`, `propaganda`, `secret`) and optional `holder_entity_id`.
+
+### 9B.4 Universal AI Wand & Proposal Sheet (`src/modules/wands/`, `src/shared/ProposalSheet.tsx`)
+- `WandModal` supports `create`, `edit`, and `base_on` modes, streaming structured JSON from `nanoGptClient.streamCompletion()` and parsing via `parseWandResponseToProposals()`.
+- All AI proposals route through `ProposalSheet` (Accept / Edit / Reject per item) before `createEntity` / `updateEntity` and `recordCanonProposal()` commit to SQLite.
+
+### 9B.5 SillyTavern / Anima Cards (`src/core/cards/`)
+- Pure `Uint8Array` PNG `tEXt` chunk reader/writer (`pngChunks.ts` with IEEE 802.3 CRC32) extracts/embeds base64 UTF-8 JSON under keyword `chara`.
+- `parseCardJson()` normalizes `chara_card_v2` and legacy v1 JSON; `importCardFile()` handles `.json` and `.png` (preserving portrait PNG blob); `exportEntityAsCardJson()` and `exportEntityAsCardPng()` export `chara_card_v2` cards.
+
+---
+
+## 9C. Phase 2 — The Atlas (`src/modules/atlas/`)
+- **Maps & Hierarchy (`repository.ts`, `MapModal.tsx`):** `createMap()` atomically inserts a `maps` row and 4 default `map_layers` (`Pins`, `Borders`, `Routes`, `Annotations`). Supports image upload via `mediaStore.put({ kind: 'map' })`, Map Library reuse (`listMediaAssetsForWorld` filtered to `kind === 'map'`), or blank canvas presets. `wouldCreateMapCycle()` prevents parent-map cycles; `buildMapBreadcrumbs()` renders root-to-current navigation.
+- **Pan/Zoom & Stylus Drawing (`AtlasCanvas.tsx`, `geometry.ts`):** Imperative `translate3d`/`scale` + `--map-scale` CSS var updates avoid React re-renders during pan/pinch-zoom. Committed strokes render in a memoized SVG layer (`strokePointsToSvgPath`); active strokes draw onto an overlaid `<canvas>` (capped at 2048px) via `requestAnimationFrame` and simplify via Ramer-Douglas-Peucker (`simplifyStrokePoints`). Supports `freehand`, `polyline`, `polygon`, `ruler` (aspect-ratio-correct `computePathDistance`), `Pen only` touch-to-pan mode, and session `Ctrl/Cmd + Z` undo.
+- **Layers, Era Filters & Pins (`PinPopover.tsx`, `AtlasPage.tsx`):** Per-layer visibility toggles, per-layer era filters (`isLayerVisible`), global era overlap filtering (`isRangeVisibleInEra`), and clickable pins linking to Wiki entities (`/wiki?entity=<id>`) or nested child maps.
+- **Universal Search (`SearchModal.tsx`, `AppShell.tsx`):** `searchAtlas()` queries matching maps and pins in the active world/branch and navigates to `/atlas?map=<id>` or `/atlas?map=<id>&pin=<id>`.
 
 ---
 
@@ -187,7 +224,7 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 7 files, 19 tests
+npm test          # Vitest: 13 files, 36 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 
@@ -200,10 +237,15 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/ai.sse.test.ts` | Chunk-split SSE reassembly, `[DONE]`, `AbortSignal` → `NanoGptCancelledError` |
 | `tests/ai.client.test.ts` | Base URLs, `localStorage` key isolation, model/image catalogs, usage check, SSE streaming |
 | `tests/theme.test.ts` | All 5 skins × 2 modes, Parchment default, scale clamping & storage |
+| `tests/cards.test.ts` | `chara_card_v2` & legacy v1 JSON parsing, persona detection, PNG `tEXt` `chara` UTF-8 round-trip |
+| `tests/entities.wikilinks.test.ts` | `[[wikilink]]` parsing, FTS5 prefix query sanitization, world art style + visual field prompt assembly |
+| `tests/wands.test.ts` | Universal AI Wand prompt construction & fenced JSON → `ProposalItem[]` parsing |
+| `tests/worlds.calendar.test.ts` | Custom calendar JSON parsing & malformed fallback |
+| `tests/atlas.geometry.test.ts` | Stroke point serialization/simplification, SVG paths, aspect-ratio ruler distance, breadcrumbs/cycle guard, era/layer visibility, viewport zoom |
+| `tests/atlas.repository.test.ts` | Atomic map + 4 default layers creation, nested child maps, pin/stroke CRUD, deletion cascades, and `searchAtlas` (`node:sqlite`) |
 
 ---
 
 ## 12. Known Limits & Deviations from Blueprint (Phase 0)
 - **Schema addition:** Added `overrides_entity_id` and `is_deleted` to `entities` in v1 so Phase 3 branch soft-overrides do not collide on `PRIMARY KEY (id)`.
 - **SQLite VFS choice:** Locked `opfs-sahpool` (`clearOnInit: false`, `preserveOnInitFailure: true`) instead of `SharedArrayBuffer`-based OPFS so COOP/COEP headers are not required.
-- **Git:** Folder is not yet initialized as a Git repository (`.gitignore` created).

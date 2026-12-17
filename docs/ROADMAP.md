@@ -17,14 +17,14 @@
 - [x] NanoGPT settings/client foundation (device-local key, model picker, usage check, SSE streaming, image catalog)
 - [x] Bootstrap living docs (`AGENTS.md`, `docs/CURRENT_STATUS.md`, `docs/ROADMAP.md`, `PROJECT_REFERENCE.md`)
 
-## Phase 1 — Wiki, Perspectives, Wands, Cards & Image Gen
-- [ ] Worlds module (`world_spine`, `art_style_prompt`, custom calendar)
-- [ ] Wiki Entity CRUD + templates + `stub → spark → draft → canon → retired`
-- [ ] `[[wikilink]]` auto-linking, hover tooltips, backlinks, 1-click stubs, universal FTS5 search (`Ctrl/Cmd + K`)
-- [ ] Competing Perspectives UI (`objective`, `faction`, `region`, `character`)
-- [ ] Universal AI Wand (`Create`, `Edit`, `Base On`) + reviewable `ProposalSheet`
-- [ ] SillyTavern / Anima JSON + PNG Character & Persona card import/export (`src/core/cards/`)
-- [ ] Context-plumbed NanoGPT Image Generation + Art History modal
+## Phase 1 — Wiki, Perspectives, Wands, Cards & Image Gen ✅
+- [x] Worlds module (`world_spine`, `art_style_prompt`, custom calendar)
+- [x] Wiki Entity CRUD + templates + `stub → spark → draft → canon → retired`
+- [x] `[[wikilink]]` auto-linking, hover tooltips, backlinks, 1-click stubs, universal FTS5 search (`Ctrl/Cmd + K`)
+- [x] Competing Perspectives UI (`objective`, `faction`, `region`, `character`)
+- [x] Universal AI Wand (`Create`, `Edit`, `Base On`) + reviewable `ProposalSheet`
+- [x] SillyTavern / Anima JSON + PNG Character & Persona card import/export (`src/core/cards/`)
+- [x] Context-plumbed NanoGPT Image Generation + Art History modal
 
 ## AUDIT A — Zero-Feature "Try to Break It" Audit
 - [ ] Hunt for SQLite tab-lock races, OPFS leaks, orphan media blobs, broken wikilinks, perspective leaks, and TypeScript loopholes
@@ -32,10 +32,11 @@
 - [ ] Update `PROJECT_REFERENCE.md` → checkpoint review in Gemini
 
 ## Phase 2 — The Atlas (Interactive Maps & Stylus Cartography)
-- [ ] Map import + NanoGPT base map generation (shared map library, zero duplicate uploads)
-- [ ] Pan/zoom canvas + Pointer Events API stylus drawing (Pin, Freehand, Polyline, Polygon, Travel Ruler)
-- [ ] Nested maps with breadcrumbs
-- [ ] Layer toggles + Era filters
+- [x] Map import (shared map library, zero duplicate uploads) + blank cartographic canvas
+- [ ] NanoGPT base map generation
+- [x] Pan/zoom canvas + Pointer Events API stylus drawing (Pin, Freehand, Polyline, Polygon, Travel Ruler)
+- [x] Nested maps with breadcrumbs
+- [x] Layer toggles + Era filters
 - [ ] Map-aware AI Lenses (all via reviewable Proposals)
 
 ## Phase 3 — The Chronicle, Branching & Relations `[CORE PLUMBING]`

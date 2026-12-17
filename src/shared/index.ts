@@ -6,3 +6,10 @@ export { Card } from './Card';
 export type { CardProps } from './Card';
 export { NotebookDrawer } from './NotebookDrawer';
 export type { NotebookDrawerProps } from './NotebookDrawer';
+export { ProposalSheet } from './ProposalSheet';
+export type {
+  ProposalEntityPayload,
+  ProposalItem,
+  ProposalSheetProps,
+  ProposalStatus,
+} from './ProposalSheet';

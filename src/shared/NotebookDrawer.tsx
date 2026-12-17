@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { NotebookPen, X } from 'lucide-react';
+import { ArrowUpRight, NotebookPen, X } from 'lucide-react';
 import { dbClient } from '../core/db';
+import { Button } from './Button';
 
 const NOTEBOOK_KV_KEY = 'notebook_draft';
 const NOTEBOOK_FALLBACK_KEY = 'ww_notebook_draft_fallback';
@@ -8,9 +9,14 @@ const NOTEBOOK_FALLBACK_KEY = 'ww_notebook_draft_fallback';
 export interface NotebookDrawerProps {
   open: boolean;
   onClose: () => void;
+  onPromoteToWiki?: (content: string) => Promise<void>;
 }
 
-export function NotebookDrawer({ open, onClose }: NotebookDrawerProps): React.JSX.Element | null {
+export function NotebookDrawer({
+  open,
+  onClose,
+  onPromoteToWiki,
+}: NotebookDrawerProps): React.JSX.Element | null {
   const [text, setText] = useState<string>(() => {
     try {
       return localStorage.getItem(NOTEBOOK_FALLBACK_KEY) ?? '';
@@ -124,13 +130,26 @@ export function NotebookDrawer({ open, onClose }: NotebookDrawerProps): React.JS
           <textarea
             value={text}
             onChange={(e) => handleChange(e.target.value)}
-            placeholder="Jot down stray ideas, character names, scene fragments, or map notes. In Phase 1, you'll be able to promote any note into a full Wiki entry with one click."
+            placeholder="Jot down stray ideas, character names, scene fragments, or map notes. Click Promote to Wiki below to turn any note into a Wiki entry."
             className="ww-reading-prose flex-1 resize-none rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] p-4 text-[var(--ww-text)] placeholder:text-[var(--ww-text-muted)]/60 focus:border-[var(--ww-accent)] focus:outline-none"
           />
-          <p className="mt-2.5 text-xs text-[var(--ww-text-muted)]">
-            Shortcut: <kbd className="rounded border border-[var(--ww-border)] px-1.5 py-0.5 text-[11px]">Ctrl</kbd> +{' '}
-            <kbd className="rounded border border-[var(--ww-border)] px-1.5 py-0.5 text-[11px]">/</kbd> to toggle anywhere.
-          </p>
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-[var(--ww-text-muted)]">
+              <kbd className="rounded border border-[var(--ww-border)] px-1.5 py-0.5 text-[11px]">Ctrl</kbd> +{' '}
+              <kbd className="rounded border border-[var(--ww-border)] px-1.5 py-0.5 text-[11px]">/</kbd> to toggle
+            </p>
+            {onPromoteToWiki && (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={!text.trim()}
+                onClick={() => void onPromoteToWiki(text)}
+              >
+                <ArrowUpRight className="h-3.5 w-3.5" /> Promote to Wiki
+              </Button>
+            )}
+          </div>
         </div>
       </aside>
     </div>
