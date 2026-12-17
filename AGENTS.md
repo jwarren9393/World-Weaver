@@ -3,7 +3,7 @@
 > **Owner profile:** Non-technical creative director. Keep all user-facing explanations in plain, jargon-free English. Keep all technical plumbing, schemas, and invariants detailed in `PROJECT_REFERENCE.md` for the external Gemini Checkpoint Agent.
 
 ## Active Phase Pointer
-- **Current Status:** Phase 4 (Drop-In Slicer, Live Play & Living Memory v2) complete. Next up: **Phase 5 (Two-Lane Cloudflare R2 Sync, Backups & Polish)** (with Audits A/B/C tracked in `docs/ROADMAP.md`).
+- **Current Status:** Phase 5 Two-Lane Cloudflare R2 Sync (`src/core/sync/` + `worker/`) and root `README.md` complete; `.ww-backup` local export/restore and responsive tablet/phone polish remain open in Phase 5 alongside Audits A/B/C tracked in `docs/ROADMAP.md`.
 - **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)
 - See [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) for the exact next-phase kickoff checklist and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full phased roadmap.
 
@@ -15,6 +15,7 @@ npm run build     # tsc --noEmit && vite build (+ PWA service worker)
 npm run dev       # Vite dev server (http://localhost:5173)
 npm run preview   # Production preview (+ /nano-gpt proxy)
 npx wrangler deploy # Deploy dist/ to Cloudflare Workers Static Assets (run npm run build first)
+npm run deploy:sync # Deploy optional Two-Lane R2 Sync Worker (worker/)
 ```
 > **PowerShell note:** Use `;` instead of `&&` when chaining commands, and quote `@`-scoped package names (`'@sqlite.org/sqlite-wasm'`).
 
@@ -44,4 +45,4 @@ npx wrangler deploy # Deploy dist/ to Cloudflare Workers Static Assets (run npm 
 ## End-of-Phase Checklist
 At the end of every phase:
 1. Run `npm test` and `npm run build` and confirm both pass with zero errors.
-2. Update `docs/CURRENT_STATUS.md`, `docs/ROADMAP.md`, and `PROJECT_REFERENCE.md` (written for the external Gemini Checkpoint Agent).
+2. Update `README.md`, `docs/CURRENT_STATUS.md`, `docs/ROADMAP.md`, and `PROJECT_REFERENCE.md` (written for the external Gemini Checkpoint Agent).

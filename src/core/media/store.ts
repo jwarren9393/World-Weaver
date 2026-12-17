@@ -134,6 +134,19 @@ export class OpfsMediaStore {
     };
   }
 
+  async putAtPath(opfsPath: string, data: Blob | Uint8Array | ArrayBuffer): Promise<void> {
+    const dir = await this.getMediaDirectory();
+    const fileName = fileNameFromOpfsPath(opfsPath);
+    const handle = await dir.getFileHandle(fileName, { create: true });
+    const writable = await handle.createWritable();
+    try {
+      const payload = data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data;
+      await writable.write(payload);
+    } finally {
+      await writable.close();
+    }
+  }
+
   async get(opfsPath: string): Promise<Blob | null> {
     const dir = await this.getMediaDirectory();
     const fileName = fileNameFromOpfsPath(opfsPath);

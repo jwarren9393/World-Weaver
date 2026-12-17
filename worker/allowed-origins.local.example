@@ -1,0 +1,12 @@
+# Copy this file to: worker/allowed-origins.local
+# (that file is gitignored — it stays on your computer only)
+#
+# One origin per line. Include your live World Weaver app URL plus local dev.
+# Example:
+# https://world-weaver.your-account.workers.dev
+# http://localhost:5173
+# http://localhost:4173
+
+https://world-weaver.<your-account>.workers.dev
+http://localhost:5173
+http://localhost:4173

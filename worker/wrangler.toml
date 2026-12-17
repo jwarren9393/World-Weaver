@@ -1,0 +1,19 @@
+# World Weaver cloud-sync Worker (separate from the static app Worker in ../wrangler.toml).
+# Deploy:  npm run deploy:sync
+#   (reads worker/allowed-origins.local for your live app URL — see example file)
+# Secret:  npx wrangler secret put SYNC_TOKEN -c worker/wrangler.toml
+# Bucket:  npx wrangler r2 bucket create world-weaver-sync
+
+name = "world-weaver-sync"
+main = "sync-worker.js"
+compatibility_date = "2026-12-01"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "world-weaver-sync"
+
+# ALLOWED_ORIGIN is set at deploy time from worker/allowed-origins.local
+# (or localhost-only if that file is missing). Do not put your personal
+# workers.dev subdomain in this committed file.
+[vars]
+OBJECT_KEY = "world_ledger_v1.json"

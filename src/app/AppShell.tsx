@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BookOpen,
+  Cloud,
   Compass,
   Feather,
   GitBranch,
@@ -15,6 +16,13 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
+import {
+  getSyncSettings,
+  getSyncToken,
+  isSyncConfigured,
+  subscribeSyncSettings,
+  type SyncSettings,
+} from '../core/sync';
 import { searchAtlas } from '../modules/atlas';
 import { createEntity, SearchModal } from '../modules/entities';
 import { useWorld, WorldModal, type WorldRecord } from '../modules/worlds';
@@ -63,6 +71,11 @@ export function AppShell(): React.JSX.Element {
   const [searchOpen, setSearchOpen] = useState(false);
   const [worldModalOpen, setWorldModalOpen] = useState(false);
   const [editingWorld, setEditingWorld] = useState<WorldRecord | null>(null);
+  const [syncSettings, setSyncSettings] = useState<SyncSettings>(() => getSyncSettings());
+
+  useEffect(() => {
+    return subscribeSyncSettings((next) => setSyncSettings(next));
+  }, []);
 
   const {
     needRefresh: [needRefresh, setNeedRefresh],
@@ -261,6 +274,35 @@ export function AppShell(): React.JSX.Element {
               <NotebookPen className="h-4 w-4 text-[var(--ww-accent)]" />
               <span className="hidden sm:inline">Notebook</span>
             </Button>
+
+            {(isSyncConfigured(syncSettings, getSyncToken()) ||
+              syncSettings.lastStatus === 'conflict' ||
+              syncSettings.lastStatus === 'error') && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => navigate('/settings')}
+                title={
+                  syncSettings.lastStatus === 'conflict'
+                    ? 'Cloud Sync conflict — click to resolve'
+                    : syncSettings.lastStatus === 'error'
+                      ? 'Cloud Sync issue — click to inspect'
+                      : syncSettings.lastSyncedAt
+                        ? `Cloud Sync (${syncSettings.lastDirection ?? 'synced'} ${new Date(syncSettings.lastSyncedAt).toLocaleString()})`
+                        : 'Cloud Sync configured'
+                }
+              >
+                <Cloud
+                  className={`h-4 w-4 ${
+                    syncSettings.lastStatus === 'conflict'
+                      ? 'text-[var(--ww-warning)]'
+                      : syncSettings.lastStatus === 'error'
+                        ? 'text-[var(--ww-danger)]'
+                        : 'text-[var(--ww-accent)]'
+                  }`}
+                />
+              </Button>
+            )}
           </div>
         </header>
 

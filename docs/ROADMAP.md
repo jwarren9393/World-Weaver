@@ -58,9 +58,10 @@
 - [x] Post-session Canon Proposals loop
 
 ## Phase 5 — Two-Lane Cloudflare R2 Sync, Backups & Polish `[CORE PLUMBING]`
-- [ ] Cloudflare Worker (`worker/`) + Two-Lane R2 Sync (Lane 1: `world_ledger_v1.json` w/ ETag + optional AES-256-GCM; Lane 2: `media/<sha256>.<ext>`)
+- [x] Cloudflare Worker (`worker/`) + Two-Lane R2 Sync (Lane 1: `world_ledger_v1.json` w/ ETag + optional AES-256-GCM; Lane 2: `media/<sha256>.<ext>`)
 - [ ] `.ww-backup` local export/restore (optional media bundle, API key excluded)
-- [ ] Keyboard shortcuts (`Ctrl/Cmd + K`, `Ctrl/Cmd + /`) + responsive tablet/phone polish
+- [x] Keyboard shortcuts (`Ctrl/Cmd + K`, `Ctrl/Cmd + /`)
+- [ ] Responsive tablet/phone polish
 
 ## AUDIT C — Final Pre-Daily-Driver Audit
 - [ ] Full end-to-end test pass (create world → draw map → fork branch → play → apply canon proposal → sync dry-run → backup/restore round-trip)

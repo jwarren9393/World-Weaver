@@ -2,9 +2,9 @@
 
 > **Audience:** External AI Checkpoint Agent & Coding Agents. This is the canonical technical encyclopedia for **World Weaver** — an offline-first, AI-assisted **Living World Engine** PWA unifying 4D Atlas/Chronicle worldbuilding with Anima-style narrative roleplay and Living Memory.
 >
-> Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
+> Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-17 · **Version:** 0.5.0 · **Active Phase:** Phase 4 Complete · **Tests:** 55 passing (18 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-17 · **Version:** 0.6.0 · **Active Phase:** Phase 5 Two-Lane R2 Sync Complete · **Tests:** 68 passing (21 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -44,7 +44,7 @@
 | Rule | Implementation |
 | :--- | :--- |
 | **NanoGPT API Key** | Stored **only** in `localStorage` under `ww_secret_nanogpt_api_key` (`src/core/ai/settings.ts`). Never written to SQLite. |
-| **Sync Credentials (Phase 5)** | Will live **only** in `localStorage` (`ww_secret_*`), never in SQLite. |
+| **Sync Credentials (Phase 5)** | `ww_secret_sync_token` and `ww_secret_sync_passphrase` live **only** in `localStorage` (`src/core/sync/settings.ts`), never in SQLite. |
 | **Backups & Sync** | Never export or sync `localStorage` secrets, UI scale, or reading font size. |
 | **Git** | `.gitignore` excludes `node_modules/`, `dist/`, `.wrangler/`, `.env`, `.env.*`, `*.local`. |
 
@@ -57,6 +57,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 ```text
 /
 ├── AGENTS.md                        # Coding-agent rules & commands
+├── README.md                        # Human-facing overview & getting started
 ├── PROJECT_REFERENCE.md             # This technical encyclopedia
 ├── docs/
 │   ├── CURRENT_STATUS.md            # Active phase & next-phase kickoff
@@ -76,7 +77,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   ├── ai/                      # NanoGPT client, SSE parser, device-local settings
 │   │   ├── theme/                   # 5 literary skins (Light/Dark), scale/font persistence
 │   │   ├── cards/                   # SillyTavern/Anima JSON & PNG tEXt ('chara') import/export
-│   │   └── sync/                    # Barrel placeholder (Phase 5)
+│   │   └── sync/                    # Two-Lane R2 SyncClient, ledger snapshot, AES-256-GCM crypto, settings
 │   ├── modules/                     # Sealed-room domain modules (barrels ready)
 │   │   ├── worlds/                  # World CRUD, WorldContext, WorldModal, Main Canon branch auto-creation
 │   │   ├── entities/                # WikiPage, templates, wikilinks, FTS5 SearchModal, ArtGeneratorModal, ArtHistoryModal
@@ -89,7 +90,8 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   ├── play/                    # PlayPage, DropInModal, streaming, swipes, Rewrite, Paths, Proposal applier
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer, ProposalSheet
-└── tests/                           # Vitest suites (18 files, 55 tests)
+├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
+└── tests/                           # Vitest suites (21 files, 68 tests)
 ```
 
 ---
@@ -153,7 +155,7 @@ All 19 tables in `src/core/db/schema.ts`:
 - Root directory: OPFS `/media/`.
 - Originals stored at `/media/<sha256>.<ext>` (deduplicated by SHA-256).
 - Raster images (non-SVG) automatically generate a WebP thumbnail (`maxDimension = 384`, `quality = 0.8`) at `/media/<sha256>_thumb.webp` via `createImageBitmap` + `OffscreenCanvas` (with `<canvas>` fallback).
-- Public API (`OpfsMediaStore` / `mediaStore`): `put(blob, options)`, `get(opfsPath)`, `getObjectUrl(opfsPath)`, `exists(opfsPath)`, `delete(opfsPath)`, `list()`.
+- Public API (`OpfsMediaStore` / `mediaStore`): `put(blob, options)`, `putAtPath(opfsPath, data)`, `get(opfsPath)`, `getObjectUrl(opfsPath)`, `exists(opfsPath)`, `delete(opfsPath)`, `list()`.
 
 ---
 
@@ -232,17 +234,18 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 10. Planned Signature Systems (Phases 1–5 Contracts)
 - **Branch Query Rule (Phase 3 — Implemented):** Queries against a branch read ancestor rows up to `fork_date_order`, plus the branch's own overrides (`overrides_*_id`) and additions, respecting `is_deleted`. `Main Canon` is never mutated until explicit merge.
 - **AI Context Scaling (Phase 4 — Implemented):** (1) Always-on `world_spine` + (2) 2-sentence `Index Card` summaries + (3) Graph Neighborhood `Zoom Lens` + (4) Two-Step `"Librarian"` retrieval filtered strictly by **Branch + Era + Perspective**.
-- **Two-Lane Cloudflare R2 Sync (Phase 5):**
-  - Lane 1 (`world_ledger_v1.json`): structured DB/text snapshot with ETag concurrency + optional AES-256-GCM passphrase encryption.
-  - Lane 2 (`media/<sha256>.<ext>`): content-addressed media blobs uploaded/downloaded only when new or missing locally.
-  - Excluded from sync: NanoGPT API key, R2 sync token/passphrase, UI font scale.
+- **Two-Lane Cloudflare R2 Sync (Phase 5 — Implemented in `src/core/sync/` & `worker/`):**
+  - **Worker (`worker/sync-worker.js`, `worker/wrangler.toml`, `worker/deploy-sync.mjs`):** Constant-time Bearer auth (`SYNC_TOKEN`), CORS via gitignored `worker/allowed-origins.local`, Lane 1 (`GET /ping`, `GET /sync`, `PUT /sync` with `If-Match`/`If-None-Match: *` ETag preconditions), and Lane 2 (`GET /media`, `HEAD/GET/PUT /media/<sha256>.<ext>`).
+  - **Lane 1 (`world_ledger_v1.json`):** `exportWorldLedger()` & atomic `restoreWorldLedger()` (`PRAGMA defer_foreign_keys = ON`, topological self-FK ordering, all 17 synced tables including v2 branch overrides/tombstones, `entities_fts` rebuild). Optional AES-256-GCM passphrase encryption (`PBKDF2-SHA256`, 250,000 iterations).
+  - **Lane 2 (`media/<sha256>.<ext>`):** `SyncClient.push()` uploads only blobs missing from `GET /media`; `SyncClient.pull()` downloads only blobs missing locally, verifies SHA-256, restores to exact `opfs_path` (including `_thumb.webp`) via `mediaStore.putAtPath()`, and marks `r2_synced = 1`.
+  - **Excluded from sync:** `localStorage` secrets (`ww_secret_*`), NanoGPT API key, sync token/passphrase, and UI/reading font sizes (`isExcludedKvKey`).
 
 ---
 
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 18 files, 55 tests
+npm test          # Vitest: 21 files, 68 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 
@@ -266,6 +269,9 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/dropin.scoping.test.ts` | Temporal boundaries, strict secret/perspective gating, branch cutoff + 1-hop neighborhood slicing, prompt budget, and Librarian FTS fallback (`node:sqlite`) |
 | `tests/memory.service.test.ts` | Living Memory sliding-window folding, JSON parsing/caps, `living_memory_states` upsert, and `canon_proposals` lifecycle (`node:sqlite`) |
 | `tests/play.repository.test.ts` | Play session CRUD + `app_kv` cleanup, swipes, `forkPlaySessionAtMessage`, 4D prompt building, and `applyPlayProposals` (`node:sqlite`) |
+| `tests/sync.crypto.test.ts` | AES-256-GCM ledger encryption/decryption, `PASSPHRASE_REQUIRED`/`DECRYPT_FAILED`, tamper detection, and 200 KB payload round-trip |
+| `tests/sync.snapshot.test.ts` | Multi-branch ledger export/restore, v2 CoW overrides/tombstones, `entities_fts` rebuild, `app_kv` secret/UI exclusion, and atomic FK rollback (`node:sqlite`) |
+| `tests/sync.client.test.ts` | Two-device Push/Pull integration against `worker/sync-worker.js`, Lane 2 media/thumb sync, ETag `412` conflict + `force`, encrypted pull safety, and Worker auth/validation (`node:sqlite`) |
 
 ---
 

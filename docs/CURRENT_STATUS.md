@@ -1,29 +1,25 @@
 # World Weaver — Current Status
 
 **Last updated:** 2026-12-17  
-**Active Milestone:** Phase 4 Complete — Ready for Phase 5 (or Audits A/B)  
+**Active Milestone:** Phase 5 Two-Lane R2 Sync Complete (`.ww-backup` & Polish remaining)  
 **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)  
-**Hosting & Deploy:** Cloudflare Workers Static Assets (`wrangler.toml` serving `dist/` with SPA fallback; build command `npm run build`, deploy `npx wrangler deploy`)  
-**Verification:** `npm test` — **18 files, 55 tests passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
+**Hosting & Deploy:** Cloudflare Workers Static Assets (`wrangler.toml` serving `dist/` with SPA fallback; build command `npm run build`, deploy `npx wrangler deploy`) + optional `world-weaver-sync` R2 Worker (`worker/wrangler.toml`, deploy `npm run deploy:sync`)  
+**Verification:** `npm test` — **21 files, 68 tests passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
 
-## What Was Just Completed (Phase 4 — Drop-In Slicer, Live Play & Living Memory v2)
-- **Meso Drop-In Slicer & 4D Context Scaling (`src/modules/dropin/`):** Implemented `assembleDropInContext()` and `formatDropInContextForPrompt()` strictly scoped by **Branch + Era/Date + Space + Perspective** (`canScopeSeePerspective`, `isOrderActiveAtDate`, `isEventVisibleAtDate`, `isEraActiveAtDate`) so future timeline events/pins/relationships and unshared secrets never leak. Added `world_spine`, concise `IndexCard` summaries, 1-hop Graph Neighborhood `Zoom Lens`, and Two-Step `"Librarian"` retrieval (`runLibrarianRetrieval` via NanoGPT or deterministic FTS5 fallback). Added `Drop In` button on `PinPopover` (`/play?map=&pin=&date=`).
-- **Living Memory v2 & Canon Proposals (`src/modules/memory/`):** Implemented `living_memory_states` persistence (`getLivingMemoryState`, `saveLivingMemoryState`), sliding-window `selectMessagesToFold`, silent background `foldLivingMemory()` (`Now`, `Canon`, `Episodes`, `Open Threads`, `Cast Notes`), `canon_proposals` lifecycle CRUD, and user-initiated `extractCanonProposalsFromSession()` + `parseExtractedProposals()`.
-- **Live Play Mode (`src/modules/play/`):** Implemented `play_sessions` & `play_messages` repositories (with `app_kv` session metadata `play_session_meta:<id>`), `DropInModal`, `buildPlayMessagesPayload()`, `PlayPage` (solo/group cast, Narrator/Director modes, Scene Moods, SSE streaming + Cancel, Swipes, inline Rewrite, Edit, Branch Path via `forkPlaySessionAtMessage`, and Context & Memory drawer), and `applyPlayProposals()` routing all canon updates through the extended `ProposalSheet` (Entities, Events, Relationships, Perspectives).
+## What Was Just Completed (Phase 5 — Two-Lane R2 Sync & `README.md`)
+- **Human-Facing `README.md`:** Added root [`README.md`](../README.md) in plain, direct English covering why World Weaver exists, how Atlas/Chronicle/Wiki/Play/Wands/Living Memory/Two-Lane R2 sync fit together, local-first privacy & PWA install, CLI commands, and honest scope. Added `README.md` to the living documents checklist in [`AGENTS.md`](../AGENTS.md).
+- **Two-Lane Cloudflare R2 Sync (`src/core/sync/`, `worker/`):**
+  - **Worker (`worker/sync-worker.js`, `worker/wrangler.toml`, `worker/deploy-sync.mjs`):** Constant-time Bearer auth, CORS via gitignored `worker/allowed-origins.local`, Lane 1 (`GET /ping`, `GET /sync`, `PUT /sync` with `If-Match` / `If-None-Match: *` ETag concurrency), and Lane 2 (`GET /media`, `HEAD/GET/PUT /media/<sha256>.<ext>`).
+  - **Client (`src/core/sync/`):** `exportWorldLedger()` & atomic `restoreWorldLedger()` across all 17 synced tables (preserving branches, v2 CoW overrides/tombstones, `media_assets` + thumbnails, and `entities_fts` rebuild; strictly excluding `ww_secret_*`, API keys, sync tokens, passphrases, and UI/reading font sizes). Optional AES-256-GCM passphrase encryption (`PBKDF2-SHA256`, 250,000 iterations). `SyncClient` pushes/pulls Lane 2 media only when new or missing locally, verifies SHA-256 on download, and restores thumbnails to exact `opfs_path` via `OpfsMediaStore.putAtPath()`.
+  - **UI (`SettingsPage.tsx`, `AppShell.tsx`):** Added Cloud Sync card (Worker URL, Sync Token, optional AES-256-GCM passphrase, Test Connection, two-step Pull confirmation, Push, Conflict resolution, and Lane 2 media counts) plus subtle top-bar Cloud status button.
 
 ## Previously Completed
+- **Phase 4 (`src/modules/dropin/`, `memory/`, `play/`):** 4D Drop-In Slicer, Living Memory v2 (`Now / Canon / Episodes`), Live Play Mode, and post-session Canon Proposals.
 - **Phase 3 (`src/modules/timeline/`, `src/modules/relations/`):** Schema v2 branch overrides/tombstones, global branch switcher, Eras, parallel-track Events, `BranchManagerModal` (Fork/Diff/Merge/Archive), Two-Way Chronicle ↔ Atlas sync, Diplomacy Web, Family Trees, and Gap-Spotter.
-
-## Previously Completed
 - **Phase 2 (`src/modules/atlas/`):** Interactive maps, nested hierarchy with cycle guard, Pan/Zoom + Pointer/Stylus drawing (`freehand`, `polyline`, `polygon`, `ruler`), layers, era filters, pins, and universal search.
 - **Phase 1 (`src/modules/worlds/`, `entities/`, `knowledge/`, `wands/`, `core/cards/`):** Worlds, 9-type Wiki with `[[wikilink]]` & FTS5, Competing Perspectives, Universal AI Wand + `ProposalSheet`, NanoGPT Image Gen, and SillyTavern/Anima JSON & PNG cards.
 
-## Known Limits
+## Known Limits & Remaining Phase 5 Items
+- `.ww-backup` local export/restore and responsive tablet/phone polish remain open in Phase 5.
 - NanoGPT base map generation and Map-aware AI Lenses remain deferred from Phase 2.
-- `src/core/sync/` remains a barrel-only placeholder until Phase 5.
-
-## Next-Phase Kickoff: Phase 5 (Two-Lane R2 Sync, Backups & Polish) or Audits A/B
-- **Recommended Model:** Orchestrator (or Neon / Carbon) for Phase 5 `[CORE PLUMBING]`; Gemini 4 Hydrogen (Medium) for Audits A/B.
-- **Scope:**
-  - Two-Lane Cloudflare R2 Sync (`worker/` + `src/core/sync/`), `.ww-backup` local export/restore, and keyboard/mobile polish (Phase 5).
-  - Zero-feature stress-testing of OPFS, branch isolation, 4D perspective gating, and Living Memory (Audits A/B/C).
+- Audits A, B, and C remain open in [`docs/ROADMAP.md`](ROADMAP.md).

@@ -1,0 +1,121 @@
+# World Weaver
+
+World Weaver is a private, offline-first living world engine and narrative roleplay studio that runs right in your browser (and installs like a native app on phone, tablet, or desktop).
+
+I built World Weaver because I wanted one calm, uncluttered place to map out a setting, track how history and factions change over time, and actually *play* scenes inside that world—without bloated dashboards, middleman servers, or AI tools that forget who knows what. You bring your own NanoGPT API key, your worlds stay on your device, and there is no World Weaver account.
+
+If you're into deep worldbuilding, alternate timelines, and character-driven roleplay where maps, lore, and living memory stay connected, grab it and make it yours.
+
+## What Makes World Weaver Different
+
+- **One connected 4D world (Branch + Time + Space + Perspective):** A city on your map, an event in your timeline, a faction secret in your wiki, and a roleplay scene in Play Mode all point to the same living truth—anchored to where it is, when it happened, which timeline branch you're on, and who actually knows about it.
+- **Worldbuilding and play under one roof:** No more building lore in one app and copy-pasting walls of text into another. Click any pin on your map, pick a date, and **Drop In** straight into a live scene with the right cast, location, and era already loaded.
+- **Calm, user-initiated AI:** AI helps when you ask—drafting entries with Wands, illustrating portraits, or running a scene—and every AI change to your canon goes through a reviewable **Proposal Sheet** so nothing overwrites your world behind your back.
+- **Private and local-first by default:** Your worlds, maps, artwork, and stories live in your browser's local SQLite database and OPFS media storage, with multi-tab locking and strict no-auto-wipe protection. Nothing leaves your device except the prompts you send to NanoGPT (and optional cloud sync if you deploy your own Cloudflare R2 bucket).
+
+## How It All Fits Together
+
+### Atlas (Interactive Maps & Stylus Cartography)
+
+- **Nested maps:** Import your own map images (reused from a shared library without duplicate uploads) or start from a blank canvas, then nest regional or city maps inside world pins with breadcrumb navigation.
+- **Pan, zoom, and stylus drawing:** Draw borders, routes, polygons, freehand notes, and aspect-ratio-accurate travel rulers with mouse, touch, or pen (`Pen only` mode lets fingers pan while your stylus draws).
+- **Layers, eras, and Drop In:** Toggle map layers, filter pins and strokes by era or timeline date, and click any pin to jump to its Wiki entry, inspect its Chronicle link, or **Drop In** directly into Play Mode at that exact place and time.
+
+### Chronicle & Branching (Timelines & Relationships)
+
+- **Eras & parallel tracks:** Organize history into colored Eras and parallel event tracks, then scrub any date to filter the Atlas and see the world as it stood in that moment.
+- **Copy-on-write timeline branches:** Fork `Main Canon` into alternate timelines to explore "what if" scenarios. Branch edits and deletions never touch `Main Canon` until you review the diff and explicitly merge—or archive the branch.
+- **Diplomacy Web, Family Trees & Gap-Spotter:** Map asymmetric `-100..+100` faction and personal feelings, trace bloodlines (`bio`, `half`, `adopted`, `spouse`), and use the Gap-Spotter (plus optional AI *"Collide these"* drafting) to turn unlinked characters into real connections.
+
+### Wiki & Competing Perspectives
+
+- **9-type Wiki with instant search:** Track characters, personas, locations, factions, items, species, religions, concepts, and stubs through `stub → spark → draft → canon → retired`.
+- **`[[wikilink]]` auto-linking:** Link entries naturally as you write, with hover previews, automatic backlinks, 1-click stub creation, and universal FTS5 search (`Ctrl/Cmd + K`).
+- **Competing Perspectives:** Record objective facts alongside what a specific faction, region, or character believes—tagged as `fact`, `belief`, `rumor`, `propaganda`, or `secret`—so unreliable narrators and hidden plots stay intact.
+- **SillyTavern / Anima Cards:** Import and export `.json` and `.png` Character & Persona cards with embedded metadata and portraits.
+
+### Play Mode, Drop-In Slicer & Living Memory
+
+- **4D Drop-In Slicer:** When you launch a scene from a map pin, date, and branch, World Weaver slices your world down to what is true *then* and *there*—blocking future events, unshared secrets, and out-of-branch edits while scaling context cleanly (`World Spine` + concise `Index Cards` + 1-hop `Zoom Lens` + Two-Step `"Librarian"` retrieval).
+- **Solo & group play:** Run solo scenes or multi-character casts with Narrator staging beats, Director whispers, Scene Moods, streaming replies, swipes, inline Rewrites, and forked story paths.
+- **Living Memory v2 & Canon Proposals:** Recent messages stay verbatim while older beats fold silently into `Now`, `Canon`, `Episodes`, `Open Threads`, and `Cast Notes`. After a scene, extract reviewable Canon Proposals to promote new characters, events, relationships, or perspectives back into your Wiki and Chronicle.
+
+### Universal AI Wands & Image Studio
+
+- **AI Wands:** Use `Create`, `Edit`, or `Base On` anywhere you're building lore, reviewing every suggested change in `ProposalSheet` before it touches SQLite.
+- **NanoGPT Image Gen:** Generate portraits and world art with your world's `art_style_prompt` and visual entity fields automatically plumbed in, saved with WebP thumbnails and a browsable Art History gallery.
+
+### Appearance & Atmosphere
+
+- **5 literary skins in Light & Dark:** Switch between `Parchment` (default), `Ink`, `Slate`, `Crimson`, and `Forest`, plus adjustable UI scale and reading font size.
+- **Slide-over Notebook (`Ctrl/Cmd + /`):** Jot down quick sparks from any screen and promote a note straight into a Wiki concept with one click.
+
+## Your Data & Optional Two-Lane Cloud Sync
+
+- **Local-first storage:** Everything lives on your device in SQLite WASM (`opfs-sahpool`) and OPFS (`/media/`), with persistent storage requested on boot and a multi-tab lock so two open tabs never collide.
+- **Optional Two-Lane Cloudflare R2 Sync:** Want to move between desktop, tablet, and phone? Deploy the included Cloudflare Worker + R2 bucket (`worker/`) for strictly **manual** Pull / Push sync:
+  - **Lane 1 (`world_ledger_v1.json`):** Syncs your worlds, branches, wiki, maps, timelines, relationships, and play sessions with ETag conflict checks (so two devices never silently overwrite each other) and optional AES-256-GCM passphrase encryption.
+  - **Lane 2 (`media/<sha256>.<ext>`):** Syncs maps, portraits, generated art, and thumbnails separately by content hash, uploading or downloading only files that are new or missing locally.
+- **What never leaves your device:** Your NanoGPT API key, R2 sync token, encryption passphrase, and UI/reading font sizes stay strictly in local browser storage and are never written to SQLite, backups, or cloud sync payloads.
+
+## Getting Started & Technical Details
+
+### Requirements
+
+- Node.js (v20+ recommended)
+- A [NanoGPT](https://nano-gpt.com) API key (pay-as-you-go or subscription; browse text and image models inside Settings)
+
+### Run Locally
+
+```bash
+git clone https://github.com/jwarren9393/World-Weaver.git
+cd World-Weaver
+npm install
+npm run dev
+```
+
+Open **http://localhost:5173** in your browser, then:
+
+1. Click **New World** in the top bar to name your setting and choose a calendar.
+2. Go to **Settings → AI & NanoGPT**, paste your NanoGPT API key, and pick your default text and image models.
+3. Start sketching maps in **Atlas**, logging eras in **Chronicle**, or building entries in **Wiki** (press `Ctrl/Cmd + /` anytime for your scratchpad Notebook).
+4. Click any map pin and hit **Drop In**—or open **Play**—to step into a live scene.
+
+### Install as an App (PWA)
+
+Open your local or deployed World Weaver URL in Chrome, Edge, or Safari and choose **Install** / **Add to Home Screen**. The service worker caches the app shell for offline use; AI completions, image generation, and manual cloud sync require an internet connection when you trigger them.
+
+### Tech Stack
+
+| Layer | Technology |
+| :--- | :--- |
+| Frontend | React 19, TypeScript (strict), Vite 8, Tailwind CSS 4 |
+| Routing & Icons | React Router 7, Lucide React |
+| Offline & Storage | Vite PWA (Workbox), `@sqlite.org/sqlite-wasm` (`opfs-sahpool` + FTS5), OPFS media store |
+| Hosting & Sync (Optional) | Cloudflare Workers Static Assets + Cloudflare R2 Two-Lane Sync Worker |
+| Testing | Vitest 5 (`npm test` — 68 tests) |
+
+### CLI Commands
+
+| Command | Purpose |
+| :--- | :--- |
+| `npm run dev` | Start local Vite dev server on `:5173` |
+| `npm test` | Run the Vitest suite |
+| `npm run typecheck` | Run strict TypeScript checking (`tsc --noEmit`) |
+| `npm run build` | Type-check and build production `dist/` (+ PWA service worker) |
+| `npm run preview` | Preview the production build locally |
+| `npx wrangler deploy` | Deploy the static PWA Worker (`wrangler.toml`) |
+| `npm run deploy:sync` | Deploy the optional `world-weaver-sync` R2 Worker (`worker/`) |
+
+### Deeper Documentation
+
+- [PROJECT_REFERENCE.md](PROJECT_REFERENCE.md) — Full architectural, schema, and persistence reference
+- [docs/CURRENT_STATUS.md](docs/CURRENT_STATUS.md) — Active milestone and recent changes
+- [docs/ROADMAP.md](docs/ROADMAP.md) — Phased build roadmap and audits
+- [AGENTS.md](AGENTS.md) — Coding-agent rules and repository map
+
+## Honest Scope
+
+- World Weaver is built for **narrative & lore**—it intentionally excludes RPG stat sheets, dice rollers, inventories, economies, and long-form book manuscript editors.
+- Portable `.ww-backup` file export/restore, NanoGPT base map generation, and map-aware AI lenses are planned on the roadmap and not yet implemented.
+- Clearing your browser's site data for World Weaver's origin wipes local storage—set up Two-Lane R2 Sync (or keep your own backups once available) before clearing browser data.
