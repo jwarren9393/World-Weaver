@@ -4,6 +4,7 @@ export type StoragePersistenceState = 'unknown' | 'persisted' | 'not-persisted' 
 
 export type DbErrorCode =
   | 'LOCKED_BY_OTHER_TAB'
+  | 'LOCK_FAILED'
   | 'OPFS_UNAVAILABLE'
   | 'DB_OPEN_FAILED'
   | 'MIGRATION_FAILED'

@@ -50,15 +50,17 @@ export function ArtGeneratorModal({
     setSelectedModelId(settings.defaultImageModel);
   }, [open, worldArtStylePrompt, entity]);
 
-  const loadModels = async (subOnly: boolean) => {
+  const loadModels = async (subOnly: boolean, preferredModelId?: string) => {
     setLoadingModels(true);
     setError(null);
     try {
       const list = await nanoGptClient.listImageModels({ subscriptionOnly: subOnly });
       setModels(list);
-      if (list.length > 0 && !list.some((m) => m.id === selectedModelId)) {
-        setSelectedModelId(list[0]?.id ?? '');
-      }
+      setSelectedModelId((prev) => {
+        const candidate = preferredModelId ?? prev;
+        if (candidate && list.some((m) => m.id === candidate)) return candidate;
+        return list[0]?.id ?? '';
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load image models.');
     } finally {
@@ -68,7 +70,8 @@ export function ArtGeneratorModal({
 
   useEffect(() => {
     if (!open) return;
-    void loadModels(subscriptionOnly);
+    const defaultModel = getNanoGptSettings().defaultImageModel;
+    void loadModels(subscriptionOnly, defaultModel);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, subscriptionOnly]);
 

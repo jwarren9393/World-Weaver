@@ -31,6 +31,7 @@ export interface PutMediaResult {
 export interface OpfsWritableLike {
   write(data: Uint8Array | ArrayBuffer | Blob): Promise<void>;
   close(): Promise<void>;
+  abort?(): Promise<void>;
 }
 
 export interface OpfsFileHandleLike {

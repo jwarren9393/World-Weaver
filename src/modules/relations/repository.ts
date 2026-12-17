@@ -137,42 +137,47 @@ export async function updateRelationship(
   const existing = rows[0] ? mapRelationshipRow(rows[0]) : null;
   if (!existing) return null;
 
-  const nextCategory = patch.category ?? existing.category;
-  const nextRecord: RelationshipRecord = {
-    ...existing,
-    isDeleted: false,
-    sourceEntityId: patch.sourceEntityId ?? existing.sourceEntityId,
-    targetEntityId: patch.targetEntityId ?? existing.targetEntityId,
-    category: nextCategory,
-    label: patch.label !== undefined ? patch.label.trim() : existing.label,
-    sourceToTargetScore:
-      patch.sourceToTargetScore !== undefined
-        ? clampRelationshipScore(patch.sourceToTargetScore)
-        : existing.sourceToTargetScore,
-    targetToSourceScore:
-      patch.targetToSourceScore !== undefined
-        ? clampRelationshipScore(patch.targetToSourceScore)
-        : existing.targetToSourceScore,
-    bloodlineFlag:
-      nextCategory === 'family'
-        ? patch.bloodlineFlag !== undefined
-          ? patch.bloodlineFlag
-          : existing.bloodlineFlag
-        : null,
-    validFromOrder:
-      patch.validFromOrder !== undefined ? patch.validFromOrder : existing.validFromOrder,
-    validToOrder: patch.validToOrder !== undefined ? patch.validToOrder : existing.validToOrder,
-    notes: patch.notes !== undefined ? patch.notes.trim() : existing.notes,
-  };
-
-  if (activeBranchId && existing.branchId !== activeBranchId) {
-    const rootId = existing.overridesRelationshipId ?? existing.id;
+  const isCow = Boolean(activeBranchId && existing.branchId !== activeBranchId);
+  const rootId = existing.overridesRelationshipId ?? existing.id;
+  let existingOverride: RelationshipRecord | null = null;
+  if (isCow && activeBranchId) {
     const overrideRows = await dbClient.query(
       'SELECT * FROM relationships WHERE branch_id = ? AND overrides_relationship_id = ? LIMIT 1',
       [activeBranchId, rootId],
     );
-    const existingOverride = overrideRows[0] ? mapRelationshipRow(overrideRows[0]) : null;
+    existingOverride = overrideRows[0] ? mapRelationshipRow(overrideRows[0]) : null;
+  }
 
+  const base = existingOverride ?? existing;
+  const nextCategory = patch.category ?? base.category;
+  const nextRecord: RelationshipRecord = {
+    ...base,
+    isDeleted: false,
+    sourceEntityId: patch.sourceEntityId ?? base.sourceEntityId,
+    targetEntityId: patch.targetEntityId ?? base.targetEntityId,
+    category: nextCategory,
+    label: patch.label !== undefined ? patch.label.trim() : base.label,
+    sourceToTargetScore:
+      patch.sourceToTargetScore !== undefined
+        ? clampRelationshipScore(patch.sourceToTargetScore)
+        : base.sourceToTargetScore,
+    targetToSourceScore:
+      patch.targetToSourceScore !== undefined
+        ? clampRelationshipScore(patch.targetToSourceScore)
+        : base.targetToSourceScore,
+    bloodlineFlag:
+      nextCategory === 'family'
+        ? patch.bloodlineFlag !== undefined
+          ? patch.bloodlineFlag
+          : base.bloodlineFlag
+        : null,
+    validFromOrder:
+      patch.validFromOrder !== undefined ? patch.validFromOrder : base.validFromOrder,
+    validToOrder: patch.validToOrder !== undefined ? patch.validToOrder : base.validToOrder,
+    notes: patch.notes !== undefined ? patch.notes.trim() : base.notes,
+  };
+
+  if (isCow && activeBranchId) {
     if (existingOverride) {
       await dbClient.exec(
         `UPDATE relationships

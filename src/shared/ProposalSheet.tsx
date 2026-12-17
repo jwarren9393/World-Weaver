@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, CheckCheck, Pencil, Sparkles, X, XCircle } from 'lucide-react';
 import { Badge } from './Badge';
 import { Button } from './Button';
@@ -116,11 +116,15 @@ export function ProposalSheet({
   const [draftItems, setDraftItems] = useState<ProposalItem[]>(items);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
+  const [applyError, setApplyError] = useState<string | null>(null);
+  const applyingRef = useRef(false);
 
   useEffect(() => {
     if (open) {
       setDraftItems(items);
       setEditingId(null);
+      setApplyError(null);
+      applyingRef.current = false;
     }
   }, [open, items]);
 
@@ -205,11 +209,17 @@ export function ProposalSheet({
   const canSubmit = allowRejectOnly ? acceptedCount + rejectedCount > 0 : acceptedCount > 0;
 
   const handleApply = async () => {
+    if (applyingRef.current || !canSubmit) return;
+    applyingRef.current = true;
     setApplying(true);
+    setApplyError(null);
     try {
       await onApply(draftItems);
       onClose();
+    } catch (err) {
+      setApplyError(err instanceof Error ? err.message : 'Failed to apply proposals.');
     } finally {
+      applyingRef.current = false;
       setApplying(false);
     }
   };
@@ -714,6 +724,12 @@ export function ProposalSheet({
             );
           })}
         </div>
+
+        {applyError && (
+          <div className="border-t border-[var(--ww-danger)]/30 bg-[var(--ww-danger)]/10 px-6 py-2.5 text-xs text-[var(--ww-danger)]">
+            {applyError}
+          </div>
+        )}
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ww-border)] px-6 py-4">
           <Button type="button" size="sm" variant="secondary" onClick={acceptAllPending}>

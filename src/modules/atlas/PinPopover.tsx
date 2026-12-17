@@ -41,7 +41,13 @@ export function PinPopover({
   const [label, setLabel] = useState(pin.label);
   const [icon, setIcon] = useState(pin.icon);
   const [layerId, setLayerId] = useState(pin.layerId);
-  const [entityId, setEntityId] = useState(pin.entityId ?? '');
+  const resolvedLinkedEntity = pin.entityId
+    ? entities.find((ent) => ent.id === pin.entityId || ent.overridesEntityId === pin.entityId) ?? null
+    : null;
+  const canonicalPinEntityId = resolvedLinkedEntity
+    ? (resolvedLinkedEntity.overridesEntityId ?? resolvedLinkedEntity.id)
+    : '';
+  const [entityId, setEntityId] = useState(canonicalPinEntityId);
   const [linkedChildMapId, setLinkedChildMapId] = useState(pin.linkedChildMapId ?? '');
   const [validFromStr, setValidFromStr] = useState(
     pin.validFromOrder !== null ? String(pin.validFromOrder) : '',
@@ -55,11 +61,11 @@ export function PinPopover({
     setLabel(pin.label);
     setIcon(pin.icon);
     setLayerId(pin.layerId);
-    setEntityId(pin.entityId ?? '');
+    setEntityId(canonicalPinEntityId);
     setLinkedChildMapId(pin.linkedChildMapId ?? '');
     setValidFromStr(pin.validFromOrder !== null ? String(pin.validFromOrder) : '');
     setValidToStr(pin.validToOrder !== null ? String(pin.validToOrder) : '');
-  }, [pin]);
+  }, [pin, canonicalPinEntityId]);
 
   const pinLayers = layers.filter((l) => l.kind === 'pins');
   const layerChoices = pinLayers.length > 0 ? pinLayers : layers;
@@ -129,13 +135,13 @@ export function PinPopover({
               <CornerDownRight className="h-3.5 w-3.5" /> Open Child Map
             </Button>
           )}
-          {pin.entityId && (
+          {resolvedLinkedEntity && (
             <Button
               type="button"
               size="sm"
               variant="secondary"
               onClick={() => {
-                if (pin.entityId) onOpenEntity(pin.entityId);
+                onOpenEntity(resolvedLinkedEntity.overridesEntityId ?? resolvedLinkedEntity.id);
               }}
             >
               <BookOpen className="h-3.5 w-3.5" /> Open in Wiki
@@ -212,11 +218,14 @@ export function PinPopover({
             className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2.5 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
           >
             <option value="">None</option>
-            {entities.map((ent) => (
-              <option key={ent.id} value={ent.id}>
-                {ent.name} ({ent.entityType})
-              </option>
-            ))}
+            {entities.map((ent) => {
+              const canonicalId = ent.overridesEntityId ?? ent.id;
+              return (
+                <option key={ent.id} value={canonicalId}>
+                  {ent.name} ({ent.entityType})
+                </option>
+              );
+            })}
           </select>
         </div>
 

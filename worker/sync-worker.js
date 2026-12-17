@@ -113,7 +113,7 @@ export default {
             headers: {
               ...cors,
               'Content-Type': object.httpMetadata?.contentType || 'application/octet-stream',
-              'Cache-Control': 'public, max-age=31536000, immutable',
+              'Cache-Control': 'private, max-age=31536000, immutable',
               ETag: object.httpEtag,
             },
           });
@@ -191,6 +191,18 @@ async function putMedia(request, env, key, cors) {
   if (bytes.byteLength > MAX_MEDIA_BYTES) return json({ error: 'Media file too large.' }, 413, cors);
   if (bytes.byteLength === 0) return json({ error: 'Empty media upload.' }, 400, cors);
 
+  const expectedHashMatch = /^media\/([0-9a-f]{64})\.[a-z0-9]+$/.exec(key);
+  if (!expectedHashMatch) {
+    return json({ error: 'Invalid media key.' }, 400, cors);
+  }
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const actualHex = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  if (actualHex !== expectedHashMatch[1]) {
+    return json({ error: 'Media SHA-256 does not match key.' }, 400, cors);
+  }
+
   const contentType = request.headers.get('Content-Type') || 'application/octet-stream';
   const stored = await env.BUCKET.put(key, bytes, {
     onlyIf: { etagDoesNotMatch: '*' },
@@ -219,10 +231,7 @@ function corsHeaders(request, env) {
     .map((s) => s.trim().replace(/\/+$/, ''))
     .filter(Boolean);
   const origin = request.headers.get('Origin') || '';
-  let allowOrigin = '*';
-  if (allowed.length > 0) allowOrigin = allowed.includes(origin) ? origin : allowed[0];
-  return {
-    'Access-Control-Allow-Origin': allowOrigin,
+  const headers = {
     'Access-Control-Allow-Methods': 'GET, HEAD, PUT, OPTIONS',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-Match, If-None-Match',
     'Access-Control-Expose-Headers': 'ETag',
@@ -230,6 +239,12 @@ function corsHeaders(request, env) {
     'X-Content-Type-Options': 'nosniff',
     Vary: 'Origin',
   };
+  if (allowed.length === 0) {
+    headers['Access-Control-Allow-Origin'] = '*';
+  } else if (origin && allowed.includes(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  }
+  return headers;
 }
 
 async function isAuthorized(request, token) {

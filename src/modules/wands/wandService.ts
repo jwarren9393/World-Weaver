@@ -96,18 +96,22 @@ export function parseWandResponseToProposals(
         ? obj['name'].trim()
         : params.sourceEntity?.name ?? 'AI Draft';
 
+    const isEdit = params.mode === 'edit' && Boolean(params.sourceEntity);
+    const src = isEdit ? params.sourceEntity : undefined;
+    const parsedFields = normalizeStringRecord(obj['fields']);
     const payload: ProposalEntityPayload = {
       name,
-      entityType:
-        params.mode === 'edit' && params.sourceEntity
-          ? params.sourceEntity.entityType
-          : params.targetEntityType,
+      entityType: src ? src.entityType : params.targetEntityType,
       status: 'draft',
-      summary: typeof obj['summary'] === 'string' ? obj['summary'].trim() : '',
-      body: typeof obj['body'] === 'string' ? obj['body'].trim() : '',
-      fields: normalizeStringRecord(obj['fields']),
-      tags: normalizeStringList(obj['tags']),
-      aliases: normalizeStringList(obj['aliases']),
+      summary:
+        typeof obj['summary'] === 'string'
+          ? obj['summary'].trim()
+          : (src?.summary ?? ''),
+      body: typeof obj['body'] === 'string' ? obj['body'].trim() : (src?.body ?? ''),
+      fields: src ? { ...src.fields, ...parsedFields } : parsedFields,
+      tags: obj['tags'] !== undefined ? normalizeStringList(obj['tags']) : (src?.tags ?? []),
+      aliases:
+        obj['aliases'] !== undefined ? normalizeStringList(obj['aliases']) : (src?.aliases ?? []),
     };
 
     items.push({

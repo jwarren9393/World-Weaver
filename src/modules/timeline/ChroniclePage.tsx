@@ -105,7 +105,14 @@ export function ChroniclePage(): React.JSX.Element {
     [maps],
   );
 
-  const eraById = useMemo(() => new Map(eras.map((e) => [e.id, e])), [eras]);
+  const eraById = useMemo(() => {
+    const map = new Map<string, EraRecord>();
+    for (const e of eras) {
+      if (e.overridesEraId) map.set(e.overridesEraId, e);
+      map.set(e.id, e);
+    }
+    return map;
+  }, [eras]);
 
   const tracks = useMemo(() => listEventTracks(events), [events]);
 
@@ -132,7 +139,12 @@ export function ChroniclePage(): React.JSX.Element {
 
   const filteredEvents = useMemo(() => {
     return events.filter((ev) => {
-      if (eraFilter !== 'all' && ev.eraId !== eraFilter) return false;
+      if (eraFilter !== 'all') {
+        const selectedEra = eraById.get(eraFilter);
+        const canonicalEraId = selectedEra?.overridesEraId ?? eraFilter;
+        const evEraId = ev.eraId ? (eraById.get(ev.eraId)?.overridesEraId ?? ev.eraId) : null;
+        if (evEraId !== canonicalEraId && ev.eraId !== eraFilter) return false;
+      }
       if (trackFilter !== 'all' && ev.track !== trackFilter) return false;
       if (filterMapId && ev.mapId !== filterMapId) return false;
       if (filterEntityId) {

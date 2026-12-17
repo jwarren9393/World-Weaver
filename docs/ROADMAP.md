@@ -26,10 +26,10 @@
 - [x] SillyTavern / Anima JSON + PNG Character & Persona card import/export (`src/core/cards/`)
 - [x] Context-plumbed NanoGPT Image Generation + Art History modal
 
-## AUDIT A — Zero-Feature "Try to Break It" Audit
-- [ ] Hunt for SQLite tab-lock races, OPFS leaks, orphan media blobs, broken wikilinks, perspective leaks, and TypeScript loopholes
-- [ ] Add automated tests for every bug found
-- [ ] Update `PROJECT_REFERENCE.md` → checkpoint review in Gemini
+## AUDIT A — Zero-Feature "Try to Break It" Audit ✅
+- [x] Hunt for SQLite tab-lock races, OPFS leaks, orphan media blobs, broken wikilinks, perspective leaks, and TypeScript loopholes
+- [x] Add automated tests for every bug found
+- [x] Update `PROJECT_REFERENCE.md` → checkpoint review in Gemini
 
 ## Phase 2 — The Atlas (Interactive Maps & Stylus Cartography)
 - [x] Map import (shared map library, zero duplicate uploads) + blank cartographic canvas

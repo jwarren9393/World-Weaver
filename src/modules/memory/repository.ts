@@ -20,6 +20,9 @@ function mapLivingMemoryRow(row: SqlRow): LivingMemoryRecord {
       anchorDateOrder:
         typeof parsed.scope?.anchorDateOrder === 'number' ? parsed.scope.anchorDateOrder : null,
     },
+    ...(typeof parsed.coveredThroughSortOrder === 'number'
+      ? { coveredThroughSortOrder: parsed.coveredThroughSortOrder }
+      : {}),
     now: typeof parsed.now === 'string' ? parsed.now : '',
     canon: Array.isArray(parsed.canon)
       ? parsed.canon.filter((x): x is string => typeof x === 'string')

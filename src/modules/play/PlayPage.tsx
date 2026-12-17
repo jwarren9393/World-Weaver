@@ -92,6 +92,9 @@ function proposalRecordToItem(rec: CanonProposalRecord): ProposalItem {
   if (typeof rec.targetRef['entityId'] === 'string') {
     base.targetEntityId = rec.targetRef['entityId'];
   }
+  if (typeof rec.targetRef['relationshipId'] === 'string') {
+    base.targetRelationshipId = rec.targetRef['relationshipId'];
+  }
   if (kind === 'create_entity' || kind === 'edit_entity') {
     base.entityPayload = payload as unknown as ProposalItem['entityPayload'];
   } else if (kind === 'create_event') {
@@ -126,6 +129,8 @@ export function PlayPage(): React.JSX.Element {
 
   const [sessions, setSessions] = useState<PlaySessionRecord[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const activeSessionIdRef = useRef<string | null>(activeSessionId);
+  activeSessionIdRef.current = activeSessionId;
   const [sessionMeta, setSessionMeta] = useState<PlaySessionMeta>({
     ...DEFAULT_PLAY_SESSION_META,
   });
@@ -343,7 +348,7 @@ export function PlayPage(): React.JSX.Element {
           existing: existingMem,
           model: getNanoGptSettings().defaultModel,
         });
-        if (nextMem) {
+        if (nextMem && activeSessionIdRef.current === session.id) {
           setLivingMemory(nextMem);
           setMemoryNote(null);
         }

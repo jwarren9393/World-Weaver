@@ -151,7 +151,7 @@ export async function assembleDropInContext(
     if (ent.entityType === 'faction') accessFactionIds.add(rootId);
     if (ent.entityType === 'location') accessRegionIds.add(rootId);
   }
-  if (anchorLocationRootId) {
+  if (anchorLocationRootId && entityByRootId.has(anchorLocationRootId)) {
     accessRegionIds.add(anchorLocationRootId);
   }
 
@@ -179,15 +179,16 @@ export async function assembleDropInContext(
   }
 
   const focusRootIds = new Set<string>(accessCastIds);
-  if (anchorLocationRootId) focusRootIds.add(anchorLocationRootId);
+  if (anchorLocationRootId && entityByRootId.has(anchorLocationRootId)) {
+    focusRootIds.add(anchorLocationRootId);
+  }
 
   const relevantRelationships = dateActiveRelationships.filter((rel) => {
     const srcRoot = resolveRoot(rel.sourceEntityId);
     const tgtRoot = resolveRoot(rel.targetEntityId);
-    return (
-      (srcRoot !== null && focusRootIds.has(srcRoot)) ||
-      (tgtRoot !== null && focusRootIds.has(tgtRoot))
-    );
+    if (!srcRoot || !tgtRoot) return false;
+    if (!entityByRootId.has(srcRoot) || !entityByRootId.has(tgtRoot)) return false;
+    return focusRootIds.has(srcRoot) || focusRootIds.has(tgtRoot);
   });
 
   const activeRelationships: ScopedRelationship[] = relevantRelationships
@@ -232,8 +233,16 @@ export async function assembleDropInContext(
   });
 
   const selectedEvents = scoredEvents.slice(0, 8).map((s) => s.ev);
-  const recentEventIds = new Set(selectedEvents.map((e) => e.id));
-  const eventById = new Map(events.map((e) => [e.id, e]));
+  const recentEventIds = new Set<string>();
+  for (const e of selectedEvents) {
+    recentEventIds.add(e.id);
+    if (e.overridesEventId) recentEventIds.add(e.overridesEventId);
+  }
+  const eventById = new Map<string, typeof events[number]>();
+  for (const e of events) {
+    eventById.set(e.id, e);
+    if (e.overridesEventId) eventById.set(e.overridesEventId, e);
+  }
 
   const recentEvents: ScopedEvent[] = selectedEvents.map((ev) => ({
     id: ev.id,

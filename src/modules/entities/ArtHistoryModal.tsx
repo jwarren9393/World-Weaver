@@ -1,8 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, History, Trash2, X } from 'lucide-react';
 import { mediaStore } from '../../core/media';
 import { Badge, Button } from '../../shared';
-import { deleteMediaAssetRecord, getMediaAsset, listMediaAssetsForWorld } from './repository';
+import {
+  countMediaAssetReferences,
+  countMediaAssetsByOpfsPath,
+  deleteMediaAssetRecord,
+  getMediaAsset,
+  listMediaAssetsForWorld,
+} from './repository';
 import type { MediaAssetRecord } from './types';
 
 export interface ArtHistoryModalProps {
@@ -11,6 +17,7 @@ export interface ArtHistoryModalProps {
   currentAvatarMediaId: string | null;
   onClose: () => void;
   onSelectPortrait: (mediaId: string) => Promise<void>;
+  onDeleted?: (mediaId: string) => void;
 }
 
 interface HydratedAsset {
@@ -24,56 +31,111 @@ export function ArtHistoryModal({
   currentAvatarMediaId,
   onClose,
   onSelectPortrait,
+  onDeleted,
 }: ArtHistoryModalProps): React.JSX.Element | null {
   const [assets, setAssets] = useState<HydratedAsset[]>([]);
   const [loading, setLoading] = useState(true);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const activeUrlsRef = useRef<string[]>([]);
+  const mountedRef = useRef(true);
 
-  const loadAssets = async () => {
-    setLoading(true);
-    try {
-      const records = await listMediaAssetsForWorld(worldId);
-      const hydrated: HydratedAsset[] = [];
-      for (const rec of records) {
-        let previewPath = rec.opfsPath;
-        if (rec.thumbMediaId) {
-          const thumb = await getMediaAsset(rec.thumbMediaId);
-          if (thumb) previewPath = thumb.opfsPath;
-        }
-        const previewUrl = await mediaStore.getObjectUrl(previewPath);
-        hydrated.push({ record: rec, previewUrl });
-      }
-      setAssets(hydrated);
-    } finally {
-      setLoading(false);
+  const revokeActiveUrls = useCallback(() => {
+    for (const url of activeUrlsRef.current) {
+      URL.revokeObjectURL(url);
     }
-  };
+    activeUrlsRef.current = [];
+  }, []);
+
+  const loadAssets = useCallback(
+    async (isCancelled?: () => boolean) => {
+      setLoading(true);
+      try {
+        const allRecords = await listMediaAssetsForWorld(worldId);
+        const records = allRecords.filter((r) => r.kind !== 'map');
+        const hydrated: HydratedAsset[] = [];
+        const newUrls: string[] = [];
+        for (const rec of records) {
+          if (isCancelled?.()) {
+            newUrls.forEach((u) => URL.revokeObjectURL(u));
+            return;
+          }
+          let previewPath = rec.opfsPath;
+          if (rec.thumbMediaId) {
+            const thumb = await getMediaAsset(rec.thumbMediaId);
+            if (thumb) previewPath = thumb.opfsPath;
+          }
+          const previewUrl = await mediaStore.getObjectUrl(previewPath);
+          if (previewUrl) newUrls.push(previewUrl);
+          hydrated.push({ record: rec, previewUrl });
+        }
+        if (isCancelled?.() || !mountedRef.current) {
+          newUrls.forEach((u) => URL.revokeObjectURL(u));
+          return;
+        }
+        revokeActiveUrls();
+        activeUrlsRef.current = newUrls;
+        setAssets(hydrated);
+      } finally {
+        if (!isCancelled?.() && mountedRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [worldId, revokeActiveUrls],
+  );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      revokeActiveUrls();
+    };
+  }, [revokeActiveUrls]);
 
   useEffect(() => {
     if (!open) return;
-    void loadAssets();
+    setDeleteError(null);
+    let cancelled = false;
+    void loadAssets(() => cancelled);
     return () => {
-      setAssets((prev) => {
-        for (const item of prev) {
-          if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
-        }
-        return [];
-      });
+      cancelled = true;
+      revokeActiveUrls();
+      setAssets([]);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, worldId]);
+  }, [open, loadAssets, revokeActiveUrls]);
 
   if (!open) return null;
 
   const handleDelete = async (rec: MediaAssetRecord) => {
+    setDeleteError(null);
+    const refs = await countMediaAssetReferences(rec.id);
+    if (refs.entityRefs > 0 || refs.mapRefs > 0) {
+      const parts: string[] = [];
+      if (refs.entityRefs > 0) parts.push(`${refs.entityRefs} Wiki ${refs.entityRefs === 1 ? 'entry' : 'entries'}`);
+      if (refs.mapRefs > 0) parts.push(`${refs.mapRefs} ${refs.mapRefs === 1 ? 'map' : 'maps'}`);
+      setDeleteError(
+        `Cannot delete this image while it is still used by ${parts.join(' and ')}. Clear or replace the portrait first.`,
+      );
+      return;
+    }
+
     await deleteMediaAssetRecord(rec.id);
-    await mediaStore.delete(rec.opfsPath);
+    if ((await countMediaAssetsByOpfsPath(rec.opfsPath)) === 0) {
+      await mediaStore.delete(rec.opfsPath);
+    }
     if (rec.thumbMediaId) {
       const thumb = await getMediaAsset(rec.thumbMediaId);
       if (thumb) {
-        await deleteMediaAssetRecord(thumb.id);
-        await mediaStore.delete(thumb.opfsPath);
+        const thumbRefs = await countMediaAssetReferences(thumb.id);
+        if (thumbRefs.total === 0) {
+          await deleteMediaAssetRecord(thumb.id);
+          if ((await countMediaAssetsByOpfsPath(thumb.opfsPath)) === 0) {
+            await mediaStore.delete(thumb.opfsPath);
+          }
+        }
       }
     }
+    onDeleted?.(rec.id);
     await loadAssets();
   };
 
@@ -112,6 +174,11 @@ export function ArtHistoryModal({
         </header>
 
         <div className="flex-1 overflow-y-auto p-6">
+          {deleteError && (
+            <div className="mb-4 rounded-xl border border-[var(--ww-danger)]/30 bg-[var(--ww-danger)]/10 px-4 py-2.5 text-xs text-[var(--ww-danger)]">
+              {deleteError}
+            </div>
+          )}
           {loading ? (
             <p className="text-sm text-[var(--ww-text-muted)]">Loading saved artwork…</p>
           ) : assets.length === 0 ? (

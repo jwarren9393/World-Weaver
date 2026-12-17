@@ -75,10 +75,18 @@ export function findRelationshipGaps(
   if (eligible.length < 2) return [];
 
   const canonicalKey = (ent: RelationEntitySummary) => ent.overridesEntityId ?? ent.id;
+  const entityRootById = new Map<string, string>();
+  for (const ent of entities) {
+    const rootId = canonicalKey(ent);
+    entityRootById.set(ent.id, rootId);
+    entityRootById.set(rootId, rootId);
+  }
   const connected = new Set<string>();
   for (const rel of relationships) {
-    connected.add(`${rel.sourceEntityId}::${rel.targetEntityId}`);
-    connected.add(`${rel.targetEntityId}::${rel.sourceEntityId}`);
+    const srcRoot = entityRootById.get(rel.sourceEntityId) ?? rel.sourceEntityId;
+    const tgtRoot = entityRootById.get(rel.targetEntityId) ?? rel.targetEntityId;
+    connected.add(`${srcRoot}::${tgtRoot}`);
+    connected.add(`${tgtRoot}::${srcRoot}`);
   }
 
   const gaps: RelationshipGap[] = [];

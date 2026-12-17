@@ -239,7 +239,9 @@ export function AtlasPage(): React.JSX.Element {
       setBaseMediaOpfsPath(media?.opfsPath ?? null);
 
       if (requestedPinId) {
-        const target = mapPins.find((p) => p.id === requestedPinId);
+        const target = mapPins.find(
+          (p) => p.id === requestedPinId || p.overridesPinId === requestedPinId,
+        );
         if (target) {
           setSelectedPinId(target.id);
           window.requestAnimationFrame(() => {
@@ -442,10 +444,12 @@ export function AtlasPage(): React.JSX.Element {
 
   const handleSaveStrokeLabel = async () => {
     if (!selectedStroke) return;
+    const trimmed = strokeLabelDraft.trim();
+    if (trimmed === selectedStroke.label) return;
     const prevId = selectedStroke.id;
     const updated = await updateMapStroke(
       prevId,
-      { label: strokeLabelDraft.trim() },
+      { label: trimmed },
       activeBranch?.id,
     );
     if (updated) {
@@ -758,11 +762,19 @@ export function AtlasPage(): React.JSX.Element {
                             type="button"
                             title="Delete Layer"
                             onClick={() => {
-                              void deleteMapLayer(layer.id).then(() => {
-                                setLayers((prev) => prev.filter((l) => l.id !== layer.id));
-                                setPins((prev) => prev.filter((p) => p.layerId !== layer.id));
-                                setStrokes((prev) => prev.filter((s) => s.layerId !== layer.id));
-                              });
+                              void deleteMapLayer(layer.id, activeBranch.id)
+                                .then(() => {
+                                  setLayers((prev) => prev.filter((l) => l.id !== layer.id));
+                                  setPins((prev) => prev.filter((p) => p.layerId !== layer.id));
+                                  setStrokes((prev) => prev.filter((s) => s.layerId !== layer.id));
+                                })
+                                .catch((err) => {
+                                  window.alert(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Could not delete this layer.',
+                                  );
+                                });
                             }}
                             className="rounded p-0.5 text-[var(--ww-text-muted)] hover:text-[var(--ww-danger)] cursor-pointer"
                           >

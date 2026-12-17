@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Sparkles, Wand2, X } from 'lucide-react';
 import { nanoGptClient } from '../../core/ai';
 import { Button, type ProposalItem } from '../../shared';
@@ -48,8 +48,12 @@ export function WandModal({
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const wasOpenRef = useRef(false);
+
   useEffect(() => {
-    if (!open) return;
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!open || wasOpen) return;
     setError(null);
     setStreamingText('');
     setInstruction('');

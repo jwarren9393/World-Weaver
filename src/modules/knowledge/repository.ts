@@ -63,8 +63,9 @@ export async function listPerspectivesForEntity(
        AND (
          subject_entity_id = ?
          OR subject_entity_id = (SELECT overrides_entity_id FROM entities WHERE id = ? LIMIT 1)
+         OR subject_entity_id IN (SELECT id FROM entities WHERE overrides_entity_id = ?)
        )`,
-    [worldId, ...branchIds, subjectEntityId, subjectEntityId],
+    [worldId, ...branchIds, subjectEntityId, subjectEntityId, subjectEntityId],
   );
 
   const resolved = resolveBranchedRows(rows.map(mapPerspectiveRow), lineage, {
@@ -161,33 +162,37 @@ export async function updatePerspective(
   if (!existingRow) return;
   const existing = mapPerspectiveRow(existingRow);
 
-  const nextKind = patch.perspectiveKind ?? existing.perspectiveKind;
+  const isCow = Boolean(activeBranchId && existing.branchId !== activeBranchId);
+  const rootId = existing.overridesPerspectiveId ?? existing.id;
+  let existingOverride: EntityPerspectiveRecord | null = null;
+  if (isCow && activeBranchId) {
+    const overrideRows = await dbClient.query(
+      'SELECT * FROM entity_perspectives WHERE branch_id = ? AND overrides_perspective_id = ? LIMIT 1',
+      [activeBranchId, rootId],
+    );
+    existingOverride = overrideRows[0] ? mapPerspectiveRow(overrideRows[0]) : null;
+  }
+
+  const base = existingOverride ?? existing;
+  const nextKind = patch.perspectiveKind ?? base.perspectiveKind;
   const nextHolder =
     nextKind === 'objective'
       ? null
       : patch.holderEntityId !== undefined
         ? patch.holderEntityId
-        : existing.holderEntityId;
+        : base.holderEntityId;
   const nextSummary =
-    patch.claimSummary !== undefined ? patch.claimSummary.trim() : existing.claimSummary;
-  const nextBody = patch.claimBody !== undefined ? patch.claimBody.trim() : existing.claimBody;
-  const nextConfidence = patch.confidence ?? existing.confidence;
+    patch.claimSummary !== undefined ? patch.claimSummary.trim() : base.claimSummary;
+  const nextBody = patch.claimBody !== undefined ? patch.claimBody.trim() : base.claimBody;
+  const nextConfidence = patch.confidence ?? base.confidence;
 
-  if (activeBranchId && existing.branchId !== activeBranchId) {
-    const rootId = existing.overridesPerspectiveId ?? existing.id;
-    const overrideRows = await dbClient.query(
-      'SELECT id FROM entity_perspectives WHERE branch_id = ? AND overrides_perspective_id = ? LIMIT 1',
-      [activeBranchId, rootId],
-    );
-    const existingOverrideId =
-      typeof overrideRows[0]?.['id'] === 'string' ? overrideRows[0]['id'] : null;
-
-    if (existingOverrideId) {
+  if (isCow && activeBranchId) {
+    if (existingOverride) {
       await dbClient.exec(
         `UPDATE entity_perspectives
          SET is_deleted = 0, perspective_kind = ?, holder_entity_id = ?, claim_summary = ?, claim_body = ?, confidence = ?
          WHERE id = ?`,
-        [nextKind, nextHolder, nextSummary, nextBody, nextConfidence, existingOverrideId],
+        [nextKind, nextHolder, nextSummary, nextBody, nextConfidence, existingOverride.id],
       );
       return;
     }
@@ -270,10 +275,5 @@ export async function deletePerspective(id: string, activeBranchId?: string): Pr
     return;
   }
 
-  if (existing.overridesPerspectiveId !== null) {
-    await dbClient.exec('UPDATE entity_perspectives SET is_deleted = 1 WHERE id = ?', [id]);
-    return;
-  }
-
-  await dbClient.exec('DELETE FROM entity_perspectives WHERE id = ?', [id]);
+  await dbClient.exec('UPDATE entity_perspectives SET is_deleted = 1 WHERE id = ?', [id]);
 }

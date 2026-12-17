@@ -13,6 +13,7 @@ import type {
   MediaAssetRecord,
   UpdateEntityInput,
 } from './types';
+import { extractWikiLinkTargets } from './wikilinks';
 
 function parseStringArray(raw: unknown): string[] {
   if (typeof raw !== 'string' || !raw) return [];
@@ -198,33 +199,38 @@ export async function updateEntity(
   const existing = await getEntity(id);
   if (!existing) return null;
 
-  const now = Date.now();
-  const nextValues: EntityRecord = {
-    ...existing,
-    entityType: patch.entityType ?? existing.entityType,
-    name: patch.name !== undefined ? patch.name.trim() || existing.name : existing.name,
-    aliases: patch.aliases ?? existing.aliases,
-    status: patch.status ?? existing.status,
-    summary: patch.summary !== undefined ? patch.summary.trim() : existing.summary,
-    body: patch.body ?? existing.body,
-    fields: patch.fields ?? existing.fields,
-    avatarMediaId:
-      patch.avatarMediaId !== undefined ? patch.avatarMediaId : existing.avatarMediaId,
-    tags: patch.tags ?? existing.tags,
-    isPlayerPersona:
-      patch.isPlayerPersona !== undefined ? patch.isPlayerPersona : existing.isPlayerPersona,
-    isDeleted: false,
-    updatedAt: now,
-  };
-
-  if (activeBranchId && existing.branchId !== activeBranchId) {
-    const rootId = existing.overridesEntityId ?? existing.id;
+  const isCow = Boolean(activeBranchId && existing.branchId !== activeBranchId);
+  const rootId = existing.overridesEntityId ?? existing.id;
+  let existingOverride: EntityRecord | null = null;
+  if (isCow && activeBranchId) {
     const existingOverrideRows = await dbClient.query(
       'SELECT * FROM entities WHERE branch_id = ? AND overrides_entity_id = ? LIMIT 1',
       [activeBranchId, rootId],
     );
-    const existingOverride = existingOverrideRows[0] ? mapEntityRow(existingOverrideRows[0]) : null;
+    existingOverride = existingOverrideRows[0] ? mapEntityRow(existingOverrideRows[0]) : null;
+  }
 
+  const base = existingOverride ?? existing;
+  const now = Date.now();
+  const nextValues: EntityRecord = {
+    ...base,
+    entityType: patch.entityType ?? base.entityType,
+    name: patch.name !== undefined ? patch.name.trim() || base.name : base.name,
+    aliases: patch.aliases ?? base.aliases,
+    status: patch.status ?? base.status,
+    summary: patch.summary !== undefined ? patch.summary.trim() : base.summary,
+    body: patch.body ?? base.body,
+    fields: patch.fields ?? base.fields,
+    avatarMediaId:
+      patch.avatarMediaId !== undefined ? patch.avatarMediaId : base.avatarMediaId,
+    tags: patch.tags ?? base.tags,
+    isPlayerPersona:
+      patch.isPlayerPersona !== undefined ? patch.isPlayerPersona : base.isPlayerPersona,
+    isDeleted: false,
+    updatedAt: now,
+  };
+
+  if (isCow && activeBranchId) {
     if (existingOverride) {
       const updatedOverride: EntityRecord = {
         ...nextValues,
@@ -381,9 +387,12 @@ export async function searchEntitiesFts(
   rawQuery: string,
 ): Promise<EntityRecord[]> {
   const resolved = await listEntities(worldId, branchId);
+  if (!rawQuery.trim()) {
+    return resolved;
+  }
   const ftsQuery = buildFtsPrefixQuery(rawQuery);
   if (!ftsQuery) {
-    return resolved;
+    return [];
   }
 
   const lineage = await getBranchLineage(worldId, branchId, (s, b) => dbClient.query(s, b));
@@ -439,12 +448,14 @@ export async function listBacklinks(
     .filter(Boolean);
   if (needles.length === 0) return [];
 
+  const needleSet = new Set(needles);
   const targetRootId = targetEntity.overridesEntityId ?? targetEntity.id;
   return all.filter((other) => {
     const otherRootId = other.overridesEntityId ?? other.id;
     if (other.id === targetEntity.id || otherRootId === targetRootId) return false;
-    const hay = `${other.summary}\n${other.body}`.toLowerCase();
-    return needles.some((needle) => hay.includes(`[[${needle}]]`) || hay.includes(`[[${needle}|`));
+    const textParts = [other.summary, other.body, ...Object.values(other.fields)];
+    const targets = extractWikiLinkTargets(textParts.join('\n'));
+    return targets.some((t) => needleSet.has(t.trim().toLowerCase()));
   });
 }
 
@@ -502,6 +513,38 @@ export async function listMediaAssetsForWorld(worldId: string): Promise<MediaAss
 
 export async function deleteMediaAssetRecord(id: string): Promise<void> {
   await dbClient.exec('DELETE FROM media_assets WHERE id = ?', [id]);
+}
+
+export async function countMediaAssetReferences(id: string): Promise<{
+  entityRefs: number;
+  mapRefs: number;
+  thumbRefs: number;
+  total: number;
+}> {
+  const [entRows, mapRows, thumbRows] = await Promise.all([
+    dbClient.query(
+      'SELECT COUNT(*) AS cnt FROM entities WHERE avatar_media_id = ? AND is_deleted = 0',
+      [id],
+    ),
+    dbClient.query('SELECT COUNT(*) AS cnt FROM maps WHERE base_media_id = ?', [id]),
+    dbClient.query('SELECT COUNT(*) AS cnt FROM media_assets WHERE thumb_media_id = ?', [id]),
+  ]);
+  const entityRefs = Number(entRows[0]?.['cnt'] ?? 0);
+  const mapRefs = Number(mapRows[0]?.['cnt'] ?? 0);
+  const thumbRefs = Number(thumbRows[0]?.['cnt'] ?? 0);
+  return {
+    entityRefs,
+    mapRefs,
+    thumbRefs,
+    total: entityRefs + mapRefs + thumbRefs,
+  };
+}
+
+export async function countMediaAssetsByOpfsPath(opfsPath: string): Promise<number> {
+  const rows = await dbClient.query('SELECT COUNT(*) AS cnt FROM media_assets WHERE opfs_path = ?', [
+    opfsPath,
+  ]);
+  return Number(rows[0]?.['cnt'] ?? 0);
 }
 
 export async function recordCanonProposal(input: {

@@ -13,6 +13,7 @@ export interface LivingMemoryState {
     branchId: string;
     anchorDateOrder: number | null;
   };
+  coveredThroughSortOrder?: number;
   now: string;
   canon: string[];
   episodes: LivingMemoryEpisode[];

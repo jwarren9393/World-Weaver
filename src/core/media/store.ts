@@ -31,11 +31,17 @@ async function defaultGetMediaDirectory(): Promise<OpfsDirectoryLike> {
 
 function fileNameFromOpfsPath(opfsPath: string): string {
   const trimmed = opfsPath.replace(/^\/+/, '');
-  if (trimmed.startsWith('media/')) {
-    return trimmed.slice('media/'.length);
+  const candidate = trimmed.startsWith('media/') ? trimmed.slice('media/'.length) : trimmed;
+  if (
+    !candidate ||
+    candidate === '.' ||
+    candidate === '..' ||
+    candidate.includes('/') ||
+    candidate.includes('\\')
+  ) {
+    throw new Error(`Invalid OPFS media path: "${opfsPath}"`);
   }
-  const parts = trimmed.split('/');
-  return parts[parts.length - 1] ?? trimmed;
+  return candidate;
 }
 
 export class OpfsMediaStore {
@@ -79,8 +85,14 @@ export class OpfsMediaStore {
       const writable = await handle.createWritable();
       try {
         await writable.write(new Uint8Array(buffer));
-      } finally {
         await writable.close();
+      } catch (err) {
+        try {
+          await writable.abort?.();
+        } catch {
+          // ignore abort failure
+        }
+        throw err;
       }
     }
 
@@ -112,8 +124,14 @@ export class OpfsMediaStore {
         const thumbWritable = await thumbHandle.createWritable();
         try {
           await thumbWritable.write(new Uint8Array(thumbBytes));
-        } finally {
           await thumbWritable.close();
+        } catch (err) {
+          try {
+            await thumbWritable.abort?.();
+          } catch {
+            // ignore abort failure
+          }
+          throw err;
         }
         thumbnail = {
           id: thumbId,
@@ -142,8 +160,14 @@ export class OpfsMediaStore {
     try {
       const payload = data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data;
       await writable.write(payload);
-    } finally {
       await writable.close();
+    } catch (err) {
+      try {
+        await writable.abort?.();
+      } catch {
+        // ignore abort failure
+      }
+      throw err;
     }
   }
 

@@ -4,6 +4,8 @@ export { ArtHistoryModal } from './ArtHistoryModal';
 export type { ArtHistoryModalProps } from './ArtHistoryModal';
 export {
   buildFtsPrefixQuery,
+  countMediaAssetReferences,
+  countMediaAssetsByOpfsPath,
   createEntity,
   createStubEntity,
   deleteMediaAssetRecord,

@@ -92,6 +92,13 @@ async function handleInit(id: string): Promise<void> {
     });
     post({ id, ok: true, type: 'init', schemaVersion, vfs: VFS_NAME });
   } catch (error) {
+    try {
+      db?.close();
+    } catch {
+      // ignore close error after migration failure
+    } finally {
+      db = null;
+    }
     fail(id, 'MIGRATION_FAILED', error);
   }
 }

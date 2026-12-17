@@ -303,7 +303,24 @@ export async function updateMapLayer(
   };
 }
 
-export async function deleteMapLayer(layerId: string): Promise<void> {
+export async function deleteMapLayer(layerId: string, activeBranchId?: string): Promise<void> {
+  if (activeBranchId) {
+    const [otherPins, otherStrokes] = await Promise.all([
+      dbClient.query(
+        'SELECT 1 FROM map_pins WHERE layer_id = ? AND branch_id != ? AND is_deleted = 0 LIMIT 1',
+        [layerId, activeBranchId],
+      ),
+      dbClient.query(
+        'SELECT 1 FROM map_strokes WHERE layer_id = ? AND branch_id != ? AND is_deleted = 0 LIMIT 1',
+        [layerId, activeBranchId],
+      ),
+    ]);
+    if (otherPins.length > 0 || otherStrokes.length > 0) {
+      throw new Error(
+        'Cannot delete this layer from a forked branch because another timeline branch still has pins or strokes on it. Hide the layer instead.',
+      );
+    }
+  }
   await dbClient.exec('DELETE FROM map_layers WHERE id = ?', [layerId]);
 }
 
@@ -382,26 +399,31 @@ export async function updateMapPin(
   const existing = rows[0] ? mapPinRow(rows[0]) : null;
   if (!existing) return null;
 
-  const nextLayerId = patch.layerId ?? existing.layerId;
-  const nextEntityId = patch.entityId !== undefined ? patch.entityId : existing.entityId;
-  const nextChildMapId =
-    patch.linkedChildMapId !== undefined ? patch.linkedChildMapId : existing.linkedChildMapId;
-  const nextX = patch.xNorm !== undefined ? clampNorm(patch.xNorm) : existing.xNorm;
-  const nextY = patch.yNorm !== undefined ? clampNorm(patch.yNorm) : existing.yNorm;
-  const nextIcon = patch.icon !== undefined ? patch.icon.trim() || existing.icon : existing.icon;
-  const nextLabel = patch.label !== undefined ? patch.label : existing.label;
-  const nextFrom =
-    patch.validFromOrder !== undefined ? patch.validFromOrder : existing.validFromOrder;
-  const nextTo = patch.validToOrder !== undefined ? patch.validToOrder : existing.validToOrder;
-
-  if (activeBranchId && existing.branchId !== activeBranchId) {
-    const rootId = existing.overridesPinId ?? existing.id;
+  const isCow = Boolean(activeBranchId && existing.branchId !== activeBranchId);
+  const rootId = existing.overridesPinId ?? existing.id;
+  let existingOverride: MapPinRecord | null = null;
+  if (isCow && activeBranchId) {
     const overrideRows = await dbClient.query(
       'SELECT * FROM map_pins WHERE branch_id = ? AND overrides_pin_id = ? LIMIT 1',
       [activeBranchId, rootId],
     );
-    const existingOverride = overrideRows[0] ? mapPinRow(overrideRows[0]) : null;
+    existingOverride = overrideRows[0] ? mapPinRow(overrideRows[0]) : null;
+  }
 
+  const base = existingOverride ?? existing;
+  const nextLayerId = patch.layerId ?? base.layerId;
+  const nextEntityId = patch.entityId !== undefined ? patch.entityId : base.entityId;
+  const nextChildMapId =
+    patch.linkedChildMapId !== undefined ? patch.linkedChildMapId : base.linkedChildMapId;
+  const nextX = patch.xNorm !== undefined ? clampNorm(patch.xNorm) : base.xNorm;
+  const nextY = patch.yNorm !== undefined ? clampNorm(patch.yNorm) : base.yNorm;
+  const nextIcon = patch.icon !== undefined ? patch.icon.trim() || base.icon : base.icon;
+  const nextLabel = patch.label !== undefined ? patch.label : base.label;
+  const nextFrom =
+    patch.validFromOrder !== undefined ? patch.validFromOrder : base.validFromOrder;
+  const nextTo = patch.validToOrder !== undefined ? patch.validToOrder : base.validToOrder;
+
+  if (isCow && activeBranchId) {
     if (existingOverride) {
       await dbClient.exec(
         `UPDATE map_pins
@@ -638,33 +660,38 @@ export async function updateMapStroke(
   const existing = rows[0] ? mapStrokeRow(rows[0]) : null;
   if (!existing) return null;
 
-  const nextLayerId = patch.layerId ?? existing.layerId;
-  const nextColor = patch.color !== undefined ? patch.color.trim() || existing.color : existing.color;
-  const nextWidth =
-    patch.strokeWidth !== undefined && patch.strokeWidth > 0
-      ? patch.strokeWidth
-      : existing.strokeWidth;
-  const nextFill =
-    patch.fillOpacity !== undefined
-      ? Math.min(1, Math.max(0, patch.fillOpacity))
-      : existing.fillOpacity;
-  const nextPointsJson =
-    patch.points !== undefined
-      ? serializeStrokePoints(patch.points)
-      : serializeStrokePoints(existing.points);
-  const nextLabel = patch.label !== undefined ? patch.label : existing.label;
-  const nextFrom =
-    patch.validFromOrder !== undefined ? patch.validFromOrder : existing.validFromOrder;
-  const nextTo = patch.validToOrder !== undefined ? patch.validToOrder : existing.validToOrder;
-
-  if (activeBranchId && existing.branchId !== activeBranchId) {
-    const rootId = existing.overridesStrokeId ?? existing.id;
+  const isCow = Boolean(activeBranchId && existing.branchId !== activeBranchId);
+  const rootId = existing.overridesStrokeId ?? existing.id;
+  let existingOverride: MapStrokeRecord | null = null;
+  if (isCow && activeBranchId) {
     const overrideRows = await dbClient.query(
       'SELECT * FROM map_strokes WHERE branch_id = ? AND overrides_stroke_id = ? LIMIT 1',
       [activeBranchId, rootId],
     );
-    const existingOverride = overrideRows[0] ? mapStrokeRow(overrideRows[0]) : null;
+    existingOverride = overrideRows[0] ? mapStrokeRow(overrideRows[0]) : null;
+  }
 
+  const base = existingOverride ?? existing;
+  const nextLayerId = patch.layerId ?? base.layerId;
+  const nextColor = patch.color !== undefined ? patch.color.trim() || base.color : base.color;
+  const nextWidth =
+    patch.strokeWidth !== undefined && patch.strokeWidth > 0
+      ? patch.strokeWidth
+      : base.strokeWidth;
+  const nextFill =
+    patch.fillOpacity !== undefined
+      ? Math.min(1, Math.max(0, patch.fillOpacity))
+      : base.fillOpacity;
+  const nextPointsJson =
+    patch.points !== undefined
+      ? serializeStrokePoints(patch.points)
+      : serializeStrokePoints(base.points);
+  const nextLabel = patch.label !== undefined ? patch.label : base.label;
+  const nextFrom =
+    patch.validFromOrder !== undefined ? patch.validFromOrder : base.validFromOrder;
+  const nextTo = patch.validToOrder !== undefined ? patch.validToOrder : base.validToOrder;
+
+  if (isCow && activeBranchId) {
     if (existingOverride) {
       await dbClient.exec(
         `UPDATE map_strokes

@@ -38,6 +38,7 @@ export function selectMessagesToFold(
   coveredThroughMessageId: string | null,
   keepRecent = RECENT_RAW_MESSAGES_KEEP,
   minBatch = FOLD_TRIGGER_THRESHOLD,
+  coveredThroughSortOrder?: number,
 ): FoldableMessage[] {
   const nonSystem = messages.filter((m) => m.role !== 'system');
   let startIndex = 0;
@@ -46,7 +47,13 @@ export function selectMessagesToFold(
     const idx = nonSystem.findIndex((m) => m.id === coveredThroughMessageId);
     if (idx >= 0) {
       startIndex = idx + 1;
+    } else if (typeof coveredThroughSortOrder === 'number') {
+      const firstUncovered = nonSystem.findIndex((m) => m.sortOrder > coveredThroughSortOrder);
+      startIndex = firstUncovered >= 0 ? firstUncovered : nonSystem.length;
     }
+  } else if (typeof coveredThroughSortOrder === 'number') {
+    const firstUncovered = nonSystem.findIndex((m) => m.sortOrder > coveredThroughSortOrder);
+    startIndex = firstUncovered >= 0 ? firstUncovered : nonSystem.length;
   }
 
   const uncovered = nonSystem.slice(startIndex);
@@ -83,14 +90,14 @@ function cleanStringList(value: unknown, limit: number): string[] {
     .slice(0, limit);
 }
 
-export function parseLivingMemoryResponse(
+export function parseLivingMemoryResponseStrict(
   raw: string,
   fallback: LivingMemoryState,
   messageRange: [number, number],
-): LivingMemoryState {
+): LivingMemoryState | null {
   try {
     const parsed = JSON.parse(stripJsonFence(raw)) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== 'object') return fallback;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
 
     const now = typeof parsed['now'] === 'string' ? parsed['now'].trim() : fallback.now;
     const canon = cleanStringList(parsed['canon'], 15);
@@ -143,8 +150,16 @@ export function parseLivingMemoryResponse(
         Object.keys(characterNotes).length > 0 ? characterNotes : fallback.characterNotes,
     };
   } catch {
-    return fallback;
+    return null;
   }
+}
+
+export function parseLivingMemoryResponse(
+  raw: string,
+  fallback: LivingMemoryState,
+  messageRange: [number, number],
+): LivingMemoryState {
+  return parseLivingMemoryResponseStrict(raw, fallback, messageRange) ?? fallback;
 }
 
 export function formatLivingMemoryForPrompt(state: LivingMemoryState): string {
@@ -188,6 +203,7 @@ export async function foldLivingMemory(input: {
     input.existing?.coveredThroughMessageId ?? null,
     keepRecent,
     minBatch,
+    input.existing?.state.coveredThroughSortOrder,
   );
 
   if (batch.length === 0) return null;
@@ -227,11 +243,17 @@ Rules:
     ],
   });
 
-  const nextState = parseLivingMemoryResponse(raw, baseState, [firstOrder, lastOrder]);
+  const nextState = parseLivingMemoryResponseStrict(raw, baseState, [firstOrder, lastOrder]);
+  if (!nextState) {
+    return null;
+  }
   return saveLivingMemoryState({
     sessionId: input.sessionId,
     coveredThroughMessageId: lastMsg.id,
-    state: nextState,
+    state: {
+      ...nextState,
+      coveredThroughSortOrder: lastOrder,
+    },
   });
 }
 

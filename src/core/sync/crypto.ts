@@ -71,11 +71,15 @@ async function deriveAesKey(
 export function isEncryptedEnvelope(value: unknown): value is EncryptedLedgerEnvelope {
   if (!value || typeof value !== 'object') return false;
   const obj = value as Record<string, unknown>;
+  const iterations = obj['iterations'];
   return (
     obj['format'] === ENCRYPTED_ENVELOPE_FORMAT &&
     obj['version'] === 1 &&
     obj['kdf'] === 'PBKDF2-SHA256' &&
-    typeof obj['iterations'] === 'number' &&
+    typeof iterations === 'number' &&
+    Number.isInteger(iterations) &&
+    iterations >= 100_000 &&
+    iterations <= 2_000_000 &&
     typeof obj['salt'] === 'string' &&
     typeof obj['iv'] === 'string' &&
     typeof obj['ciphertext'] === 'string'
@@ -126,8 +130,18 @@ export async function decryptLedger(
   }
 
   try {
+    if (
+      !Number.isInteger(envelope.iterations) ||
+      envelope.iterations < 100_000 ||
+      envelope.iterations > 2_000_000
+    ) {
+      throw new SyncError('INVALID_SNAPSHOT', 'Invalid encryption iteration count.');
+    }
     const salt = base64ToBytes(envelope.salt);
     const iv = base64ToBytes(envelope.iv);
+    if (salt.byteLength !== SALT_BYTES || iv.byteLength !== IV_BYTES) {
+      throw new SyncError('INVALID_SNAPSHOT', 'Invalid encryption salt or IV length.');
+    }
     const ciphertext = base64ToBytes(envelope.ciphertext);
     const key = await deriveAesKey(passphrase, salt, envelope.iterations, ['decrypt']);
     const decrypted = await crypto.subtle.decrypt(

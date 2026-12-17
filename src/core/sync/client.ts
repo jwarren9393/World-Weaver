@@ -70,6 +70,7 @@ export class SyncClient {
   private readonly getTokenFn: () => string;
   private readonly getPassphraseFn: () => string;
   private readonly nowFn: () => number;
+  private inFlight = false;
 
   constructor(deps: SyncClientDeps = {}) {
     this.db = deps.db ?? dbClient;
@@ -138,6 +139,9 @@ export class SyncClient {
     force?: boolean;
     onProgress?: (progress: SyncProgress) => void;
   } = {}): Promise<PushResult> {
+    if (this.inFlight) {
+      throw new SyncError('NETWORK_ERROR', 'Another sync operation is already in progress.');
+    }
     const { settings, workerUrl, token } = this.requireConfig();
     const passphrase = this.getPassphraseFn();
     if (settings.encryptionEnabled && !passphrase) {
@@ -147,12 +151,19 @@ export class SyncClient {
       );
     }
 
+    this.inFlight = true;
     try {
       options.onProgress?.({ phase: 'media', message: 'Checking cloud media library…' });
 
-      const assetRows = (await this.db.query(
+      const rawAssetRows = await this.db.query(
         'SELECT id, mime_type, opfs_path, r2_synced FROM media_assets;',
-      )) as unknown as MediaAssetRow[];
+      );
+      const assetRows: MediaAssetRow[] = rawAssetRows.map((row) => ({
+        id: String(row['id'] ?? ''),
+        mime_type: String(row['mime_type'] ?? 'application/octet-stream'),
+        opfs_path: String(row['opfs_path'] ?? ''),
+        r2_synced: Number(row['r2_synced'] ?? 0),
+      }));
 
       const listRes = await this.request(workerUrl, token, '/media', { method: 'GET' });
       if (listRes.status === 401) {
@@ -306,12 +317,18 @@ export class SyncClient {
         lastError: message,
       });
       throw err;
+    } finally {
+      this.inFlight = false;
     }
   }
 
   async pull(options: { onProgress?: (progress: SyncProgress) => void } = {}): Promise<PullResult> {
+    if (this.inFlight) {
+      throw new SyncError('NETWORK_ERROR', 'Another sync operation is already in progress.');
+    }
     const { workerUrl, token } = this.requireConfig();
 
+    this.inFlight = true;
     try {
       options.onProgress?.({ phase: 'ledger', message: 'Downloading world ledger…' });
       const res = await this.request(workerUrl, token, '/sync', { method: 'GET' });
@@ -344,76 +361,6 @@ export class SyncClient {
       options.onProgress?.({ phase: 'ledger', message: 'Restoring local database…' });
       await restoreWorldLedger(ledger, this.db);
 
-      options.onProgress?.({ phase: 'media', message: 'Checking missing local media…' });
-      const assetRows = (await this.db.query(
-        'SELECT id, mime_type, opfs_path, r2_synced FROM media_assets;',
-      )) as unknown as MediaAssetRow[];
-
-      let downloadedMedia = 0;
-      let skippedMedia = 0;
-      let missingMedia = 0;
-      const syncedIds: string[] = [];
-
-      for (let i = 0; i < assetRows.length; i += 1) {
-        const asset = assetRows[i];
-        if (!asset) continue;
-
-        if (await this.media.exists(asset.opfs_path)) {
-          skippedMedia += 1;
-          syncedIds.push(asset.id);
-          continue;
-        }
-
-        const fileName = mediaFileNameForAsset(asset.id, asset.mime_type);
-        if (!fileName) {
-          missingMedia += 1;
-          continue;
-        }
-
-        options.onProgress?.({
-          phase: 'media',
-          message: `Downloading media (${downloadedMedia + 1})…`,
-          completed: i + 1,
-          total: assetRows.length,
-        });
-
-        const mediaRes = await this.request(workerUrl, token, `/media/${fileName}`, {
-          method: 'GET',
-        });
-        if (mediaRes.status === 404) {
-          missingMedia += 1;
-          continue;
-        }
-        if (mediaRes.status === 401) {
-          throw new SyncError('UNAUTHORIZED', 'Sync token was rejected by the Worker.');
-        }
-        if (!mediaRes.ok) {
-          throw new SyncError('SERVER_ERROR', await readErrorMessage(mediaRes));
-        }
-
-        const buffer = await mediaRes.arrayBuffer();
-        const actualHash = await sha256Hex(buffer);
-        if (actualHash !== asset.id) {
-          throw new SyncError(
-            'MEDIA_HASH_MISMATCH',
-            `Downloaded media "${fileName}" did not match its SHA-256 fingerprint.`,
-          );
-        }
-
-        await this.media.putAtPath(asset.opfs_path, new Uint8Array(buffer));
-        downloadedMedia += 1;
-        syncedIds.push(asset.id);
-      }
-
-      if (syncedIds.length > 0) {
-        await this.db.batch(
-          syncedIds.map((id) => ({
-            sql: 'UPDATE media_assets SET r2_synced = 1 WHERE id = ?;',
-            bind: [id],
-          })),
-        );
-      }
-
       const now = this.nowFn();
       this.saveSettingsFn({
         ...this.getSettingsFn(),
@@ -423,6 +370,95 @@ export class SyncClient {
         lastStatus: 'synced',
         lastError: null,
       });
+
+      options.onProgress?.({ phase: 'media', message: 'Checking missing local media…' });
+      const rawAssetRows = await this.db.query(
+        'SELECT id, mime_type, opfs_path, r2_synced FROM media_assets;',
+      );
+      const assetRows: MediaAssetRow[] = rawAssetRows.map((row) => ({
+        id: String(row['id'] ?? ''),
+        mime_type: String(row['mime_type'] ?? 'application/octet-stream'),
+        opfs_path: String(row['opfs_path'] ?? ''),
+        r2_synced: Number(row['r2_synced'] ?? 0),
+      }));
+
+      let downloadedMedia = 0;
+      let skippedMedia = 0;
+      let missingMedia = 0;
+      const syncedIds: string[] = [];
+
+      try {
+        for (let i = 0; i < assetRows.length; i += 1) {
+          const asset = assetRows[i];
+          if (!asset) continue;
+
+          if (await this.media.exists(asset.opfs_path)) {
+            skippedMedia += 1;
+            if (asset.r2_synced === 1) {
+              syncedIds.push(asset.id);
+            }
+            continue;
+          }
+
+          const fileName = mediaFileNameForAsset(asset.id, asset.mime_type);
+          if (!fileName) {
+            missingMedia += 1;
+            continue;
+          }
+
+          const expectedPath = `/media/${fileName}`;
+          const isValidThumbPath = /^\/media\/[0-9a-f]{64}_thumb\.webp$/.test(asset.opfs_path);
+          if (asset.opfs_path !== expectedPath && !isValidThumbPath) {
+            throw new SyncError(
+              'INVALID_SNAPSHOT',
+              `Media asset "${asset.id}" has an unexpected OPFS path "${asset.opfs_path}".`,
+            );
+          }
+
+          options.onProgress?.({
+            phase: 'media',
+            message: `Downloading media (${downloadedMedia + 1})…`,
+            completed: i + 1,
+            total: assetRows.length,
+          });
+
+          const mediaRes = await this.request(workerUrl, token, `/media/${fileName}`, {
+            method: 'GET',
+          });
+          if (mediaRes.status === 404) {
+            missingMedia += 1;
+            continue;
+          }
+          if (mediaRes.status === 401) {
+            throw new SyncError('UNAUTHORIZED', 'Sync token was rejected by the Worker.');
+          }
+          if (!mediaRes.ok) {
+            throw new SyncError('SERVER_ERROR', await readErrorMessage(mediaRes));
+          }
+
+          const buffer = await mediaRes.arrayBuffer();
+          const actualHash = await sha256Hex(buffer);
+          if (actualHash !== asset.id) {
+            throw new SyncError(
+              'MEDIA_HASH_MISMATCH',
+              `Downloaded media "${fileName}" did not match its SHA-256 fingerprint.`,
+            );
+          }
+
+          await this.media.putAtPath(asset.opfs_path, new Uint8Array(buffer));
+          downloadedMedia += 1;
+          syncedIds.push(asset.id);
+        }
+      } finally {
+        if (syncedIds.length > 0) {
+          await this.db.batch(
+            syncedIds.map((id) => ({
+              sql: 'UPDATE media_assets SET r2_synced = 1 WHERE id = ?;',
+              bind: [id],
+            })),
+          );
+        }
+      }
 
       options.onProgress?.({ phase: 'done', message: 'Pull complete.' });
       return {
@@ -441,6 +477,8 @@ export class SyncClient {
         lastError: message,
       });
       throw err;
+    } finally {
+      this.inFlight = false;
     }
   }
 }

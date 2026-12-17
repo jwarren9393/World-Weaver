@@ -43,16 +43,33 @@ export class DbClient {
   private releaseUnsubscribe: (() => void) | null = null;
   private initPromise: Promise<DbSnapshotState> | null = null;
   private reqCounter = 0;
+  private initGeneration = 0;
+  private visibilityCleanup: (() => void) | null = null;
 
   constructor() {
     if (typeof window !== 'undefined') {
       window.addEventListener('pagehide', this.handlePageUnload);
-      window.addEventListener('beforeunload', this.handlePageUnload);
     }
   }
 
   private handlePageUnload = (): void => {
-    void this.close();
+    this.initGeneration += 1;
+    this.visibilityCleanup?.();
+    this.visibilityCleanup = null;
+    this.releaseUnsubscribe?.();
+    this.releaseUnsubscribe = null;
+    if (this.worker) {
+      this.worker.terminate();
+      this.worker = null;
+    }
+    if (this.tabLock) {
+      if (this.tabLock.acquired) {
+        this.tabLock.release();
+      } else {
+        this.tabLock.close();
+      }
+      this.tabLock = null;
+    }
   };
 
   getState(): DbSnapshotState {
@@ -79,10 +96,13 @@ export class DbClient {
     if (this.initPromise) return this.initPromise;
     if (this.state.status === 'ready') return this.getState();
 
-    this.initPromise = this.performInit().finally(() => {
-      this.initPromise = null;
+    const p = this.performInit().finally(() => {
+      if (this.initPromise === p) {
+        this.initPromise = null;
+      }
     });
-    return this.initPromise;
+    this.initPromise = p;
+    return p;
   }
 
   async retry(): Promise<DbSnapshotState> {
@@ -96,7 +116,25 @@ export class DbClient {
     return persistence;
   }
 
+  private releaseTabLock(): void {
+    if (!this.tabLock) return;
+    if (this.tabLock.acquired) {
+      this.tabLock.release();
+    } else {
+      this.tabLock.close();
+    }
+    this.tabLock = null;
+  }
+
+  private terminateWorker(): void {
+    if (this.worker) {
+      this.worker.terminate();
+      this.worker = null;
+    }
+  }
+
   private async performInit(): Promise<DbSnapshotState> {
+    const gen = ++this.initGeneration;
     this.setState({
       status: 'initializing',
       errorCode: null,
@@ -104,15 +142,44 @@ export class DbClient {
     });
 
     const persistence = await requestPersistentStorage();
+    if (gen !== this.initGeneration) return this.getState();
     this.setState({ persistence });
 
-    const lock = await acquireTabLock();
+    let lock: TabLockResult;
+    try {
+      lock = await acquireTabLock();
+    } catch (error) {
+      if (gen !== this.initGeneration) return this.getState();
+      const message = error instanceof Error ? error.message : String(error);
+      this.setState({
+        status: 'error',
+        errorCode: 'LOCK_FAILED',
+        errorMessage: message,
+      });
+      return this.getState();
+    }
+
+    if (gen !== this.initGeneration) {
+      if (lock.acquired) lock.release();
+      else lock.close();
+      return this.getState();
+    }
+
     this.tabLock = lock;
 
     if (!lock.acquired) {
       this.releaseUnsubscribe = lock.onReleased(() => {
         void this.retry();
       });
+      if (typeof document !== 'undefined') {
+        const onVis = () => {
+          if (document.visibilityState === 'visible' && this.state.status === 'locked-other-tab') {
+            void this.retry();
+          }
+        };
+        document.addEventListener('visibilitychange', onVis);
+        this.visibilityCleanup = () => document.removeEventListener('visibilitychange', onVis);
+      }
       this.setState({
         status: 'locked-other-tab',
         errorCode: 'LOCKED_BY_OTHER_TAB',
@@ -140,6 +207,8 @@ export class DbClient {
           entry.reject(new DbClientError('WORKER_ERROR', message));
         }
         this.pending.clear();
+        this.terminateWorker();
+        this.releaseTabLock();
         this.setState({
           status: 'error',
           errorCode: 'WORKER_ERROR',
@@ -148,7 +217,14 @@ export class DbClient {
       };
 
       const res = await this.sendRequest({ id: this.nextId(), type: 'init' });
+      if (gen !== this.initGeneration) {
+        this.terminateWorker();
+        this.releaseTabLock();
+        return this.getState();
+      }
       if (!res.ok) {
+        this.terminateWorker();
+        this.releaseTabLock();
         this.setState({
           status: 'error',
           errorCode: res.errorCode,
@@ -168,6 +244,8 @@ export class DbClient {
       }
       return this.getState();
     } catch (error) {
+      this.terminateWorker();
+      this.releaseTabLock();
       const message = error instanceof Error ? error.message : String(error);
       this.setState({
         status: 'error',
@@ -246,17 +324,23 @@ export class DbClient {
   }
 
   async close(): Promise<void> {
+    this.initGeneration += 1;
+    this.initPromise = null;
+    this.visibilityCleanup?.();
+    this.visibilityCleanup = null;
     this.releaseUnsubscribe?.();
     this.releaseUnsubscribe = null;
 
     if (this.worker) {
       try {
-        await this.sendRequest({ id: this.nextId(), type: 'close' });
+        await Promise.race([
+          this.sendRequest({ id: this.nextId(), type: 'close' }),
+          new Promise<void>((resolve) => setTimeout(resolve, 500)),
+        ]);
       } catch {
         // ignore close errors during teardown
       }
-      this.worker.terminate();
-      this.worker = null;
+      this.terminateWorker();
     }
 
     for (const [, entry] of this.pending) {
@@ -264,15 +348,7 @@ export class DbClient {
     }
     this.pending.clear();
 
-    if (this.tabLock) {
-      if (this.tabLock.acquired) {
-        this.tabLock.release();
-      } else {
-        this.tabLock.close();
-      }
-      this.tabLock = null;
-    }
-
+    this.releaseTabLock();
     this.setState({ status: 'idle', vfs: null });
   }
 }

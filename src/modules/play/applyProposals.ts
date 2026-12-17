@@ -55,37 +55,34 @@ export async function applyPlayProposals(
       {}
     ) as unknown as Record<string, unknown>;
 
-    if (input.persistedProposalIds?.has(item.id)) {
-      await updateCanonProposalStatus(
-        item.id,
-        item.status,
-        item.status === 'edited' ? payloadToStore : undefined,
-      );
-    } else {
-      await createCanonProposal({
-        id: item.id,
-        worldId: input.worldId,
-        branchId: input.branchId,
-        sessionId: input.sessionId,
-        proposalKind: item.proposalKind,
-        targetRef: item.targetEntityId
-          ? { entityId: item.targetEntityId }
-          : item.targetRelationshipId
-            ? { relationshipId: item.targetRelationshipId }
-            : {},
-        payload: payloadToStore,
-        summary: item.summary,
-        status: item.status,
-      });
-    }
-
     if (item.status === 'rejected') {
       rejectedCount += 1;
+      if (input.persistedProposalIds?.has(item.id)) {
+        await updateCanonProposalStatus(item.id, 'rejected');
+      } else {
+        await createCanonProposal({
+          id: item.id,
+          worldId: input.worldId,
+          branchId: input.branchId,
+          sessionId: input.sessionId,
+          proposalKind: item.proposalKind,
+          targetRef: item.targetEntityId
+            ? { entityId: item.targetEntityId }
+            : item.targetRelationshipId
+              ? { relationshipId: item.targetRelationshipId }
+              : {},
+          payload: payloadToStore,
+          summary: item.summary,
+          status: 'rejected',
+        });
+      }
       continue;
     }
     if (item.status !== 'accepted' && item.status !== 'edited') {
       continue;
     }
+
+    let didApply = false;
 
     if (item.proposalKind === 'create_entity' && item.entityPayload) {
       const ep = item.entityPayload;
@@ -105,24 +102,29 @@ export async function applyPlayProposals(
         aliases: ep.aliases,
       });
       entityByName.set(created.name.trim().toLowerCase(), created);
-      appliedCount += 1;
+      didApply = true;
     } else if (item.proposalKind === 'edit_entity' && item.entityPayload) {
       const ep = item.entityPayload;
       const targetId = item.targetEntityId ?? findEntityId(ep.name);
+      const existingEnt = targetId
+        ? input.existingEntities.find((e) => e.id === targetId || e.overridesEntityId === targetId)
+        : undefined;
       if (targetId) {
         await updateEntity(
           targetId,
           {
             name: ep.name,
             summary: ep.summary,
-            body: ep.body,
-            fields: ep.fields,
-            tags: ep.tags,
-            aliases: ep.aliases,
+            ...(ep.body.trim() ? { body: ep.body } : {}),
+            ...(Object.keys(ep.fields).length > 0
+              ? { fields: { ...(existingEnt?.fields ?? {}), ...ep.fields } }
+              : {}),
+            ...(ep.tags.length > 0 ? { tags: ep.tags } : {}),
+            ...(ep.aliases.length > 0 ? { aliases: ep.aliases } : {}),
           },
           input.branchId,
         );
-        appliedCount += 1;
+        didApply = true;
       }
     } else if (item.proposalKind === 'create_event' && item.eventPayload) {
       const evp = item.eventPayload;
@@ -140,7 +142,7 @@ export async function applyPlayProposals(
         body: evp.body,
         participantEntityIds: participantIds,
       });
-      appliedCount += 1;
+      didApply = true;
     } else if (
       (item.proposalKind === 'create_relationship' ||
         item.proposalKind === 'update_relationship') &&
@@ -164,12 +166,14 @@ export async function applyPlayProposals(
           });
 
         if (existingRel) {
+          const isReversed =
+            existingRel.sourceEntityId === tgtId && existingRel.targetEntityId === srcId;
           await updateRelationship(
             existingRel.id,
             {
               label: rp.label,
-              sourceToTargetScore: rp.sourceToTargetScore,
-              targetToSourceScore: rp.targetToSourceScore,
+              sourceToTargetScore: isReversed ? rp.targetToSourceScore : rp.sourceToTargetScore,
+              targetToSourceScore: isReversed ? rp.sourceToTargetScore : rp.targetToSourceScore,
               notes: rp.notes,
             },
             input.branchId,
@@ -187,7 +191,7 @@ export async function applyPlayProposals(
             notes: rp.notes,
           });
         }
-        appliedCount += 1;
+        didApply = true;
       }
     } else if (item.proposalKind === 'create_perspective' && item.perspectivePayload) {
       const pp = item.perspectivePayload;
@@ -209,7 +213,34 @@ export async function applyPlayProposals(
           claimBody: pp.claimBody,
           confidence: pp.confidence,
         });
-        appliedCount += 1;
+        didApply = true;
+      }
+    }
+
+    if (didApply) {
+      appliedCount += 1;
+      if (input.persistedProposalIds?.has(item.id)) {
+        await updateCanonProposalStatus(
+          item.id,
+          item.status,
+          item.status === 'edited' ? payloadToStore : undefined,
+        );
+      } else {
+        await createCanonProposal({
+          id: item.id,
+          worldId: input.worldId,
+          branchId: input.branchId,
+          sessionId: input.sessionId,
+          proposalKind: item.proposalKind,
+          targetRef: item.targetEntityId
+            ? { entityId: item.targetEntityId }
+            : item.targetRelationshipId
+              ? { relationshipId: item.targetRelationshipId }
+              : {},
+          payload: payloadToStore,
+          summary: item.summary,
+          status: item.status,
+        });
       }
     }
   }

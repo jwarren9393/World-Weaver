@@ -75,7 +75,7 @@ export function DropInModal({
     setPinId(initialPinId ?? '');
     setDateStr(initialDateOrder !== null ? String(initialDateOrder) : '');
     const defaultPersona = entities.find((e) => e.isPlayerPersona);
-    setPersonaId(defaultPersona?.id ?? '');
+    setPersonaId(defaultPersona ? (defaultPersona.overridesEntityId ?? defaultPersona.id) : '');
     setCastIds([]);
     setSceneMood('balanced');
     setOpeningPremise('');
@@ -90,17 +90,17 @@ export function DropInModal({
     void listMapPins(mapId, branchId).then((loaded) => {
       if (cancelled) return;
       setPins(loaded);
-      if (initialPinId && loaded.some((p) => p.id === initialPinId)) {
-        const matched = loaded.find((p) => p.id === initialPinId);
-        if (matched && !title) {
-          setTitle(matched.label ? `Scene at ${matched.label}` : 'Drop-In Scene');
+      if (initialPinId && loaded.some((p) => p.id === initialPinId || p.overridesPinId === initialPinId)) {
+        const matched = loaded.find((p) => p.id === initialPinId || p.overridesPinId === initialPinId);
+        if (matched) {
+          setTitle((prev) => prev || (matched.label ? `Scene at ${matched.label}` : 'Drop-In Scene'));
         }
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [open, mapId, branchId, initialPinId, title]);
+  }, [open, mapId, branchId, initialPinId]);
 
   if (!open) return null;
 
@@ -301,7 +301,7 @@ export function DropInModal({
             >
               <option value="">Narrator / Unbound POV</option>
               {personaChoices.map((ent) => (
-                <option key={ent.id} value={ent.id}>
+                <option key={ent.id} value={ent.overridesEntityId ?? ent.id}>
                   {ent.name} ({ent.entityType})
                 </option>
               ))}
@@ -320,14 +320,15 @@ export function DropInModal({
             ) : (
               <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-2.5">
                 {castChoices
-                  .filter((c) => c.id !== personaId)
+                  .filter((c) => (c.overridesEntityId ?? c.id) !== personaId)
                   .map((c) => {
-                    const selected = castIds.includes(c.id);
+                    const canonicalId = c.overridesEntityId ?? c.id;
+                    const selected = castIds.includes(canonicalId);
                     return (
                       <button
                         key={c.id}
                         type="button"
-                        onClick={() => toggleCast(c.id)}
+                        onClick={() => toggleCast(canonicalId)}
                         className={`rounded-lg border px-2.5 py-1 text-xs transition-colors cursor-pointer ${
                           selected
                             ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/15 font-medium text-[var(--ww-accent)]'

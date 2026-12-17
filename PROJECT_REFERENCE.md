@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-17 · **Version:** 0.6.0 · **Active Phase:** Phase 5 Two-Lane R2 Sync Complete · **Tests:** 68 passing (21 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-17 · **Version:** 0.6.1 · **Active Phase:** Phase 5 Two-Lane R2 Sync + Audit A Complete · **Tests:** 80 passing (22 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -91,7 +91,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer, ProposalSheet
 ├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
-└── tests/                           # Vitest suites (21 files, 68 tests)
+└── tests/                           # Vitest suites (22 files, 80 tests)
 ```
 
 ---
@@ -245,7 +245,7 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 21 files, 68 tests
+npm test          # Vitest: 22 files, 80 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 
@@ -272,9 +272,11 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/sync.crypto.test.ts` | AES-256-GCM ledger encryption/decryption, `PASSPHRASE_REQUIRED`/`DECRYPT_FAILED`, tamper detection, and 200 KB payload round-trip |
 | `tests/sync.snapshot.test.ts` | Multi-branch ledger export/restore, v2 CoW overrides/tombstones, `entities_fts` rebuild, `app_kv` secret/UI exclusion, and atomic FK rollback (`node:sqlite`) |
 | `tests/sync.client.test.ts` | Two-device Push/Pull integration against `worker/sync-worker.js`, Lane 2 media/thumb sync, ETag `412` conflict + `force`, encrypted pull safety, and Worker auth/validation (`node:sqlite`) |
+| `tests/auditA.invariants.test.ts` | Audit A regression suite: grandchild branch merge isolation, `deleteBranch` re-parenting, `deleteMapLayer` branch guard, CoW partial-patch preservation, backlinks/FTS, Wand/Play omitted-field preservation, Living Memory parse/delete guards, Drop-In Slicer tombstone/override scoping, fail-closed `acquireTabLock`, OPFS path/abort guards, `deleteWorld` media cleanup, v1 snapshot restore, and Worker SHA-256 check |
 
 ---
 
-## 12. Known Limits & Deviations from Blueprint (Phase 0)
+## 12. Known Limits & Deviations from Blueprint (Phase 0 & Audit A)
 - **Schema addition:** Added `overrides_entity_id` and `is_deleted` to `entities` in v1 so Phase 3 branch soft-overrides do not collide on `PRIMARY KEY (id)`.
 - **SQLite VFS choice:** Locked `opfs-sahpool` (`clearOnInit: false`, `preserveOnInitFailure: true`) instead of `SharedArrayBuffer`-based OPFS so COOP/COEP headers are not required.
+- **`media_assets` single-`world_id` design (Audit A note):** `media_assets.id` is the SHA-256 content hash with a single `world_id` owner. To prevent cross-world data loss without a schema v3 migration, `ArtHistoryModal` checks `countMediaAssetReferences()` before deleting and `deleteWorld()` reassigns `world_id` for any media still referenced by another world's entities or maps before deleting unreferenced OPFS blobs.

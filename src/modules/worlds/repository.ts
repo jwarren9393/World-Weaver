@@ -1,4 +1,5 @@
-import { dbClient, type SqlRow } from '../../core/db';
+import { dbClient, type BatchStatement, type SqlRow } from '../../core/db';
+import { mediaStore } from '../../core/media';
 import {
   DEFAULT_CALENDAR_CONFIG,
   type BranchStatus,
@@ -188,7 +189,69 @@ export async function updateWorld(worldId: string, patch: UpdateWorldInput): Pro
 }
 
 export async function deleteWorld(worldId: string): Promise<void> {
-  await dbClient.exec('DELETE FROM worlds WHERE id = ?', [worldId]);
+  // Reassign any media_assets owned by this world that are still referenced by another world
+  const sharedRefs = await dbClient.query(
+    `SELECT DISTINCT m.id AS media_id, m.thumb_media_id AS thumb_id,
+       COALESCE(
+         (SELECT e.world_id FROM entities e WHERE e.avatar_media_id = m.id AND e.world_id != ? LIMIT 1),
+         (SELECT mp.world_id FROM maps mp WHERE mp.base_media_id = m.id AND mp.world_id != ? LIMIT 1)
+       ) AS target_world_id
+     FROM media_assets m
+     WHERE m.world_id = ?`,
+    [worldId, worldId, worldId],
+  );
+
+  const statements: BatchStatement[] = [];
+  const preservedIds = new Set<string>();
+  for (const row of sharedRefs) {
+    const mediaId = typeof row['media_id'] === 'string' ? row['media_id'] : '';
+    const targetWorldId =
+      typeof row['target_world_id'] === 'string' ? row['target_world_id'] : '';
+    const thumbId = typeof row['thumb_id'] === 'string' ? row['thumb_id'] : '';
+    if (!mediaId || !targetWorldId) continue;
+    preservedIds.add(mediaId);
+    statements.push({
+      sql: 'UPDATE media_assets SET world_id = ? WHERE id = ?',
+      bind: [targetWorldId, mediaId],
+    });
+    if (thumbId) {
+      preservedIds.add(thumbId);
+      statements.push({
+        sql: 'UPDATE media_assets SET world_id = ? WHERE id = ?',
+        bind: [targetWorldId, thumbId],
+      });
+    }
+  }
+
+  const ownedMediaRows = await dbClient.query(
+    'SELECT id, opfs_path FROM media_assets WHERE world_id = ?',
+    [worldId],
+  );
+  const candidateOpfsPaths = Array.from(
+    new Set(
+      ownedMediaRows
+        .filter((r) => typeof r['id'] === 'string' && !preservedIds.has(r['id']))
+        .map((r) => (typeof r['opfs_path'] === 'string' ? r['opfs_path'] : ''))
+        .filter(Boolean),
+    ),
+  );
+
+  statements.push({ sql: 'DELETE FROM worlds WHERE id = ?', bind: [worldId] });
+  await dbClient.batch(statements);
+
+  for (const opfsPath of candidateOpfsPaths) {
+    try {
+      const remaining = await dbClient.query(
+        'SELECT COUNT(*) AS cnt FROM media_assets WHERE opfs_path = ?',
+        [opfsPath],
+      );
+      if (Number(remaining[0]?.['cnt'] ?? 0) === 0) {
+        await mediaStore.delete(opfsPath);
+      }
+    } catch {
+      // ignore OPFS cleanup errors during world deletion
+    }
+  }
 }
 
 export async function listBranches(worldId: string): Promise<TimelineBranchRecord[]> {

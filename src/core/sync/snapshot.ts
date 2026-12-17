@@ -400,10 +400,23 @@ export async function restoreWorldLedger(
   db: SyncDbAdapter = dbClient,
 ): Promise<void> {
   const ledger = validateWorldLedger(rawLedger);
+  const existingKvRows = await db.query('SELECT key, value, updated_at FROM app_kv;');
+  const preservedKvRows = existingKvRows.filter((row) => {
+    const key = row['key'];
+    return typeof key === 'string' && isExcludedKvKey(key);
+  });
+
   const statements: BatchStatement[] = [{ sql: 'PRAGMA defer_foreign_keys = ON;' }];
 
   for (const table of [...SYNC_TABLES].reverse()) {
     statements.push({ sql: `DELETE FROM ${table};` });
+  }
+
+  for (const kv of preservedKvRows) {
+    statements.push({
+      sql: 'INSERT INTO app_kv (key, value, updated_at) VALUES (?, ?, ?);',
+      bind: [kv['key'] ?? '', kv['value'] ?? '', kv['updated_at'] ?? Date.now()],
+    });
   }
 
   for (const table of SYNC_TABLES) {
@@ -421,15 +434,23 @@ export async function restoreWorldLedger(
     }
 
     if (rows.length === 0) continue;
-    const placeholders = cols.map(() => '?').join(', ');
-    const insertSql = `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${placeholders});`;
 
     for (const row of rows) {
-      const bind: SqlValue[] = cols.map((col) => {
+      const presentCols: string[] = [];
+      const bind: SqlValue[] = [];
+      for (const col of cols) {
         const val = row[col];
-        return val === undefined ? null : val;
+        if (val !== undefined) {
+          presentCols.push(col);
+          bind.push(val);
+        }
+      }
+      if (presentCols.length === 0) continue;
+      const placeholders = presentCols.map(() => '?').join(', ');
+      statements.push({
+        sql: `INSERT INTO ${table} (${presentCols.join(', ')}) VALUES (${placeholders});`,
+        bind,
       });
-      statements.push({ sql: insertSql, bind });
     }
   }
 

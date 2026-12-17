@@ -123,6 +123,7 @@ export function WikiPage(): React.JSX.Element {
   }, [refreshEntities]);
 
   // Sync ?entity= param
+  const lastRefreshedMissingIdRef = useRef<string | null>(null);
   useEffect(() => {
     const paramId = searchParams.get('entity');
     if (paramId && paramId !== selectedId) {
@@ -133,16 +134,20 @@ export function WikiPage(): React.JSX.Element {
 
   const selectEntity = useCallback(
     (id: string | null) => {
-      setSelectedId(id);
+      const matched = id
+        ? entities.find((e) => e.id === id || e.overridesEntityId === id) ?? null
+        : null;
+      const canonicalId = matched ? (matched.overridesEntityId ?? matched.id) : id;
+      setSelectedId(canonicalId);
       setIsEditing(false);
       setConfirmDelete(false);
-      if (id) {
-        setSearchParams({ entity: id }, { replace: true });
+      if (canonicalId) {
+        setSearchParams({ entity: canonicalId }, { replace: true });
       } else {
         setSearchParams({}, { replace: true });
       }
     },
-    [setSearchParams],
+    [entities, setSearchParams],
   );
 
   const selectedEntity = useMemo(
@@ -150,6 +155,13 @@ export function WikiPage(): React.JSX.Element {
       entities.find((e) => e.id === selectedId || e.overridesEntityId === selectedId) ?? null,
     [entities, selectedId],
   );
+
+  useEffect(() => {
+    if (!selectedId || loading || selectedEntity) return;
+    if (lastRefreshedMissingIdRef.current === selectedId) return;
+    lastRefreshedMissingIdRef.current = selectedId;
+    void refreshEntities();
+  }, [selectedId, loading, selectedEntity, refreshEntities]);
 
   const canonicalEntityId = selectedEntity
     ? (selectedEntity.overridesEntityId ?? selectedEntity.id)
@@ -423,6 +435,7 @@ export function WikiPage(): React.JSX.Element {
     let lastCreatedId: string | null = null;
 
     for (const item of resolved) {
+      if (item.status === 'pending') continue;
       await recordCanonProposal({
         worldId: activeWorld.id,
         branchId: activeBranch.id,
@@ -614,7 +627,7 @@ export function WikiPage(): React.JSX.Element {
               </p>
             ) : (
               filteredEntities.map((ent) => {
-                const active = ent.id === selectedId;
+                const active = ent.id === selectedEntity?.id;
                 return (
                   <button
                     key={ent.id}
@@ -1006,11 +1019,17 @@ export function WikiPage(): React.JSX.Element {
                 worldId={activeWorld.id}
                 branchId={activeBranch.id}
                 subjectEntityId={canonicalEntityId ?? selectedEntity.id}
-                availableHolders={entities.map((e) => ({
-                  id: e.overridesEntityId ?? e.id,
-                  name: e.name,
-                  entityType: e.entityType,
-                }))}
+                availableHolders={entities.flatMap((e) => {
+                  const canonical = e.overridesEntityId ?? e.id;
+                  const base = {
+                    id: canonical,
+                    name: e.name,
+                    entityType: e.entityType,
+                  };
+                  return e.overridesEntityId
+                    ? [base, { id: e.id, name: e.name, entityType: e.entityType }]
+                    : [base];
+                })}
                 onNavigateEntity={(id) => selectEntity(id)}
               />
 
@@ -1115,6 +1134,7 @@ export function WikiPage(): React.JSX.Element {
             worldId={activeWorld.id}
             currentAvatarMediaId={selectedEntity.avatarMediaId}
             onClose={() => setArtHistoryOpen(false)}
+            onDeleted={() => void refreshEntities()}
             onSelectPortrait={async (mediaId) => {
               const updated = await updateEntity(
                 selectedEntity.id,

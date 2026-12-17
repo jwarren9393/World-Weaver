@@ -67,7 +67,7 @@ export async function acquireTabLock(
     };
   }
 
-  return new Promise<TabLockResult>((resolveOuter) => {
+  return new Promise<TabLockResult>((resolveOuter, rejectOuter) => {
     let settled = false;
     let releaseHold: (() => void) | null = null;
     const holdPromise = new Promise<void>((resolveHold) => {
@@ -116,31 +116,30 @@ export async function acquireTabLock(
             release: () => {
               releaseHold?.();
               releaseHold = null;
-              try {
-                channel?.postMessage({ type: 'lock-released' });
-                channel?.close();
-              } catch {
-                // ignore
-              }
             },
           });
         }
 
-        await holdPromise;
+        try {
+          await holdPromise;
+        } finally {
+          try {
+            channel?.postMessage({ type: 'lock-released' });
+            channel?.close();
+          } catch {
+            // ignore
+          }
+        }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        try {
+          channel?.close();
+        } catch {
+          // ignore
+        }
         if (!settled) {
           settled = true;
-          resolveOuter({
-            acquired: true,
-            release: () => {
-              try {
-                channel?.close();
-              } catch {
-                // ignore
-              }
-            },
-          });
+          rejectOuter(error instanceof Error ? error : new Error(String(error)));
         }
       });
   });
