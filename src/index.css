@@ -1,0 +1,62 @@
+@import "tailwindcss";
+
+:root {
+  --ww-bg: #f4efe6;
+  --ww-surface: #fbf8f1;
+  --ww-surface-elevated: #fffdf9;
+  --ww-text: #2c241b;
+  --ww-text-muted: #6e6050;
+  --ww-accent: #8c6239;
+  --ww-accent-contrast: #fffdf9;
+  --ww-border: #ded4c3;
+  --ww-danger: #a83232;
+  --ww-success: #2f6f4e;
+  --ww-warning: #a36a1a;
+  --ww-font-heading: Georgia, "Times New Roman", serif;
+  --ww-font-body: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --ww-ui-scale: 1;
+  --ww-reading-size: 16px;
+}
+
+@layer base {
+  html {
+    font-size: calc(16px * var(--ww-ui-scale));
+    background-color: var(--ww-bg);
+    color: var(--ww-text);
+    font-family: var(--ww-font-body);
+    overscroll-behavior-y: none;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--ww-bg);
+    color: var(--ww-text);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, .font-literary {
+    font-family: var(--ww-font-heading);
+  }
+}
+
+.ww-reading-prose {
+  font-size: var(--ww-reading-size);
+  line-height: 1.7;
+}
+
+/* Slim literary scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ww-border) 85%, var(--ww-text-muted));
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ww-text-muted);
+}

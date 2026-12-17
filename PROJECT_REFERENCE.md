@@ -1,0 +1,209 @@
+# World Weaver — Technical Reference
+
+> **Audience:** External AI Checkpoint Agent & Coding Agents. This is the canonical technical encyclopedia for **World Weaver** — an offline-first, AI-assisted **Living World Engine** PWA unifying 4D Atlas/Chronicle worldbuilding with Anima-style narrative roleplay and Living Memory.
+>
+> Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
+
+**Last updated:** 2026-12-17 · **Version:** 0.1.0 · **Active Phase:** Phase 0 Complete · **Tests:** 19 passing (7 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+
+---
+
+## 1. Locked Product & Architecture Decisions
+
+| Decision | Specification |
+| :--- | :--- |
+| **Core Model** | 4D connected graph anchored by **Branch + Time + Space + Perspective**. |
+| **Legacy Data** | **Clean slate.** No migration of Anima chats/workshops. SillyTavern/Anima Character & Persona cards supported via JSON + PNG import/export (Phase 1). |
+| **v1 Scope** | Narrative & lore only (no RPG stats/dice/inventory/economy; no long-form book/manuscript editor). |
+| **Mode Isolation** | 5 uncluttered modes: `Atlas`, `Chronicle`, `Wiki`, `Play`, `Settings`, plus Slide-Over `Notebook` (`Ctrl/Cmd + /`) and planned Universal Search (`Ctrl/Cmd + K`). |
+| **AI Policy** | User-initiated only (except Living Memory v2 silent fold loop in Play Mode, Phase 4). All AI canon mutations require review via `ProposalSheet`. |
+| **AI Backend** | **NanoGPT only** (text SSE + image catalog/generation; Pay-as-you-go & Subscription). |
+| **Cloud Sync** | Manual Pull/Push only via **Two-Lane Cloudflare R2** (Phase 5). |
+| **Platform** | Pure offline-first PWA; modular monolith ("Sealed Rooms") so a future Tauri v2 wrapper remains possible without rewrites. |
+
+---
+
+## 2. Technology Stack & Exact Package Versions
+
+| Layer | Package / Choice | Version |
+| :--- | :--- | :--- |
+| **UI** | `react`, `react-dom` | `^19.3.1` |
+| **Routing** | `react-router-dom` | `^7.18.8` |
+| **Icons** | `lucide-react` | `latest` |
+| **Language** | `typescript` (`strict`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`) | `latest` |
+| **Bundler** | `vite`, `@vitejs/plugin-react` | `^8.4.4`, `^6.3.1` |
+| **Styling** | `tailwindcss`, `@tailwindcss/vite` | `^4.3.5` |
+| **PWA** | `vite-plugin-pwa` (`registerType: 'prompt'`, Workbox) | `^2.0.0` |
+| **Database** | `@sqlite.org/sqlite-wasm` (`opfs-sahpool` VFS + FTS5) | `^3.55.0-build1` |
+| **Tests** | `vitest` (Node environment + `node:sqlite` for schema tests) | `^5.1.2` |
+
+---
+
+## 3. Security & Secrets Invariants
+
+| Rule | Implementation |
+| :--- | :--- |
+| **NanoGPT API Key** | Stored **only** in `localStorage` under `ww_secret_nanogpt_api_key` (`src/core/ai/settings.ts`). Never written to SQLite. |
+| **Sync Credentials (Phase 5)** | Will live **only** in `localStorage` (`ww_secret_*`), never in SQLite. |
+| **Backups & Sync** | Never export or sync `localStorage` secrets, UI scale, or reading font size. |
+| **Git** | `.gitignore` excludes `node_modules/`, `dist/`, `.wrangler/`, `.env`, `.env.*`, `*.local`. |
+
+---
+
+## 4. Repository Layout ("Sealed Rooms")
+
+Cross-module imports MUST go through each folder's `index.ts` barrel only.
+
+```text
+/
+├── AGENTS.md                        # Coding-agent rules & commands
+├── PROJECT_REFERENCE.md             # This technical encyclopedia
+├── docs/
+│   ├── CURRENT_STATUS.md            # Active phase & next-phase kickoff
+│   └── ROADMAP.md                   # Phased checklist (Phases 0–5 + Audits A–C)
+├── public/icons/                    # icon.svg, icon-192.png, icon-512.png
+├── src/
+│   ├── index.css                    # Tailwind v4 + CSS variable defaults + slim scrollbars
+│   ├── main.tsx                     # Pre-render theme apply + ReactDOM root
+│   ├── app/
+│   │   ├── App.tsx                  # ThemeProvider + DbProvider + BrowserRouter
+│   │   ├── AppShell.tsx             # 5-mode nav (desktop rail / mobile bar), banners, Notebook trigger
+│   │   ├── DbContext.tsx            # React context wrapping dbClient
+│   │   └── SettingsPage.tsx         # Appearance, AI & NanoGPT, Storage & Database Safety
+│   ├── core/
+│   │   ├── db/                      # SQLite WASM worker, v1 schema, migrations, tabLock, storage
+│   │   ├── media/                   # OPFS content-addressed store, SHA-256, WebP thumbnails
+│   │   ├── ai/                      # NanoGPT client, SSE parser, device-local settings
+│   │   ├── theme/                   # 5 literary skins (Light/Dark), scale/font persistence
+│   │   ├── cards/                   # Barrel placeholder (Phase 1)
+│   │   └── sync/                    # Barrel placeholder (Phase 5)
+│   ├── modules/                     # Sealed-room domain modules (barrels ready; pages for Phase 0)
+│   │   ├── worlds/                  # Phase 1
+│   │   ├── entities/                # Phase 1 (WikiPage placeholder)
+│   │   ├── wands/                   # Phase 1
+│   │   ├── knowledge/               # Phase 1
+│   │   ├── atlas/                   # Phase 2 (AtlasPage placeholder)
+│   │   ├── timeline/                # Phase 3 (ChroniclePage placeholder)
+│   │   ├── relations/               # Phase 3
+│   │   ├── dropin/                  # Phase 4
+│   │   ├── play/                    # Phase 4 (PlayPage placeholder)
+│   │   └── memory/                  # Phase 4
+│   └── shared/                      # Button, Card, Badge, NotebookDrawer
+└── tests/                           # Vitest suites (7 files, 19 tests)
+```
+
+---
+
+## 5. Persistence & Browser Safety (`src/core/db/`)
+
+### 5.1 SQLite WASM + OPFS Worker (`src/core/db/worker.ts`)
+- Runs `@sqlite.org/sqlite-wasm` inside a dedicated ES module Web Worker (`worker: { format: 'es' }` in `vite.config.ts`; `@sqlite.org/sqlite-wasm` excluded from `optimizeDeps`).
+- Uses **`opfs-sahpool`** (`sqlite3.installOpfsSAHPoolVfs`) with:
+  - `name: 'world-weaver-sahpool'`
+  - `directory: '/world-weaver-db'`
+  - **`clearOnInit: false`** (NEVER wipe on startup)
+  - **`preserveOnInitFailure: true`** (NEVER delete pool storage on init failure)
+  - `initialCapacity: 6`
+- Opens `/world-weaver.sqlite3` via `new poolUtil.OpfsSAHPoolDb(...)`, enables `PRAGMA foreign_keys = ON;`, and runs transactional `applyMigrations()`.
+- Why `opfs-sahpool`: avoids requiring COOP/COEP headers (`SharedArrayBuffer`), keeping cross-origin NanoGPT image previews unblocked.
+- **No silent `:memory:` fallback:** If OPFS is unavailable or open fails, `DbClient` enters `'error'` state and displays a calm recovery banner without deleting data.
+
+### 5.2 Multi-Tab Lock & Persistence (`tabLock.ts`, `storage.ts`)
+- `acquireTabLock()` uses `navigator.locks.request('world-weaver-opfs-db', { mode: 'exclusive', ifAvailable: true })`.
+- If a second tab opens while locked, `DbClient` enters `'locked-other-tab'` and listens on `BroadcastChannel('world-weaver-tab-lock')` for `{ type: 'lock-released' }` to auto-retry when the first tab closes.
+- `requestPersistentStorage()` calls `navigator.storage.persisted()` then `navigator.storage.persist()` on boot.
+
+### 5.3 Public API (`src/core/db/index.ts`)
+- `dbClient` (`DbClient`): `init()`, `retry()`, `requestPersistence()`, `query<T>(sql, bind?)`, `exec(sql, bind?)`, `batch(statements)`, `getKv(key)`, `setKv(key, value)`, `getState()`, `subscribe(listener)`, `close()`.
+- `applyMigrations(runner)`, `MIGRATIONS`, `SCHEMA_VERSION`, `MIGRATION_V1_SQL`.
+
+---
+
+## 6. v1 Relational SQLite Schema (`SCHEMA_VERSION = 1`)
+
+All 19 tables in `src/core/db/schema.ts`:
+
+1. **`schema_migrations`**: `version INTEGER PRIMARY KEY`, `name TEXT NOT NULL`, `applied_at INTEGER NOT NULL`.
+2. **`app_kv`**: `key TEXT PRIMARY KEY`, `value TEXT NOT NULL`, `updated_at INTEGER NOT NULL` (stores non-secret preferences like `notebook_draft`).
+3. **`worlds`**: `id`, `name`, `tagline`, `genre_tone`, `world_spine`, `art_style_prompt`, `calendar_json`, `default_skin`, `created_at`, `updated_at`.
+4. **`timeline_branches`**: `id`, `world_id` (FK `worlds`), `name`, `parent_branch_id` (nullable self-FK), `fork_date_order`, `status` (`'canon' | 'active' | 'merged' | 'archived'`), `summary`, `created_at`.
+5. **`media_assets`**: `id` (SHA-256), `world_id` (FK `worlds`), `kind` (`'map' | 'portrait' | 'art' | 'thumb' | 'attachment'`), `mime_type`, `byte_size`, `width`, `height`, `opfs_path`, `thumb_media_id` (self-FK), `r2_synced` (`0 | 1`), `prompt_used`, `created_at`.
+6. **`entities`**: `id`, `world_id` (FK), `branch_id` (FK), `overrides_entity_id` (nullable self-FK for branch soft-overrides), `is_deleted` (`0 | 1`), `entity_type` (`'character' | 'persona' | 'location' | 'faction' | 'item' | 'species' | 'religion' | 'concept' | 'stub'`), `name`, `aliases_json`, `status` (`'stub' | 'spark' | 'draft' | 'canon' | 'retired'`), `summary`, `body`, `fields_json`, `avatar_media_id` (FK `media_assets`), `tags_json`, `is_player_persona` (`0 | 1`), `created_at`, `updated_at`.
+7. **`entities_fts`**: `VIRTUAL TABLE entities_fts USING fts5(name, aliases_json, summary, body, content='entities', content_rowid='rowid')` + `AFTER INSERT`, `AFTER DELETE`, `AFTER UPDATE` triggers (`entities_fts_ai`, `entities_fts_ad`, `entities_fts_au`).
+8. **`eras`**: `id`, `world_id` (FK), `branch_id` (FK), `name`, `start_order`, `end_order`, `color`, `summary`.
+9. **`maps`**: `id`, `world_id` (FK), `parent_map_id` (nullable self-FK), `title`, `base_media_id` (FK `media_assets`), `width`, `height`, `scale_units`, `scale_value`.
+10. **`map_layers`**: `id`, `map_id` (FK `maps`), `name`, `kind` (`'pins' | 'borders' | 'routes' | 'annotations'`), `visible_default` (`0 | 1`), `era_filter_id` (FK `eras`).
+11. **`map_pins`**: `id`, `map_id` (FK), `layer_id` (FK), `branch_id` (FK), `entity_id` (FK `entities`), `linked_child_map_id` (FK `maps`), `x_norm` (`0..1`), `y_norm` (`0..1`), `icon`, `label`, `valid_from_order`, `valid_to_order`.
+12. **`map_strokes`**: `id`, `map_id` (FK), `layer_id` (FK), `branch_id` (FK), `tool` (`'freehand' | 'polyline' | 'polygon' | 'ruler'`), `color`, `stroke_width`, `fill_opacity`, `points_json`, `label`, `valid_from_order`, `valid_to_order`.
+13. **`events`**: `id`, `world_id` (FK), `branch_id` (FK), `era_id` (FK), `track`, `title`, `date_label`, `sort_order`, `end_sort_order`, `map_id` (FK), `x_norm`, `y_norm`, `summary`, `body`, `participant_entity_ids_json`.
+14. **`entity_perspectives`**: `id`, `world_id` (FK), `branch_id` (FK), `subject_entity_id` (FK `entities`), `subject_event_id` (FK `events`), `perspective_kind` (`'objective' | 'faction' | 'region' | 'character'`), `holder_entity_id` (FK `entities`), `valid_from_order`, `valid_to_order`, `claim_summary`, `claim_body`, `confidence` (`'fact' | 'belief' | 'rumor' | 'propaganda' | 'secret'`), `CHECK (subject_entity_id IS NOT NULL OR subject_event_id IS NOT NULL)`.
+15. **`relationships`**: `id`, `world_id` (FK), `branch_id` (FK), `source_entity_id` (FK), `target_entity_id` (FK), `category` (`'diplomacy' | 'family' | 'org' | 'personal'`), `label`, `source_to_target_score` (`-100..100`), `target_to_source_score` (`-100..100`), `bloodline_flag` (`'bio' | 'half' | 'adopted' | 'spouse' | NULL`), `valid_from_order`, `valid_to_order`, `notes`.
+16. **`play_sessions`**: `id`, `world_id` (FK), `branch_id` (FK), `title`, `anchor_map_id` (FK), `anchor_pin_id` (FK), `anchor_date_order`, `cast_entity_ids_json`, `persona_entity_id` (FK), `created_at`, `updated_at`.
+17. **`play_messages`**: `id`, `session_id` (FK `play_sessions`), `role` (`'system' | 'user' | 'assistant' | 'narrator' | 'director'`), `speaker_entity_id` (FK `entities`), `content`, `swipes_json`, `active_swipe_index`, `sort_order`, `created_at`.
+18. **`living_memory_states`**: `id`, `session_id` (UNIQUE FK `play_sessions`), `covered_through_message_id` (FK `play_messages`), `state_json`, `updated_at`.
+19. **`canon_proposals`**: `id`, `world_id` (FK), `branch_id` (FK), `session_id` (FK), `proposal_kind`, `target_ref_json`, `payload_json`, `summary`, `status` (`'pending' | 'accepted' | 'edited' | 'rejected'`), `created_at`, `resolved_at`.
+
+---
+
+## 7. OPFS Content-Addressed Media Store (`src/core/media/`)
+- Root directory: OPFS `/media/`.
+- Originals stored at `/media/<sha256>.<ext>` (deduplicated by SHA-256).
+- Raster images (non-SVG) automatically generate a WebP thumbnail (`maxDimension = 384`, `quality = 0.8`) at `/media/<sha256>_thumb.webp` via `createImageBitmap` + `OffscreenCanvas` (with `<canvas>` fallback).
+- Public API (`OpfsMediaStore` / `mediaStore`): `put(blob, options)`, `get(opfsPath)`, `getObjectUrl(opfsPath)`, `exists(opfsPath)`, `delete(opfsPath)`, `list()`.
+
+---
+
+## 8. Literary Theme Engine (`src/core/theme/`)
+- 5 skins × 2 modes (`light`, `dark`): `parchment` (default), `ink`, `slate`, `crimson`, `forest`.
+- CSS custom properties: `--ww-bg`, `--ww-surface`, `--ww-surface-elevated`, `--ww-text`, `--ww-text-muted`, `--ww-accent`, `--ww-accent-contrast`, `--ww-border`, `--ww-danger`, `--ww-success`, `--ww-warning`, `--ww-ui-scale` (`0.85..1.20`), `--ww-reading-size` (`14..22px`).
+- Persisted in `localStorage` (`ww_theme_settings`) and applied pre-render in `src/main.tsx`.
+
+---
+
+## 9. NanoGPT Client Foundation (`src/core/ai/`)
+- Base URLs (`getChatBaseUrl`):
+  - Pay-as-you-go: `${origin}/api/v1`
+  - Subscription: `${origin}/api/subscription/v1`
+  - Origin: `https://nano-gpt.com` (direct) or `/nano-gpt` (Vite dev/preview proxy).
+- `NanoGptClient` (`nanoGptClient`):
+  - `listModels()` → `GET ${chatBaseUrl}/models?detailed=true`
+  - `listImageModels({ subscriptionOnly? })` → `GET ${origin}/api/models/image?detailed=true`
+  - `fetchCreditUsage()` → `POST ${origin}/api/check-balance` (+ `GET ${origin}/api/subscription/v1/usage` in subscription mode)
+  - `streamCompletion(request, callbacks)` + `cancelActiveStream()` → SSE via `parseSseStream` (aborts throw `NanoGptCancelledError`)
+  - `complete(request)` → non-streaming completion.
+
+---
+
+## 10. Planned Signature Systems (Phases 1–5 Contracts)
+- **Branch Query Rule (Phase 3):** Queries against a branch read ancestor rows up to `fork_date_order`, plus the branch's own overrides (`overrides_entity_id`) and additions, respecting `is_deleted`. `Main Canon` is never mutated until explicit merge.
+- **AI Context Scaling (Phase 4):** (1) Always-on `world_spine` + (2) 2-sentence `Index Card` summaries + (3) Graph Neighborhood `Zoom Lens` + (4) Two-Step `"Librarian"` retrieval filtered strictly by **Branch + Era + Perspective**.
+- **Two-Lane Cloudflare R2 Sync (Phase 5):**
+  - Lane 1 (`world_ledger_v1.json`): structured DB/text snapshot with ETag concurrency + optional AES-256-GCM passphrase encryption.
+  - Lane 2 (`media/<sha256>.<ext>`): content-addressed media blobs uploaded/downloaded only when new or missing locally.
+  - Excluded from sync: NanoGPT API key, R2 sync token/passphrase, UI font scale.
+
+---
+
+## 11. Testing & Verification
+
+```powershell
+npm test          # Vitest: 7 files, 19 tests
+npm run build     # tsc --noEmit && vite build (+ Workbox SW)
+```
+
+| Suite | Coverage |
+| :--- | :--- |
+| `tests/db.schema.test.ts` | 19-table v1 schema, idempotent migrations, FK & CHECK enforcement, `entities_fts` triggers (`node:sqlite`) |
+| `tests/db.tabLock.test.ts` | Exclusive Web Lock acquisition, second-tab rejection, `BroadcastChannel` release notification |
+| `tests/db.storage.test.ts` | `navigator.storage.persist()` states & unsupported fallback |
+| `tests/media.store.test.ts` | SHA-256 hashing, deduplication, original + `_thumb.webp` storage, `get`/`exists`/`delete`/`list` |
+| `tests/ai.sse.test.ts` | Chunk-split SSE reassembly, `[DONE]`, `AbortSignal` → `NanoGptCancelledError` |
+| `tests/ai.client.test.ts` | Base URLs, `localStorage` key isolation, model/image catalogs, usage check, SSE streaming |
+| `tests/theme.test.ts` | All 5 skins × 2 modes, Parchment default, scale clamping & storage |
+
+---
+
+## 12. Known Limits & Deviations from Blueprint (Phase 0)
+- **Schema addition:** Added `overrides_entity_id` and `is_deleted` to `entities` in v1 so Phase 3 branch soft-overrides do not collide on `PRIMARY KEY (id)`.
+- **SQLite VFS choice:** Locked `opfs-sahpool` (`clearOnInit: false`, `preserveOnInitFailure: true`) instead of `SharedArrayBuffer`-based OPFS so COOP/COEP headers are not required.
+- **Git:** Folder is not yet initialized as a Git repository (`.gitignore` created).

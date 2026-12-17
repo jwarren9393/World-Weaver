@@ -1,0 +1,66 @@
+# World Weaver — Phased Build Roadmap
+
+## Core Product Rules (Always Enforced)
+- **4D Graph:** Every major world fact is anchored by **Branch + Time + Space + Perspective**.
+- **Clean Slate:** No legacy Anima chat/workshop migration; ST/Anima Character & Persona cards are supported via JSON + PNG import/export.
+- **Scope Guard (v1):** Narrative & lore only (no RPG stats/dice/inventory/economy; no long-form book/manuscript editor).
+- **Mode Isolation:** Each mode stays calm and uncluttered. All AI is user-initiated (except Living Memory's explicit silent fold loop in Play Mode), and all AI canon edits go through a reviewable Proposal Sheet.
+
+---
+
+## Phase 0 — Project Foundation & Sealed Rooms `[CORE PLUMBING]` ✅
+- [x] Scaffold React 19 + Strict TypeScript + Vite 8 + Tailwind v4 PWA (`vite-plugin-pwa`)
+- [x] SQLite WASM (`opfs-sahpool`) Web Worker with `clearOnInit: false`, `preserveOnInitFailure: true`, Web Locks + `BroadcastChannel` multi-tab lock, `navigator.storage.persist()`
+- [x] v1 relational schema (19 tables + FTS5 + triggers + indexes)
+- [x] OPFS content-addressed media store (`/media/<sha256>.<ext>`) + WebP thumbnail generation
+- [x] 5-mode shell (`Atlas`, `Chronicle`, `Wiki`, `Play`, `Settings`) + 5 literary skins (default `Parchment`) + Slide-Over Notebook drawer
+- [x] NanoGPT settings/client foundation (device-local key, model picker, usage check, SSE streaming, image catalog)
+- [x] Bootstrap living docs (`AGENTS.md`, `docs/CURRENT_STATUS.md`, `docs/ROADMAP.md`, `PROJECT_REFERENCE.md`)
+
+## Phase 1 — Wiki, Perspectives, Wands, Cards & Image Gen
+- [ ] Worlds module (`world_spine`, `art_style_prompt`, custom calendar)
+- [ ] Wiki Entity CRUD + templates + `stub → spark → draft → canon → retired`
+- [ ] `[[wikilink]]` auto-linking, hover tooltips, backlinks, 1-click stubs, universal FTS5 search (`Ctrl/Cmd + K`)
+- [ ] Competing Perspectives UI (`objective`, `faction`, `region`, `character`)
+- [ ] Universal AI Wand (`Create`, `Edit`, `Base On`) + reviewable `ProposalSheet`
+- [ ] SillyTavern / Anima JSON + PNG Character & Persona card import/export (`src/core/cards/`)
+- [ ] Context-plumbed NanoGPT Image Generation + Art History modal
+
+## AUDIT A — Zero-Feature "Try to Break It" Audit
+- [ ] Hunt for SQLite tab-lock races, OPFS leaks, orphan media blobs, broken wikilinks, perspective leaks, and TypeScript loopholes
+- [ ] Add automated tests for every bug found
+- [ ] Update `PROJECT_REFERENCE.md` → checkpoint review in Gemini
+
+## Phase 2 — The Atlas (Interactive Maps & Stylus Cartography)
+- [ ] Map import + NanoGPT base map generation (shared map library, zero duplicate uploads)
+- [ ] Pan/zoom canvas + Pointer Events API stylus drawing (Pin, Freehand, Polyline, Polygon, Travel Ruler)
+- [ ] Nested maps with breadcrumbs
+- [ ] Layer toggles + Era filters
+- [ ] Map-aware AI Lenses (all via reviewable Proposals)
+
+## Phase 3 — The Chronicle, Branching & Relations `[CORE PLUMBING]`
+- [ ] Eras & parallel event tracks
+- [ ] Timeline Branching (fork from `Main Canon`, diff, merge back into `Main Canon`, archive)
+- [ ] Two-Way Chronicle sync (Timeline scrubbing filters Atlas; pin click filters Chronicle)
+- [ ] Asymmetric `-100..+100` Diplomacy Web, Family Tree view, Gap-Spotter + AI *"Collide these"*
+
+## AUDIT B — Zero-Feature "Try to Break It" Audit
+- [ ] Hammer branch isolation (verify forked edits never mutate `Main Canon` until merged)
+- [ ] Test date-range boundary queries, stylus stroke normalization across aspect ratios, and graph rendering perf
+- [ ] Add automated tests + update `PROJECT_REFERENCE.md` → checkpoint review in Gemini
+
+## Phase 4 — Drop-In Slicer, Live Play & Living Memory v2 `[CORE PLUMBING]`
+- [ ] Meso Drop-In Slicer (pin + date + branch → Play session)
+- [ ] Play Mode (Anima parity: solo/group, streaming, swipes, Rewrite, Scene Moods, Narrator/Director, Paths)
+- [ ] Living Memory v2 (`Now / Canon / Episodes`) scoped to Branch + Date + Perspective
+- [ ] Context scaling: `World Spine` + `Index Card` summaries + Graph Neighborhood `Zoom Lens` + Two-Step `"Librarian"` retrieval
+- [ ] Post-session Canon Proposals loop
+
+## Phase 5 — Two-Lane Cloudflare R2 Sync, Backups & Polish `[CORE PLUMBING]`
+- [ ] Cloudflare Worker (`worker/`) + Two-Lane R2 Sync (Lane 1: `world_ledger_v1.json` w/ ETag + optional AES-256-GCM; Lane 2: `media/<sha256>.<ext>`)
+- [ ] `.ww-backup` local export/restore (optional media bundle, API key excluded)
+- [ ] Keyboard shortcuts (`Ctrl/Cmd + K`, `Ctrl/Cmd + /`) + responsive tablet/phone polish
+
+## AUDIT C — Final Pre-Daily-Driver Audit
+- [ ] Full end-to-end test pass (create world → draw map → fork branch → play → apply canon proposal → sync dry-run → backup/restore round-trip)
+- [ ] Zero secrets in Git verification

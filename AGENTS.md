@@ -1,0 +1,45 @@
+# World Weaver — Coding Agent Guide (`AGENTS.md`)
+
+> **Owner profile:** Non-technical creative director. Keep all user-facing explanations in plain, jargon-free English. Keep all technical plumbing, schemas, and invariants detailed in `PROJECT_REFERENCE.md` for the external Gemini Checkpoint Agent.
+
+## Active Phase Pointer
+- **Current Status:** Phase 0 complete. Next up: **Phase 1 — Wiki, Perspectives, Universal AI Wand, Card Import/Export & Context-Plumbed Image Gen**.
+- See [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) for the exact next-phase kickoff checklist and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full phased roadmap.
+
+## Commands (Windows PowerShell 5.1)
+```powershell
+npm test          # Vitest unit/schema tests
+npm run typecheck # tsc --noEmit
+npm run build     # tsc --noEmit && vite build (+ PWA service worker)
+npm run dev       # Vite dev server (http://localhost:5173)
+npm run preview   # Production preview (+ /nano-gpt proxy)
+```
+> **PowerShell note:** Use `;` instead of `&&` when chaining commands, and quote `@`-scoped package names (`'@sqlite.org/sqlite-wasm'`).
+
+## Non-Negotiable Architecture & Safety Rules
+1. **Sealed Rooms (Modular Monolith):**
+   - Every folder under `src/core/*` and `src/modules/*` exposes an `index.ts` barrel.
+   - Cross-module imports MUST go through those `index.ts` barrels only — never reach into another module's internal files.
+2. **Strict TypeScript:**
+   - `strict: true`, `noUncheckedIndexedAccess: true`, `verbatimModuleSyntax: true`, `noUnusedLocals: true`, `noUnusedParameters: true`.
+   - Never use `any` or `@ts-ignore` to silence compiler errors.
+3. **SQLite WASM + OPFS Safety (CRITICAL):**
+   - Uses `opfs-sahpool` inside `src/core/db/worker.ts`.
+   - **`clearOnInit: false`** and **`preserveOnInitFailure: true`** MUST NEVER be changed. Never auto-wipe or fall back to `:memory:` on open failure.
+   - Multi-tab access is guarded by `acquireTabLock()` (Web Locks API + `BroadcastChannel`).
+   - `navigator.storage.persist()` is requested on boot via `src/core/db/storage.ts`.
+4. **Zero Secrets in SQLite, Backups, Sync, or Git:**
+   - NanoGPT API key (`ww_secret_nanogpt_api_key`) and future R2 sync credentials live **only** in `localStorage`.
+   - Never store secrets in SQLite (`app_kv` or any table), never include them in `.ww-backup` or R2 sync payloads, and never commit `.env` or keys to Git.
+5. **Mode Isolation & User-Initiated AI:**
+   - Keep `Atlas`, `Chronicle`, `Wiki`, `Play`, and `Settings` calm and uncluttered (anti-cockpit rule).
+   - All AI actions are user-initiated (except Living Memory's explicit silent fold loop in Play Mode, Phase 4), and all AI mutations to canon go through a reviewable Proposal Sheet.
+
+## Model Recommendations (Double-Dip Workflow)
+- **Default for UI, CRUD, forms, styling, tests, and Audits:** **Gemini 4 Hydrogen (Medium)** in a fresh chat per phase.
+- **Upgrade to Orchestrator (or Neon / Carbon) only for `[CORE PLUMBING]` phases:** Phase 3 (Timeline branching/merge & 4D queries), Phase 4 (Drop-In Slicer & Living Memory v2), Phase 5 (Two-Lane R2 sync & crypto), or if stuck twice on the same bug.
+
+## End-of-Phase Checklist
+At the end of every phase:
+1. Run `npm test` and `npm run build` and confirm both pass with zero errors.
+2. Update `docs/CURRENT_STATUS.md`, `docs/ROADMAP.md`, and `PROJECT_REFERENCE.md` (written for the external Gemini Checkpoint Agent).
