@@ -41,8 +41,8 @@ describe('Universal AI Wand', () => {
 
     expect(proposals).toHaveLength(1);
     expect(proposals[0]?.status).toBe('pending');
-    expect(proposals[0]?.entityPayload.name).toBe('Mireille');
-    expect(proposals[0]?.entityPayload.fields['appearance']).toBe('Silver spectacles');
-    expect(proposals[0]?.entityPayload.aliases).toEqual(['The Collector']);
+    expect(proposals[0]?.entityPayload?.name).toBe('Mireille');
+    expect(proposals[0]?.entityPayload?.fields['appearance']).toBe('Silver spectacles');
+    expect(proposals[0]?.entityPayload?.aliases).toEqual(['The Collector']);
   });
 });

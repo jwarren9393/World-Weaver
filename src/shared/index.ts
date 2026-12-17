@@ -9,7 +9,11 @@ export type { NotebookDrawerProps } from './NotebookDrawer';
 export { ProposalSheet } from './ProposalSheet';
 export type {
   ProposalEntityPayload,
+  ProposalEventPayload,
   ProposalItem,
+  ProposalKind,
+  ProposalPerspectivePayload,
+  ProposalRelationshipPayload,
   ProposalSheetProps,
   ProposalStatus,
 } from './ProposalSheet';

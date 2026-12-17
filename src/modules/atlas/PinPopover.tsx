@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, CornerDownRight, ScrollText, Trash2, X } from 'lucide-react';
+import { BookOpen, CornerDownRight, Feather, ScrollText, Trash2, X } from 'lucide-react';
 import type { EntityRecord } from '../entities';
 import { Button } from '../../shared';
 import { PinIcon } from './PinIcon';
@@ -22,6 +22,7 @@ export interface PinPopoverProps {
   onOpenEntity: (entityId: string) => void;
   onOpenChildMap: (mapId: string) => void;
   onOpenChronicle?: (pin: MapPinRecord) => void;
+  onDropIn?: (pin: MapPinRecord) => void;
 }
 
 export function PinPopover({
@@ -35,6 +36,7 @@ export function PinPopover({
   onOpenEntity,
   onOpenChildMap,
   onOpenChronicle,
+  onDropIn,
 }: PinPopoverProps): React.JSX.Element {
   const [label, setLabel] = useState(pin.label);
   const [icon, setIcon] = useState(pin.icon);
@@ -103,8 +105,18 @@ export function PinPopover({
       </div>
 
       {/* Quick navigation links */}
-      {(pin.linkedChildMapId || pin.entityId || onOpenChronicle) && (
+      {(pin.linkedChildMapId || pin.entityId || onOpenChronicle || onDropIn) && (
         <div className="flex flex-wrap gap-1.5 border-b border-[var(--ww-border)] bg-[var(--ww-bg)]/60 px-3.5 py-2">
+          {onDropIn && (
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              onClick={() => onDropIn(pin)}
+            >
+              <Feather className="h-3.5 w-3.5" /> Drop In
+            </Button>
+          )}
           {pin.linkedChildMapId && (
             <Button
               type="button"

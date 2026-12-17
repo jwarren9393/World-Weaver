@@ -885,6 +885,15 @@ export function AtlasPage(): React.JSX.Element {
               if (pin.entityId) params.set('entity', pin.entityId);
               navigate(`/chronicle?${params.toString()}`);
             }}
+            onDropIn={(pin) => {
+              const params = new URLSearchParams();
+              params.set('map', pin.mapId);
+              params.set('pin', pin.id);
+              if (activeDateOrder !== null) {
+                params.set('date', String(activeDateOrder));
+              }
+              navigate(`/play?${params.toString()}`);
+            }}
           />
         )}
 

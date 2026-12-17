@@ -37,9 +37,12 @@ export interface EntityPerspectiveRecord {
 export interface CreatePerspectiveInput {
   worldId: string;
   branchId: string;
-  subjectEntityId: string;
+  subjectEntityId: string | null;
+  subjectEventId?: string | null;
   perspectiveKind: PerspectiveKind;
   holderEntityId?: string | null;
+  validFromOrder?: number | null;
+  validToOrder?: number | null;
   claimSummary: string;
   claimBody?: string;
   confidence: ConfidenceLevel;

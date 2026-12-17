@@ -434,6 +434,7 @@ export function WikiPage(): React.JSX.Element {
       });
 
       if (item.status !== 'accepted' && item.status !== 'edited') continue;
+      if (!item.entityPayload) continue;
 
       const p = item.entityPayload;
       const validType = ENTITY_TYPES.includes(p.entityType as EntityType)

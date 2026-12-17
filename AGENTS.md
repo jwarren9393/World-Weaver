@@ -3,7 +3,7 @@
 > **Owner profile:** Non-technical creative director. Keep all user-facing explanations in plain, jargon-free English. Keep all technical plumbing, schemas, and invariants detailed in `PROJECT_REFERENCE.md` for the external Gemini Checkpoint Agent.
 
 ## Active Phase Pointer
-- **Current Status:** Phase 3 (The Chronicle, Branching & Relations) complete. Next up: **AUDIT A / AUDIT B — Zero-Feature "Try to Break It" Audits** (followed by Phase 4: Drop-In Slicer, Live Play & Living Memory v2).
+- **Current Status:** Phase 4 (Drop-In Slicer, Live Play & Living Memory v2) complete. Next up: **Phase 5 (Two-Lane Cloudflare R2 Sync, Backups & Polish)** (with Audits A/B/C tracked in `docs/ROADMAP.md`).
 - **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)
 - See [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) for the exact next-phase kickoff checklist and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full phased roadmap.
 

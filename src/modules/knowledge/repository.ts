@@ -78,6 +78,33 @@ export async function listPerspectivesForEntity(
   return resolved.sort((a, b) => KIND_ORDER[a.perspectiveKind] - KIND_ORDER[b.perspectiveKind]);
 }
 
+export async function listPerspectivesForWorld(
+  worldId: string,
+  branchId: string,
+): Promise<EntityPerspectiveRecord[]> {
+  const lineage = await getBranchLineage(worldId, branchId, (s, b) => dbClient.query(s, b));
+  if (lineage.length === 0) return [];
+  const branchIds = lineage.map((n) => n.id);
+  const placeholders = buildInPlaceholders(branchIds.length);
+
+  const rows = await dbClient.query(
+    `SELECT * FROM entity_perspectives
+     WHERE world_id = ?
+       AND branch_id IN (${placeholders})`,
+    [worldId, ...branchIds],
+  );
+
+  const resolved = resolveBranchedRows(rows.map(mapPerspectiveRow), lineage, {
+    getId: (r) => r.id,
+    getBranchId: (r) => r.branchId,
+    getOverridesId: (r) => r.overridesPerspectiveId,
+    isDeleted: (r) => r.isDeleted,
+    getOrderValue: (r) => r.validFromOrder,
+  });
+
+  return resolved.sort((a, b) => KIND_ORDER[a.perspectiveKind] - KIND_ORDER[b.perspectiveKind]);
+}
+
 export async function createPerspective(
   input: CreatePerspectiveInput,
 ): Promise<EntityPerspectiveRecord> {
@@ -88,12 +115,12 @@ export async function createPerspective(
     overridesPerspectiveId: null,
     isDeleted: false,
     subjectEntityId: input.subjectEntityId,
-    subjectEventId: null,
+    subjectEventId: input.subjectEventId ?? null,
     perspectiveKind: input.perspectiveKind,
     holderEntityId:
       input.perspectiveKind === 'objective' ? null : (input.holderEntityId ?? null),
-    validFromOrder: null,
-    validToOrder: null,
+    validFromOrder: input.validFromOrder ?? null,
+    validToOrder: input.validToOrder ?? null,
     claimSummary: input.claimSummary.trim(),
     claimBody: (input.claimBody ?? '').trim(),
     confidence: input.confidence,

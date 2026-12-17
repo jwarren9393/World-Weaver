@@ -1,2 +1,27 @@
-// Sealed Room: Meso Drop-In Slicer (Target: Phase 4)
-export const DROPIN_MODULE_STATUS = 'planned-phase-4' as const;
+export {
+  extractDeterministicKeywords,
+  parseLibrarianQueries,
+  runLibrarianRetrieval,
+} from './librarian';
+export type { LibrarianInput } from './librarian';
+export {
+  canScopeSeePerspective,
+  formatDropInContextForPrompt,
+  isEraActiveAtDate,
+  isEventVisibleAtDate,
+  isOrderActiveAtDate,
+  toEntityDossier,
+  toIndexCard,
+  truncateText,
+} from './scoping';
+export { assembleDropInContext } from './slicer';
+export type {
+  DropInContextPacket,
+  DropInScope,
+  EntityDossier,
+  IndexCard,
+  PerspectiveAccessContext,
+  ScopedEvent,
+  ScopedPerspective,
+  ScopedRelationship,
+} from './types';

@@ -50,12 +50,12 @@
 - [ ] Test date-range boundary queries, stylus stroke normalization across aspect ratios, and graph rendering perf
 - [ ] Add automated tests + update `PROJECT_REFERENCE.md` → checkpoint review in Gemini
 
-## Phase 4 — Drop-In Slicer, Live Play & Living Memory v2 `[CORE PLUMBING]`
-- [ ] Meso Drop-In Slicer (pin + date + branch → Play session)
-- [ ] Play Mode (Anima parity: solo/group, streaming, swipes, Rewrite, Scene Moods, Narrator/Director, Paths)
-- [ ] Living Memory v2 (`Now / Canon / Episodes`) scoped to Branch + Date + Perspective
-- [ ] Context scaling: `World Spine` + `Index Card` summaries + Graph Neighborhood `Zoom Lens` + Two-Step `"Librarian"` retrieval
-- [ ] Post-session Canon Proposals loop
+## Phase 4 — Drop-In Slicer, Live Play & Living Memory v2 `[CORE PLUMBING]` ✅
+- [x] Meso Drop-In Slicer (pin + date + branch → Play session)
+- [x] Play Mode (Anima parity: solo/group, streaming, swipes, Rewrite, Scene Moods, Narrator/Director, Paths)
+- [x] Living Memory v2 (`Now / Canon / Episodes`) scoped to Branch + Date + Perspective
+- [x] Context scaling: `World Spine` + `Index Card` summaries + Graph Neighborhood `Zoom Lens` + Two-Step `"Librarian"` retrieval
+- [x] Post-session Canon Proposals loop
 
 ## Phase 5 — Two-Lane Cloudflare R2 Sync, Backups & Polish `[CORE PLUMBING]`
 - [ ] Cloudflare Worker (`worker/`) + Two-Lane R2 Sync (Lane 1: `world_ledger_v1.json` w/ ETag + optional AES-256-GCM; Lane 2: `media/<sha256>.<ext>`)

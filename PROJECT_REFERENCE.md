@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-17 · **Version:** 0.4.0 · **Active Phase:** Phase 3 Complete · **Tests:** 44 passing (15 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-17 · **Version:** 0.5.0 · **Active Phase:** Phase 4 Complete · **Tests:** 55 passing (18 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -85,11 +85,11 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   ├── atlas/                   # Interactive maps, layers, pins, pointer/stylus strokes, MapModal, PinPopover
 │   │   ├── timeline/                # ChroniclePage, Eras, Events, BranchManagerModal (Fork/Diff/Merge/Archive)
 │   │   ├── relations/               # DiplomacyWeb, FamilyTreeView, EntityRelationsPanel, Gap-Spotter
-│   │   ├── dropin/                  # Phase 4
-│   │   ├── play/                    # Phase 4 (PlayPage placeholder)
-│   │   └── memory/                  # Phase 4
+│   │   ├── dropin/                  # 4D Drop-In Slicer, context scaling, 1-hop Zoom Lens, Librarian retrieval
+│   │   ├── play/                    # PlayPage, DropInModal, streaming, swipes, Rewrite, Paths, Proposal applier
+│   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer, ProposalSheet
-└── tests/                           # Vitest suites (15 files, 44 tests)
+└── tests/                           # Vitest suites (18 files, 55 tests)
 ```
 
 ---
@@ -222,11 +222,16 @@ All 19 tables in `src/core/db/schema.ts`:
 - **Timeline & Merge (`src/modules/timeline/`):** `ChroniclePage` provides `Timeline` and `Relations` tabs, Era/Track lanes, and a Date Scrubber (`/atlas?date=<n>`). `BranchManagerModal` supports `forkBranch()`, `computeBranchDiff()`, atomic `mergeBranch()` (via `dbClient.batch` remapping FKs and `participant_entity_ids_json`, updating FTS5 via triggers, and marking the branch `merged`), `archiveBranch()`, `restoreBranch()`, and `deleteBranch()` with `Main Canon` protected.
 - **Two-Way Relationships (`src/modules/relations/`):** `DiplomacyWeb` (interactive SVG node-link graph), `FamilyTreeView` (`bio`, `half`, `adopted`, `spouse` bloodlines), `EntityRelationsPanel` (embedded in `WikiPage`), and Gap-Spotter with user-initiated AI *"Collide these"* drafting into `RelationshipModal` (`-100..+100` asymmetric scores).
 
+## 9E. Phase 4 — Drop-In Slicer, Live Play & Living Memory v2
+- **4D Drop-In Slicer & Context Scaling (`src/modules/dropin/`):** `assembleDropInContext()` slices `worlds`, `timeline_branches`, `entities`, `eras`, `events`, `relationships`, `entity_perspectives` (`listPerspectivesForWorld()`), and `maps`/`map_pins` by **Branch + Era/Date + Space + Perspective**. `canScopeSeePerspective()` enforces temporal validity (`validFromOrder`..`validToOrder`) and blocks unshared secrets (including `objective` secrets), allowing `character`, `faction` (derived from active `org` relationships), and `region` (derived from cast locations + anchor pin) holders. Context scaling combines `world_spine`, `toIndexCard()` summaries, 1-hop `neighborhoodCards` Zoom Lens, `formatDropInContextForPrompt()` (budget-capped), and `runLibrarianRetrieval()` (two-step AI or deterministic FTS5 fallback). `PinPopover` includes a `Drop In` button navigating to `/play?map=&pin=&date=`.
+- **Living Memory v2 & Canon Proposals (`src/modules/memory/`):** `saveLivingMemoryState()` upserts `living_memory_states` (`version: 2`, `scope: { branchId, anchorDateOrder }`, `now`, `canon`, `episodes`, `openThreads`, `characterNotes`). `selectMessagesToFold()` keeps the newest 8 raw messages and folds older batches via `foldLivingMemory()`. `extractCanonProposalsFromSession()` and `parseExtractedProposals()` emit reviewable `ProposalItem[]` persisted in `canon_proposals`.
+- **Live Play Mode (`src/modules/play/`, `src/shared/ProposalSheet.tsx`):** `PlayPage` and `DropInModal` manage `play_sessions`, `play_messages`, and `app_kv` session metadata (`play_session_meta:<sessionId>`). Supports solo/group cast, Narrator/Director modes, Scene Moods, NanoGPT SSE streaming + cancel, Swipes (`addPlayMessageSwipe`, `selectPlayMessageSwipe`), inline Rewrite, Edit, and branching story paths (`forkPlaySessionAtMessage`). `applyPlayProposals()` routes accepted/edited proposals from `ProposalSheet` (`create_entity`, `edit_entity`, `create_event`, `create_relationship`, `update_relationship`, `create_perspective`) into branch-isolated repositories while leaving rejected items untouched.
+
 ---
 
 ## 10. Planned Signature Systems (Phases 1–5 Contracts)
 - **Branch Query Rule (Phase 3 — Implemented):** Queries against a branch read ancestor rows up to `fork_date_order`, plus the branch's own overrides (`overrides_*_id`) and additions, respecting `is_deleted`. `Main Canon` is never mutated until explicit merge.
-- **AI Context Scaling (Phase 4):** (1) Always-on `world_spine` + (2) 2-sentence `Index Card` summaries + (3) Graph Neighborhood `Zoom Lens` + (4) Two-Step `"Librarian"` retrieval filtered strictly by **Branch + Era + Perspective**.
+- **AI Context Scaling (Phase 4 — Implemented):** (1) Always-on `world_spine` + (2) 2-sentence `Index Card` summaries + (3) Graph Neighborhood `Zoom Lens` + (4) Two-Step `"Librarian"` retrieval filtered strictly by **Branch + Era + Perspective**.
 - **Two-Lane Cloudflare R2 Sync (Phase 5):**
   - Lane 1 (`world_ledger_v1.json`): structured DB/text snapshot with ETag concurrency + optional AES-256-GCM passphrase encryption.
   - Lane 2 (`media/<sha256>.<ext>`): content-addressed media blobs uploaded/downloaded only when new or missing locally.
@@ -237,7 +242,7 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 15 files, 44 tests
+npm test          # Vitest: 18 files, 55 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 
@@ -258,6 +263,9 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/atlas.repository.test.ts` | Atomic map + 4 default layers creation, nested child maps, pin/stroke CRUD, deletion cascades, and `searchAtlas` (`node:sqlite`) |
 | `tests/branches.isolation.test.ts` | Multi-level branch lineage cutoffs, entity/FTS5/backlink/spatial/era/event/perspective CoW isolation, `Main Canon` protection, branch discard, diff, and atomic merge (`node:sqlite`) |
 | `tests/relations.test.ts` | Score clamping, sentiment mapping, circular layout, Gap-Spotter, asymmetric two-way relationships, and branch CoW isolation (`node:sqlite`) |
+| `tests/dropin.scoping.test.ts` | Temporal boundaries, strict secret/perspective gating, branch cutoff + 1-hop neighborhood slicing, prompt budget, and Librarian FTS fallback (`node:sqlite`) |
+| `tests/memory.service.test.ts` | Living Memory sliding-window folding, JSON parsing/caps, `living_memory_states` upsert, and `canon_proposals` lifecycle (`node:sqlite`) |
+| `tests/play.repository.test.ts` | Play session CRUD + `app_kv` cleanup, swipes, `forkPlaySessionAtMessage`, 4D prompt building, and `applyPlayProposals` (`node:sqlite`) |
 
 ---
 
