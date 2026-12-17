@@ -4,6 +4,7 @@
 
 ## Active Phase Pointer
 - **Current Status:** Phase 0 complete. Next up: **Phase 1 — Wiki, Perspectives, Universal AI Wand, Card Import/Export & Context-Plumbed Image Gen**.
+- **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)
 - See [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) for the exact next-phase kickoff checklist and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full phased roadmap.
 
 ## Commands (Windows PowerShell 5.1)
@@ -13,6 +14,7 @@ npm run typecheck # tsc --noEmit
 npm run build     # tsc --noEmit && vite build (+ PWA service worker)
 npm run dev       # Vite dev server (http://localhost:5173)
 npm run preview   # Production preview (+ /nano-gpt proxy)
+npx wrangler deploy # Deploy dist/ to Cloudflare Workers Static Assets (run npm run build first)
 ```
 > **PowerShell note:** Use `;` instead of `&&` when chaining commands, and quote `@`-scoped package names (`'@sqlite.org/sqlite-wasm'`).
 

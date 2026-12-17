@@ -1,0 +1,10 @@
+# Serves the built PWA (dist/) at https://world-weaver.<account>.workers.dev
+# Deploy: npm run build; npx wrangler deploy
+# GitHub auto-deploy (Workers Builds) uses this same file
+#
+# Cloud sync (Phase 5) will be a SEPARATE Worker: worker/wrangler.toml
+
+name = "world-weaver"
+compatibility_date = "2026-12-01"
+
+assets = { directory = "./dist", not_found_handling = "single-page-application" }

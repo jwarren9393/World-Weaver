@@ -2,6 +2,8 @@
 
 **Last updated:** 2026-12-17  
 **Active Milestone:** Phase 0 Complete — Ready for Phase 1  
+**Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)  
+**Hosting & Deploy:** Cloudflare Workers Static Assets (`wrangler.toml` serving `dist/` with SPA fallback; build command `npm run build`, deploy `npx wrangler deploy`)  
 **Verification:** `npm test` — **7 files, 19 tests passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
 
 ## What Was Just Completed (Phase 0)
