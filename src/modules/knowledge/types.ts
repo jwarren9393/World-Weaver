@@ -21,6 +21,8 @@ export interface EntityPerspectiveRecord {
   id: string;
   worldId: string;
   branchId: string;
+  overridesPerspectiveId: string | null;
+  isDeleted: boolean;
   subjectEntityId: string | null;
   subjectEventId: string | null;
   perspectiveKind: PerspectiveKind;

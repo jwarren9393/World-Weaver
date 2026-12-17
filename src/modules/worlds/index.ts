@@ -1,12 +1,14 @@
 export {
   createWorld,
   deleteWorld,
+  getActiveBranchId,
   getActiveWorldId,
   getMainCanonBranch,
   getWorld,
   listBranches,
   listWorlds,
   parseCalendarConfig,
+  setActiveBranchId,
   setActiveWorldId,
   updateWorld,
 } from './repository';

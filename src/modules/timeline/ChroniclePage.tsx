@@ -1,29 +1,626 @@
-import React from 'react';
-import { ScrollText } from 'lucide-react';
-import { Badge, Card } from '../../shared';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Compass,
+  GitBranch,
+  GitFork,
+  Layers,
+  Pencil,
+  Plus,
+  ScrollText,
+  X,
+} from 'lucide-react';
+import { listMaps, type MapRecord } from '../atlas';
+import { listEntities, type EntityRecord } from '../entities';
+import { RelationsView } from '../relations';
+import { useWorld } from '../worlds';
+import { Badge, Button, Card } from '../../shared';
+import { BranchManagerModal } from './BranchManagerModal';
+import { EraModal } from './EraModal';
+import { EventModal } from './EventModal';
+import {
+  createEra,
+  createEvent,
+  deleteEra,
+  deleteEvent,
+  listEras,
+  listEvents,
+  listEventTracks,
+  updateEra,
+  updateEvent,
+} from './repository';
+import type { CreateEraInput, CreateEventInput, EraRecord, EventRecord } from './types';
+
+type ChronicleTab = 'timeline' | 'relations';
 
 export function ChroniclePage(): React.JSX.Element {
-  return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <Card elevated className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-accent)]">
-              <ScrollText className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="font-literary text-xl font-semibold">The Chronicle</h2>
-              <p className="text-sm text-[var(--ww-text-muted)]">
-                Eras, parallel tracks, timeline branches, and diplomacy webs
-              </p>
-            </div>
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { activeWorld, branches, activeBranch, selectBranch, refreshBranches } = useWorld();
+
+  const [tab, setTab] = useState<ChronicleTab>(() =>
+    searchParams.get('tab') === 'relations' ? 'relations' : 'timeline',
+  );
+
+  const [eras, setEras] = useState<EraRecord[]>([]);
+  const [events, setEvents] = useState<EventRecord[]>([]);
+  const [maps, setMaps] = useState<MapRecord[]>([]);
+  const [entities, setEntities] = useState<EntityRecord[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  const [eraFilter, setEraFilter] = useState<string>('all');
+  const [trackFilter, setTrackFilter] = useState<string>('all');
+  const [scrubDateOrder, setScrubDateOrder] = useState<number | null>(null);
+
+  const [branchModalOpen, setBranchModalOpen] = useState(false);
+  const [eraModalOpen, setEraModalOpen] = useState(false);
+  const [editingEra, setEditingEra] = useState<EraRecord | null>(null);
+  const [eventModalOpen, setEventModalOpen] = useState(false);
+  const [editingEvent, setEditingEvent] = useState<EventRecord | null>(null);
+
+  const filterMapId = searchParams.get('map');
+  const filterPinId = searchParams.get('pin');
+  const filterEntityId = searchParams.get('entity');
+
+  const refreshAll = useCallback(async () => {
+    if (!activeWorld || !activeBranch) {
+      setEras([]);
+      setEvents([]);
+      setMaps([]);
+      setEntities([]);
+      return;
+    }
+    setLoading(true);
+    try {
+      const [worldEras, worldEvents, worldMaps, worldEntities] = await Promise.all([
+        listEras(activeWorld.id, activeBranch.id),
+        listEvents(activeWorld.id, activeBranch.id),
+        listMaps(activeWorld.id),
+        listEntities(activeWorld.id, activeBranch.id),
+      ]);
+      setEras(worldEras);
+      setEvents(worldEvents);
+      setMaps(worldMaps);
+      setEntities(worldEntities);
+    } finally {
+      setLoading(false);
+    }
+  }, [activeWorld, activeBranch]);
+
+  useEffect(() => {
+    void refreshAll();
+  }, [refreshAll]);
+
+  const entityMap = useMemo(() => {
+    const map = new Map<string, EntityRecord>();
+    for (const ent of entities) {
+      map.set(ent.overridesEntityId ?? ent.id, ent);
+      map.set(ent.id, ent);
+    }
+    return map;
+  }, [entities]);
+
+  const mapTitleById = useMemo(
+    () => new Map(maps.map((m) => [m.id, m.title])),
+    [maps],
+  );
+
+  const eraById = useMemo(() => new Map(eras.map((e) => [e.id, e])), [eras]);
+
+  const tracks = useMemo(() => listEventTracks(events), [events]);
+
+  const dateBounds = useMemo(() => {
+    if (events.length === 0) return null;
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    for (const ev of events) {
+      if (ev.sortOrder < min) min = ev.sortOrder;
+      const end = ev.endSortOrder ?? ev.sortOrder;
+      if (end > max) max = end;
+    }
+    if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+    return { min, max: Math.max(min + 1, max) };
+  }, [events]);
+
+  useEffect(() => {
+    if (dateBounds && scrubDateOrder === null) {
+      setScrubDateOrder(dateBounds.min);
+    } else if (!dateBounds) {
+      setScrubDateOrder(null);
+    }
+  }, [dateBounds, scrubDateOrder]);
+
+  const filteredEvents = useMemo(() => {
+    return events.filter((ev) => {
+      if (eraFilter !== 'all' && ev.eraId !== eraFilter) return false;
+      if (trackFilter !== 'all' && ev.track !== trackFilter) return false;
+      if (filterMapId && ev.mapId !== filterMapId) return false;
+      if (filterEntityId) {
+        const canonicalTarget = entityMap.get(filterEntityId)?.overridesEntityId ?? filterEntityId;
+        const matchesParticipant =
+          ev.participantEntityIds.includes(filterEntityId) ||
+          ev.participantEntityIds.includes(canonicalTarget);
+        if (!matchesParticipant) return false;
+      }
+      return true;
+    });
+  }, [events, eraFilter, trackFilter, filterMapId, filterEntityId, entityMap]);
+
+  const eventsByTrack = useMemo(() => {
+    const grouped = new Map<string, EventRecord[]>();
+    for (const ev of filteredEvents) {
+      const key = ev.track || 'main';
+      const list = grouped.get(key) ?? [];
+      list.push(ev);
+      grouped.set(key, list);
+    }
+    return Array.from(grouped.entries());
+  }, [filteredEvents]);
+
+  const handleSaveEra = async (input: CreateEraInput, existingId?: string) => {
+    if (!activeBranch) return;
+    if (existingId) {
+      await updateEra(existingId, input, activeBranch.id);
+    } else {
+      await createEra(input);
+    }
+    await refreshAll();
+  };
+
+  const handleDeleteEra = async (eraId: string) => {
+    if (!activeBranch) return;
+    await deleteEra(eraId, activeBranch.id);
+    if (eraFilter === eraId) setEraFilter('all');
+    await refreshAll();
+  };
+
+  const handleSaveEvent = async (input: CreateEventInput, existingId?: string) => {
+    if (!activeBranch) return;
+    if (existingId) {
+      await updateEvent(existingId, input, activeBranch.id);
+    } else {
+      await createEvent(input);
+    }
+    await refreshAll();
+  };
+
+  const handleDeleteEvent = async (eventId: string) => {
+    if (!activeBranch) return;
+    await deleteEvent(eventId, activeBranch.id);
+    await refreshAll();
+  };
+
+  const clearAtlasLinkFilters = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('map');
+    next.delete('pin');
+    next.delete('entity');
+    setSearchParams(next, { replace: true });
+  };
+
+  if (!activeWorld || !activeBranch) {
+    return (
+      <div className="mx-auto max-w-2xl py-8">
+        <Card elevated className="space-y-3 text-center">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-accent)]">
+            <ScrollText className="h-5 w-5" />
           </div>
-          <Badge tone="accent">Coming in Phase 3</Badge>
+          <h2 className="font-literary text-xl font-semibold">The Chronicle</h2>
+          <p className="text-sm text-[var(--ww-text-muted)]">
+            Create or select a world in the top bar to chart eras, parallel tracks, alternate timelines, and relationships.
+          </p>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-5">
+      {/* Top Bar: Mode Tabs + Branch / Era / Event Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface)] p-1">
+          <button
+            type="button"
+            onClick={() => setTab('timeline')}
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              tab === 'timeline'
+                ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+            }`}
+          >
+            <ScrollText className="h-3.5 w-3.5" /> Timeline
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('relations')}
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              tab === 'relations'
+                ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+            }`}
+          >
+            <GitFork className="h-3.5 w-3.5" /> Relations
+          </button>
         </div>
-        <p className="ww-reading-prose text-[var(--ww-text-muted)]">
-          Track historical Eras and parallel event lanes, scrub dates to update your Atlas maps, fork alternate what-if timelines without touching Main Canon, and chart asymmetric faction diplomacy and family trees.
-        </p>
-      </Card>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setBranchModalOpen(true)}
+          >
+            <GitBranch className="h-3.5 w-3.5 text-[var(--ww-accent)]" />
+            <span>Branches ({branches.length})</span>
+          </Button>
+          {tab === 'timeline' && (
+            <>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setEditingEra(null);
+                  setEraModalOpen(true);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" /> Era
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingEvent(null);
+                  setEventModalOpen(true);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" /> Event
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {tab === 'relations' ? (
+        <RelationsView
+          worldId={activeWorld.id}
+          worldName={activeWorld.name}
+          worldSpine={activeWorld.worldSpine}
+          branchId={activeBranch.id}
+          entities={entities.map((e) => ({
+            id: e.id,
+            overridesEntityId: e.overridesEntityId,
+            name: e.name,
+            entityType: e.entityType,
+            summary: e.summary,
+          }))}
+          onNavigateEntity={(id) => navigate(`/wiki?entity=${id}`)}
+        />
+      ) : (
+        <div className="space-y-5">
+          {/* Active Atlas / Pin Filter Banner */}
+          {(filterMapId || filterPinId || filterEntityId) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--ww-accent)]/40 bg-[var(--ww-surface-elevated)] px-4 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium text-[var(--ww-text)]">Filtered from Atlas:</span>
+                {filterMapId && (
+                  <Badge tone="accent">
+                    Map: {mapTitleById.get(filterMapId) ?? 'Selected Map'}
+                  </Badge>
+                )}
+                {filterEntityId && (
+                  <Badge tone="neutral">
+                    Entry: {entityMap.get(filterEntityId)?.name ?? 'Linked Entry'}
+                  </Badge>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={clearAtlasLinkFilters}
+                className="flex items-center gap-1 text-[var(--ww-accent)] hover:underline cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" /> Clear filter
+              </button>
+            </div>
+          )}
+
+          {/* Eras Strip */}
+          {eras.length > 0 && (
+            <section className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--ww-text-muted)]">
+                  Eras
+                </h3>
+                {eraFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setEraFilter('all')}
+                    className="text-xs text-[var(--ww-accent)] hover:underline cursor-pointer"
+                  >
+                    Show all eras
+                  </button>
+                )}
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {eras.map((era) => {
+                  const isSelected = eraFilter === era.id;
+                  return (
+                    <div
+                      key={era.id}
+                      className={`flex items-start justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs transition-colors ${
+                        isSelected
+                          ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/10'
+                          : 'border-[var(--ww-border)] bg-[var(--ww-surface)]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEraFilter((prev) => (prev === era.id ? 'all' : era.id))
+                        }
+                        className="min-w-0 flex-1 text-left cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: era.color }}
+                          />
+                          <span className="truncate font-literary text-sm font-semibold text-[var(--ww-text)]">
+                            {era.name}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-[var(--ww-text-muted)]">
+                          Order {era.startOrder}
+                          {era.endOrder !== null ? ` – ${era.endOrder}` : ' – ongoing'}
+                        </p>
+                        {era.summary && (
+                          <p className="mt-1 line-clamp-2 text-[11px] text-[var(--ww-text-muted)]">
+                            {era.summary}
+                          </p>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingEra(era);
+                          setEraModalOpen(true);
+                        }}
+                        title="Edit Era"
+                        className="rounded p-1 text-[var(--ww-text-muted)] hover:text-[var(--ww-text)] cursor-pointer"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Two-Way Atlas Date Scrubber + Track Filter */}
+          {(dateBounds || tracks.length > 1) && (
+            <Card className="flex flex-wrap items-center justify-between gap-4 py-3">
+              {dateBounds && scrubDateOrder !== null ? (
+                <div className="flex min-w-[220px] flex-1 items-center gap-3">
+                  <span className="text-xs font-medium text-[var(--ww-text-muted)]">
+                    Scrub Date:
+                  </span>
+                  <input
+                    type="range"
+                    min={dateBounds.min}
+                    max={dateBounds.max}
+                    value={scrubDateOrder}
+                    onChange={(e) => setScrubDateOrder(Number(e.target.value))}
+                    className="flex-1 accent-[var(--ww-accent)]"
+                  />
+                  <span className="w-12 text-right font-mono text-xs font-semibold text-[var(--ww-text)]">
+                    {scrubDateOrder}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => navigate(`/atlas?date=${scrubDateOrder}`)}
+                    title="Filter Atlas pins and borders at this date"
+                  >
+                    <Compass className="h-3.5 w-3.5 text-[var(--ww-accent)]" />
+                    <span className="hidden sm:inline">Open Atlas at Date</span>
+                  </Button>
+                </div>
+              ) : (
+                <div />
+              )}
+
+              {tracks.length > 1 && (
+                <div className="flex items-center gap-2 text-xs">
+                  <Layers className="h-3.5 w-3.5 text-[var(--ww-text-muted)]" />
+                  <select
+                    aria-label="Filter by track"
+                    value={trackFilter}
+                    onChange={(e) => setTrackFilter(e.target.value)}
+                    className="rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2.5 py-1 text-xs text-[var(--ww-text)]"
+                  >
+                    <option value="all">All tracks</option>
+                    {tracks.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </Card>
+          )}
+
+          {/* Parallel Track Event Lanes */}
+          {loading ? (
+            <p className="py-8 text-center text-xs text-[var(--ww-text-muted)]">
+              Loading chronicle…
+            </p>
+          ) : filteredEvents.length === 0 ? (
+            <Card elevated className="space-y-3 py-12 text-center">
+              <ScrollText className="mx-auto h-7 w-7 text-[var(--ww-accent)]" />
+              <h3 className="font-literary text-lg font-semibold">
+                No Chronicle Events Yet
+              </h3>
+              <p className="mx-auto max-w-md text-sm text-[var(--ww-text-muted)]">
+                Add eras and historical events across parallel tracks, or fork an alternate timeline branch to explore &ldquo;what-if&rdquo; scenarios.
+              </p>
+              <div className="flex justify-center gap-2 pt-1">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setEditingEra(null);
+                    setEraModalOpen(true);
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Era
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setEditingEvent(null);
+                    setEventModalOpen(true);
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Event
+                </Button>
+              </div>
+            </Card>
+          ) : (
+            <div className="space-y-5">
+              {eventsByTrack.map(([trackName, trackEvents]) => (
+                <section key={trackName} className="space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <Badge tone="neutral">{trackName}</Badge>
+                    <span className="text-xs text-[var(--ww-text-muted)]">
+                      {trackEvents.length} {trackEvents.length === 1 ? 'event' : 'events'}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5 border-l-2 border-[var(--ww-border)] pl-4">
+                    {trackEvents.map((ev) => {
+                      const era = ev.eraId ? eraById.get(ev.eraId) : undefined;
+                      const mapTitle = ev.mapId ? mapTitleById.get(ev.mapId) : undefined;
+
+                      return (
+                        <div
+                          key={ev.id}
+                          className="rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface)] p-4"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono text-xs font-semibold text-[var(--ww-accent)]">
+                                  {ev.dateLabel || `#${ev.sortOrder}`}
+                                </span>
+                                <h4 className="font-literary text-base font-semibold text-[var(--ww-text)]">
+                                  {ev.title}
+                                </h4>
+                                {era && <Badge tone="neutral">{era.name}</Badge>}
+                                {ev.overridesEventId !== null && (
+                                  <Badge tone="warning">Modified in branch</Badge>
+                                )}
+                              </div>
+                              {ev.summary && (
+                                <p className="text-sm text-[var(--ww-text)]">{ev.summary}</p>
+                              )}
+                              {ev.body && (
+                                <p className="ww-reading-prose whitespace-pre-wrap text-xs text-[var(--ww-text-muted)]">
+                                  {ev.body}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                              {ev.mapId && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() =>
+                                    navigate(`/atlas?map=${ev.mapId}&date=${ev.sortOrder}`)
+                                  }
+                                  title={`View on ${mapTitle ?? 'Atlas'}`}
+                                >
+                                  <Compass className="h-3.5 w-3.5 text-[var(--ww-accent)]" />
+                                  <span className="hidden sm:inline">View on Atlas</span>
+                                </Button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingEvent(ev);
+                                  setEventModalOpen(true);
+                                }}
+                                title="Edit event"
+                                className="rounded-lg p-1.5 text-[var(--ww-text-muted)] hover:bg-[var(--ww-surface-elevated)] hover:text-[var(--ww-text)] cursor-pointer"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {ev.participantEntityIds.length > 0 && (
+                            <div className="mt-2.5 flex flex-wrap gap-1.5 pt-1">
+                              {ev.participantEntityIds.map((pid) => {
+                                const ent = entityMap.get(pid);
+                                return (
+                                  <button
+                                    key={pid}
+                                    type="button"
+                                    onClick={() => navigate(`/wiki?entity=${ent?.id ?? pid}`)}
+                                    className="rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--ww-accent)] hover:border-[var(--ww-accent)] cursor-pointer"
+                                  >
+                                    {ent?.name ?? 'Unknown Entry'}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Modals */}
+      <BranchManagerModal
+        open={branchModalOpen}
+        worldId={activeWorld.id}
+        branches={branches}
+        activeBranch={activeBranch}
+        defaultForkDateOrder={scrubDateOrder ?? 0}
+        onClose={() => setBranchModalOpen(false)}
+        onSelectBranch={selectBranch}
+        onBranchesChanged={refreshBranches}
+      />
+
+      <EraModal
+        open={eraModalOpen}
+        worldId={activeWorld.id}
+        branchId={activeBranch.id}
+        editing={editingEra}
+        onClose={() => setEraModalOpen(false)}
+        onSave={handleSaveEra}
+        onDelete={handleDeleteEra}
+      />
+
+      <EventModal
+        open={eventModalOpen}
+        worldId={activeWorld.id}
+        branchId={activeBranch.id}
+        eras={eras}
+        maps={maps}
+        entities={entities}
+        editing={editingEvent}
+        defaultMapId={filterMapId}
+        defaultEntityId={filterEntityId}
+        onClose={() => setEventModalOpen(false)}
+        onSave={handleSaveEvent}
+        onDelete={handleDeleteEvent}
+      />
     </div>
   );
 }

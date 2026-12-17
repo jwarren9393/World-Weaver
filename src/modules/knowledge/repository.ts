@@ -1,4 +1,10 @@
-import { dbClient, type SqlRow } from '../../core/db';
+import {
+  buildInPlaceholders,
+  dbClient,
+  getBranchLineage,
+  resolveBranchedRows,
+  type SqlRow,
+} from '../../core/db';
 import type {
   ConfidenceLevel,
   CreatePerspectiveInput,
@@ -12,6 +18,11 @@ function mapPerspectiveRow(row: SqlRow): EntityPerspectiveRecord {
     id: String(row['id'] ?? ''),
     worldId: String(row['world_id'] ?? ''),
     branchId: String(row['branch_id'] ?? ''),
+    overridesPerspectiveId:
+      typeof row['overrides_perspective_id'] === 'string'
+        ? row['overrides_perspective_id']
+        : null,
+    isDeleted: Number(row['is_deleted'] ?? 0) === 1,
     subjectEntityId:
       typeof row['subject_entity_id'] === 'string' ? row['subject_entity_id'] : null,
     subjectEventId:
@@ -28,23 +39,43 @@ function mapPerspectiveRow(row: SqlRow): EntityPerspectiveRecord {
   };
 }
 
+const KIND_ORDER: Record<PerspectiveKind, number> = {
+  objective: 0,
+  faction: 1,
+  region: 2,
+  character: 3,
+};
+
 export async function listPerspectivesForEntity(
   worldId: string,
   branchId: string,
   subjectEntityId: string,
 ): Promise<EntityPerspectiveRecord[]> {
+  const lineage = await getBranchLineage(worldId, branchId, (s, b) => dbClient.query(s, b));
+  if (lineage.length === 0) return [];
+  const branchIds = lineage.map((n) => n.id);
+  const placeholders = buildInPlaceholders(branchIds.length);
+
   const rows = await dbClient.query(
     `SELECT * FROM entity_perspectives
-     WHERE world_id = ? AND branch_id = ? AND subject_entity_id = ?
-     ORDER BY CASE perspective_kind
-       WHEN 'objective' THEN 0
-       WHEN 'faction' THEN 1
-       WHEN 'region' THEN 2
-       ELSE 3
-     END, rowid ASC`,
-    [worldId, branchId, subjectEntityId],
+     WHERE world_id = ?
+       AND branch_id IN (${placeholders})
+       AND (
+         subject_entity_id = ?
+         OR subject_entity_id = (SELECT overrides_entity_id FROM entities WHERE id = ? LIMIT 1)
+       )`,
+    [worldId, ...branchIds, subjectEntityId, subjectEntityId],
   );
-  return rows.map(mapPerspectiveRow);
+
+  const resolved = resolveBranchedRows(rows.map(mapPerspectiveRow), lineage, {
+    getId: (r) => r.id,
+    getBranchId: (r) => r.branchId,
+    getOverridesId: (r) => r.overridesPerspectiveId,
+    isDeleted: (r) => r.isDeleted,
+    getOrderValue: (r) => r.validFromOrder,
+  });
+
+  return resolved.sort((a, b) => KIND_ORDER[a.perspectiveKind] - KIND_ORDER[b.perspectiveKind]);
 }
 
 export async function createPerspective(
@@ -54,6 +85,8 @@ export async function createPerspective(
     id: crypto.randomUUID(),
     worldId: input.worldId,
     branchId: input.branchId,
+    overridesPerspectiveId: null,
+    isDeleted: false,
     subjectEntityId: input.subjectEntityId,
     subjectEventId: null,
     perspectiveKind: input.perspectiveKind,
@@ -68,8 +101,8 @@ export async function createPerspective(
 
   await dbClient.exec(
     `INSERT INTO entity_perspectives
-     (id, world_id, branch_id, subject_entity_id, subject_event_id, perspective_kind, holder_entity_id, valid_from_order, valid_to_order, claim_summary, claim_body, confidence)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     (id, world_id, branch_id, overrides_perspective_id, is_deleted, subject_entity_id, subject_event_id, perspective_kind, holder_entity_id, valid_from_order, valid_to_order, claim_summary, claim_body, confidence)
+     VALUES (?, ?, ?, NULL, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       record.id,
       record.worldId,
@@ -92,6 +125,7 @@ export async function createPerspective(
 export async function updatePerspective(
   id: string,
   patch: UpdatePerspectiveInput,
+  activeBranchId?: string,
 ): Promise<void> {
   const rows = await dbClient.query('SELECT * FROM entity_perspectives WHERE id = ? LIMIT 1', [
     id,
@@ -107,22 +141,112 @@ export async function updatePerspective(
       : patch.holderEntityId !== undefined
         ? patch.holderEntityId
         : existing.holderEntityId;
+  const nextSummary =
+    patch.claimSummary !== undefined ? patch.claimSummary.trim() : existing.claimSummary;
+  const nextBody = patch.claimBody !== undefined ? patch.claimBody.trim() : existing.claimBody;
+  const nextConfidence = patch.confidence ?? existing.confidence;
+
+  if (activeBranchId && existing.branchId !== activeBranchId) {
+    const rootId = existing.overridesPerspectiveId ?? existing.id;
+    const overrideRows = await dbClient.query(
+      'SELECT id FROM entity_perspectives WHERE branch_id = ? AND overrides_perspective_id = ? LIMIT 1',
+      [activeBranchId, rootId],
+    );
+    const existingOverrideId =
+      typeof overrideRows[0]?.['id'] === 'string' ? overrideRows[0]['id'] : null;
+
+    if (existingOverrideId) {
+      await dbClient.exec(
+        `UPDATE entity_perspectives
+         SET is_deleted = 0, perspective_kind = ?, holder_entity_id = ?, claim_summary = ?, claim_body = ?, confidence = ?
+         WHERE id = ?`,
+        [nextKind, nextHolder, nextSummary, nextBody, nextConfidence, existingOverrideId],
+      );
+      return;
+    }
+
+    await dbClient.exec(
+      `INSERT INTO entity_perspectives
+       (id, world_id, branch_id, overrides_perspective_id, is_deleted, subject_entity_id, subject_event_id, perspective_kind, holder_entity_id, valid_from_order, valid_to_order, claim_summary, claim_body, confidence)
+       VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        crypto.randomUUID(),
+        existing.worldId,
+        activeBranchId,
+        rootId,
+        existing.subjectEntityId,
+        existing.subjectEventId,
+        nextKind,
+        nextHolder,
+        existing.validFromOrder,
+        existing.validToOrder,
+        nextSummary,
+        nextBody,
+        nextConfidence,
+      ],
+    );
+    return;
+  }
 
   await dbClient.exec(
     `UPDATE entity_perspectives
      SET perspective_kind = ?, holder_entity_id = ?, claim_summary = ?, claim_body = ?, confidence = ?
      WHERE id = ?`,
-    [
-      nextKind,
-      nextHolder,
-      patch.claimSummary !== undefined ? patch.claimSummary.trim() : existing.claimSummary,
-      patch.claimBody !== undefined ? patch.claimBody.trim() : existing.claimBody,
-      patch.confidence ?? existing.confidence,
-      id,
-    ],
+    [nextKind, nextHolder, nextSummary, nextBody, nextConfidence, id],
   );
 }
 
-export async function deletePerspective(id: string): Promise<void> {
+export async function deletePerspective(id: string, activeBranchId?: string): Promise<void> {
+  const rows = await dbClient.query('SELECT * FROM entity_perspectives WHERE id = ? LIMIT 1', [
+    id,
+  ]);
+  const existingRow = rows[0];
+  if (!existingRow) return;
+  const existing = mapPerspectiveRow(existingRow);
+
+  if (activeBranchId && existing.branchId !== activeBranchId) {
+    const rootId = existing.overridesPerspectiveId ?? existing.id;
+    const overrideRows = await dbClient.query(
+      'SELECT id FROM entity_perspectives WHERE branch_id = ? AND overrides_perspective_id = ? LIMIT 1',
+      [activeBranchId, rootId],
+    );
+    const existingOverrideId =
+      typeof overrideRows[0]?.['id'] === 'string' ? overrideRows[0]['id'] : null;
+
+    if (existingOverrideId) {
+      await dbClient.exec('UPDATE entity_perspectives SET is_deleted = 1 WHERE id = ?', [
+        existingOverrideId,
+      ]);
+      return;
+    }
+
+    await dbClient.exec(
+      `INSERT INTO entity_perspectives
+       (id, world_id, branch_id, overrides_perspective_id, is_deleted, subject_entity_id, subject_event_id, perspective_kind, holder_entity_id, valid_from_order, valid_to_order, claim_summary, claim_body, confidence)
+       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        crypto.randomUUID(),
+        existing.worldId,
+        activeBranchId,
+        rootId,
+        existing.subjectEntityId,
+        existing.subjectEventId,
+        existing.perspectiveKind,
+        existing.holderEntityId,
+        existing.validFromOrder,
+        existing.validToOrder,
+        existing.claimSummary,
+        existing.claimBody,
+        existing.confidence,
+      ],
+    );
+    return;
+  }
+
+  if (existing.overridesPerspectiveId !== null) {
+    await dbClient.exec('UPDATE entity_perspectives SET is_deleted = 1 WHERE id = ?', [id]);
+    return;
+  }
+
   await dbClient.exec('DELETE FROM entity_perspectives WHERE id = ?', [id]);
 }

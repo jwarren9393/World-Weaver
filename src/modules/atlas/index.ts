@@ -1,5 +1,5 @@
 export { AtlasPage } from './AtlasPage';
-export { searchAtlas } from './repository';
+export { listMapPins, listMaps, searchAtlas } from './repository';
 export type {
   AtlasSearchHit,
   AtlasTool,

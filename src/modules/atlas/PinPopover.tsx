@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, CornerDownRight, Trash2, X } from 'lucide-react';
+import { BookOpen, CornerDownRight, ScrollText, Trash2, X } from 'lucide-react';
 import type { EntityRecord } from '../entities';
 import { Button } from '../../shared';
 import { PinIcon } from './PinIcon';
@@ -21,6 +21,7 @@ export interface PinPopoverProps {
   onDelete: (pinId: string) => Promise<void>;
   onOpenEntity: (entityId: string) => void;
   onOpenChildMap: (mapId: string) => void;
+  onOpenChronicle?: (pin: MapPinRecord) => void;
 }
 
 export function PinPopover({
@@ -33,12 +34,19 @@ export function PinPopover({
   onDelete,
   onOpenEntity,
   onOpenChildMap,
+  onOpenChronicle,
 }: PinPopoverProps): React.JSX.Element {
   const [label, setLabel] = useState(pin.label);
   const [icon, setIcon] = useState(pin.icon);
   const [layerId, setLayerId] = useState(pin.layerId);
   const [entityId, setEntityId] = useState(pin.entityId ?? '');
   const [linkedChildMapId, setLinkedChildMapId] = useState(pin.linkedChildMapId ?? '');
+  const [validFromStr, setValidFromStr] = useState(
+    pin.validFromOrder !== null ? String(pin.validFromOrder) : '',
+  );
+  const [validToStr, setValidToStr] = useState(
+    pin.validToOrder !== null ? String(pin.validToOrder) : '',
+  );
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -47,11 +55,20 @@ export function PinPopover({
     setLayerId(pin.layerId);
     setEntityId(pin.entityId ?? '');
     setLinkedChildMapId(pin.linkedChildMapId ?? '');
+    setValidFromStr(pin.validFromOrder !== null ? String(pin.validFromOrder) : '');
+    setValidToStr(pin.validToOrder !== null ? String(pin.validToOrder) : '');
   }, [pin]);
 
   const pinLayers = layers.filter((l) => l.kind === 'pins');
   const layerChoices = pinLayers.length > 0 ? pinLayers : layers;
   const childMapChoices = maps.filter((m) => m.id !== pin.mapId);
+
+  const parseOptionalOrder = (raw: string): number | null => {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const num = Number(trimmed);
+    return Number.isFinite(num) ? Math.round(num) : null;
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,6 +80,8 @@ export function PinPopover({
         layerId,
         entityId: entityId || null,
         linkedChildMapId: linkedChildMapId || null,
+        validFromOrder: parseOptionalOrder(validFromStr),
+        validToOrder: parseOptionalOrder(validToStr),
       });
     } finally {
       setSaving(false);
@@ -84,7 +103,7 @@ export function PinPopover({
       </div>
 
       {/* Quick navigation links */}
-      {(pin.linkedChildMapId || pin.entityId) && (
+      {(pin.linkedChildMapId || pin.entityId || onOpenChronicle) && (
         <div className="flex flex-wrap gap-1.5 border-b border-[var(--ww-border)] bg-[var(--ww-bg)]/60 px-3.5 py-2">
           {pin.linkedChildMapId && (
             <Button
@@ -108,6 +127,16 @@ export function PinPopover({
               }}
             >
               <BookOpen className="h-3.5 w-3.5" /> Open in Wiki
+            </Button>
+          )}
+          {onOpenChronicle && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => onOpenChronicle(pin)}
+            >
+              <ScrollText className="h-3.5 w-3.5" /> Chronicle
             </Button>
           )}
         </div>
@@ -195,6 +224,33 @@ export function PinPopover({
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="mb-1 block font-medium text-[var(--ww-text-muted)]">
+              Valid From
+            </label>
+            <input
+              type="number"
+              value={validFromStr}
+              onChange={(e) => setValidFromStr(e.target.value)}
+              placeholder="Any"
+              className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-medium text-[var(--ww-text-muted)]">
+              Valid To
+            </label>
+            <input
+              type="number"
+              value={validToStr}
+              onChange={(e) => setValidToStr(e.target.value)}
+              placeholder="Any"
+              className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+            />
+          </div>
         </div>
 
         <div className="flex items-center justify-between pt-1">

@@ -6,6 +6,8 @@ export function buildWandMessages(params: WandGenerateParams): ChatMessagePayloa
   const systemPrompt = [
     'You are the World Weaver Creative Assistant.',
     `World: ${params.worldName}`,
+    params.branchName ? `Active Timeline Branch: ${params.branchName}` : '',
+    params.branchSummary ? `Branch Premise: ${params.branchSummary}` : '',
     params.genreTone ? `Genre & Tone: ${params.genreTone}` : '',
     params.worldSpine ? `World Spine:\n${params.worldSpine}` : '',
     '',

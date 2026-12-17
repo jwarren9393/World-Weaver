@@ -22,6 +22,7 @@ import {
 import { mediaStore } from '../../core/media';
 import { Badge, Button, Card, ProposalSheet, type ProposalItem } from '../../shared';
 import { PerspectivesPanel } from '../knowledge';
+import { EntityRelationsPanel } from '../relations';
 import { WandModal, type EntityTypeOption, type WandMode } from '../wands';
 import { useWorld, WorldModal } from '../worlds';
 import { ArtGeneratorModal } from './ArtGeneratorModal';
@@ -145,9 +146,14 @@ export function WikiPage(): React.JSX.Element {
   );
 
   const selectedEntity = useMemo(
-    () => entities.find((e) => e.id === selectedId) ?? null,
+    () =>
+      entities.find((e) => e.id === selectedId || e.overridesEntityId === selectedId) ?? null,
     [entities, selectedId],
   );
+
+  const canonicalEntityId = selectedEntity
+    ? (selectedEntity.overridesEntityId ?? selectedEntity.id)
+    : null;
 
   // Hydrate edit form when selectedEntity changes
   useEffect(() => {
@@ -242,41 +248,52 @@ export function WikiPage(): React.JSX.Element {
   };
 
   const handleSaveEdit = async () => {
-    if (!selectedEntity) return;
+    if (!selectedEntity || !activeBranch) return;
     setSaving(true);
     try {
-      await updateEntity(selectedEntity.id, {
-        name: draftName,
-        entityType: draftType,
-        aliases: draftAliases
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
-        tags: draftTags
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
-        summary: draftSummary,
-        body: draftBody,
-        fields: draftFields,
-        isPlayerPersona: draftType === 'persona',
-      });
+      const updated = await updateEntity(
+        selectedEntity.id,
+        {
+          name: draftName,
+          entityType: draftType,
+          aliases: draftAliases
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          tags: draftTags
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          summary: draftSummary,
+          body: draftBody,
+          fields: draftFields,
+          isPlayerPersona: draftType === 'persona',
+        },
+        activeBranch.id,
+      );
       await refreshEntities();
-      setIsEditing(false);
+      if (updated && updated.id !== selectedEntity.id) {
+        selectEntity(updated.id);
+      } else {
+        setIsEditing(false);
+      }
     } finally {
       setSaving(false);
     }
   };
 
   const handleStatusChange = async (status: EntityStatus) => {
-    if (!selectedEntity) return;
-    await updateEntity(selectedEntity.id, { status });
+    if (!selectedEntity || !activeBranch) return;
+    const updated = await updateEntity(selectedEntity.id, { status }, activeBranch.id);
     await refreshEntities();
+    if (updated && updated.id !== selectedEntity.id) {
+      selectEntity(updated.id);
+    }
   };
 
   const handleDelete = async () => {
-    if (!selectedEntity) return;
-    await softDeleteEntity(selectedEntity.id);
+    if (!selectedEntity || !activeBranch) return;
+    await softDeleteEntity(selectedEntity.id, activeBranch.id);
     selectEntity(null);
     await refreshEntities();
   };
@@ -424,15 +441,19 @@ export function WikiPage(): React.JSX.Element {
         : 'concept';
 
       if (item.proposalKind === 'edit_entity' && item.targetEntityId) {
-        await updateEntity(item.targetEntityId, {
-          name: p.name,
-          summary: p.summary,
-          body: p.body,
-          fields: p.fields,
-          tags: p.tags,
-          aliases: p.aliases,
-        });
-        lastCreatedId = item.targetEntityId;
+        const updated = await updateEntity(
+          item.targetEntityId,
+          {
+            name: p.name,
+            summary: p.summary,
+            body: p.body,
+            fields: p.fields,
+            tags: p.tags,
+            aliases: p.aliases,
+          },
+          activeBranch.id,
+        );
+        lastCreatedId = updated?.id ?? item.targetEntityId;
       } else {
         const created = await createEntity({
           worldId: activeWorld.id,
@@ -676,6 +697,14 @@ export function WikiPage(): React.JSX.Element {
                           {selectedEntity.name}
                         </h2>
                         <Badge tone="accent">{ENTITY_TYPE_LABELS[selectedEntity.entityType]}</Badge>
+                        {selectedEntity.overridesEntityId !== null && (
+                          <Badge tone="warning">Modified in this branch</Badge>
+                        )}
+                        {selectedEntity.overridesEntityId === null &&
+                          selectedEntity.branchId === activeBranch.id &&
+                          activeBranch.status !== 'canon' && (
+                            <Badge tone="accent">Branch-only</Badge>
+                          )}
                       </div>
                       {selectedEntity.aliases.length > 0 && (
                         <p className="mt-0.5 text-xs text-[var(--ww-text-muted)]">
@@ -975,11 +1004,26 @@ export function WikiPage(): React.JSX.Element {
               <PerspectivesPanel
                 worldId={activeWorld.id}
                 branchId={activeBranch.id}
-                subjectEntityId={selectedEntity.id}
+                subjectEntityId={canonicalEntityId ?? selectedEntity.id}
                 availableHolders={entities.map((e) => ({
-                  id: e.id,
+                  id: e.overridesEntityId ?? e.id,
                   name: e.name,
                   entityType: e.entityType,
+                }))}
+                onNavigateEntity={(id) => selectEntity(id)}
+              />
+
+              {/* Two-Way Relationships */}
+              <EntityRelationsPanel
+                worldId={activeWorld.id}
+                branchId={activeBranch.id}
+                subjectEntityId={canonicalEntityId ?? selectedEntity.id}
+                availableEntities={entities.map((e) => ({
+                  id: e.id,
+                  overridesEntityId: e.overridesEntityId,
+                  name: e.name,
+                  entityType: e.entityType,
+                  summary: e.summary,
                 }))}
                 onNavigateEntity={(id) => selectEntity(id)}
               />
@@ -1022,6 +1066,8 @@ export function WikiPage(): React.JSX.Element {
         worldName={activeWorld.name}
         worldSpine={activeWorld.worldSpine}
         genreTone={activeWorld.genreTone}
+        branchName={activeBranch.name}
+        branchSummary={activeBranch.summary}
         entityTypes={WAND_TYPE_OPTIONS}
         entities={entities}
         activeEntity={selectedEntity}
@@ -1050,8 +1096,15 @@ export function WikiPage(): React.JSX.Element {
             onClose={() => setArtGenOpen(false)}
             onGenerated={async (mediaId, setAsPortrait) => {
               if (setAsPortrait) {
-                await updateEntity(selectedEntity.id, { avatarMediaId: mediaId });
+                const updated = await updateEntity(
+                  selectedEntity.id,
+                  { avatarMediaId: mediaId },
+                  activeBranch.id,
+                );
                 await refreshEntities();
+                if (updated && updated.id !== selectedEntity.id) {
+                  selectEntity(updated.id);
+                }
               }
             }}
           />
@@ -1062,8 +1115,15 @@ export function WikiPage(): React.JSX.Element {
             currentAvatarMediaId={selectedEntity.avatarMediaId}
             onClose={() => setArtHistoryOpen(false)}
             onSelectPortrait={async (mediaId) => {
-              await updateEntity(selectedEntity.id, { avatarMediaId: mediaId });
+              const updated = await updateEntity(
+                selectedEntity.id,
+                { avatarMediaId: mediaId },
+                activeBranch.id,
+              );
               await refreshEntities();
+              if (updated && updated.id !== selectedEntity.id) {
+                selectEntity(updated.id);
+              }
             }}
           />
         </>

@@ -39,11 +39,11 @@
 - [x] Layer toggles + Era filters
 - [ ] Map-aware AI Lenses (all via reviewable Proposals)
 
-## Phase 3 — The Chronicle, Branching & Relations `[CORE PLUMBING]`
-- [ ] Eras & parallel event tracks
-- [ ] Timeline Branching (fork from `Main Canon`, diff, merge back into `Main Canon`, archive)
-- [ ] Two-Way Chronicle sync (Timeline scrubbing filters Atlas; pin click filters Chronicle)
-- [ ] Asymmetric `-100..+100` Diplomacy Web, Family Tree view, Gap-Spotter + AI *"Collide these"*
+## Phase 3 — The Chronicle, Branching & Relations `[CORE PLUMBING]` ✅
+- [x] Eras & parallel event tracks
+- [x] Timeline Branching (fork from `Main Canon`, diff, merge back into `Main Canon`, archive)
+- [x] Two-Way Chronicle sync (Timeline scrubbing filters Atlas; pin click filters Chronicle)
+- [x] Asymmetric `-100..+100` Diplomacy Web, Family Tree view, Gap-Spotter + AI *"Collide these"*
 
 ## AUDIT B — Zero-Feature "Try to Break It" Audit
 - [ ] Hammer branch isolation (verify forked edits never mutate `Main Canon` until merged)

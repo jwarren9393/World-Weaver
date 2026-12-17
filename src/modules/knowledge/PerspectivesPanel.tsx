@@ -96,7 +96,7 @@ export function PerspectivesPanel({
   };
 
   const handleDelete = async (id: string) => {
-    await deletePerspective(id);
+    await deletePerspective(id, branchId);
     await load();
   };
 

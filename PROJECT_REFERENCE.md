@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-17 · **Version:** 0.3.0 · **Active Phase:** Phase 2 Complete · **Tests:** 36 passing (13 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-17 · **Version:** 0.4.0 · **Active Phase:** Phase 3 Complete · **Tests:** 44 passing (15 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -71,7 +71,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   ├── DbContext.tsx            # React context wrapping dbClient
 │   │   └── SettingsPage.tsx         # Appearance, AI & NanoGPT, Storage & Database Safety
 │   ├── core/
-│   │   ├── db/                      # SQLite WASM worker, v1 schema, migrations, tabLock, storage
+│   │   ├── db/                      # SQLite WASM worker, v1/v2 schema, migrations, branches, tabLock, storage
 │   │   ├── media/                   # OPFS content-addressed store, SHA-256, WebP thumbnails
 │   │   ├── ai/                      # NanoGPT client, SSE parser, device-local settings
 │   │   ├── theme/                   # 5 literary skins (Light/Dark), scale/font persistence
@@ -83,13 +83,13 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   ├── wands/                   # Universal AI Wand (Create / Edit / Base On)
 │   │   ├── knowledge/               # Competing Truth & Perspectives (objective/faction/region/character)
 │   │   ├── atlas/                   # Interactive maps, layers, pins, pointer/stylus strokes, MapModal, PinPopover
-│   │   ├── timeline/                # Phase 3 (ChroniclePage placeholder)
-│   │   ├── relations/               # Phase 3
+│   │   ├── timeline/                # ChroniclePage, Eras, Events, BranchManagerModal (Fork/Diff/Merge/Archive)
+│   │   ├── relations/               # DiplomacyWeb, FamilyTreeView, EntityRelationsPanel, Gap-Spotter
 │   │   ├── dropin/                  # Phase 4
 │   │   ├── play/                    # Phase 4 (PlayPage placeholder)
 │   │   └── memory/                  # Phase 4
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer, ProposalSheet
-└── tests/                           # Vitest suites (13 files, 36 tests)
+└── tests/                           # Vitest suites (15 files, 44 tests)
 ```
 
 ---
@@ -115,11 +115,15 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 
 ### 5.3 Public API (`src/core/db/index.ts`)
 - `dbClient` (`DbClient`): `init()`, `retry()`, `requestPersistence()`, `query<T>(sql, bind?)`, `exec(sql, bind?)`, `batch(statements)`, `getKv(key)`, `setKv(key, value)`, `getState()`, `subscribe(listener)`, `close()`.
-- `applyMigrations(runner)`, `MIGRATIONS`, `SCHEMA_VERSION`, `MIGRATION_V1_SQL`.
+- `applyMigrations(runner)`, `MIGRATIONS`, `SCHEMA_VERSION` (`2`), `MIGRATION_V1_SQL`, `MIGRATION_V2_SQL`.
+- `buildBranchLineage()`, `getBranchLineage()`, `getBranchLineageByBranchId()`, `resolveBranchedRows()`, `resolveRootId()`, `buildInPlaceholders()` (`src/core/db/branches.ts`).
 
 ---
 
-## 6. v1 Relational SQLite Schema (`SCHEMA_VERSION = 1`)
+## 6. Relational SQLite Schema (`SCHEMA_VERSION = 2`)
+
+- **v1:** 19 tables (`schema_migrations`, `app_kv`, `worlds`, `timeline_branches`, `media_assets`, `entities`, `entities_fts` + triggers, `eras`, `maps`, `map_layers`, `map_pins`, `map_strokes`, `events`, `entity_perspectives`, `relationships`, `play_sessions`, `play_messages`, `living_memory_states`, `canon_proposals`).
+- **v2 (`MIGRATION_V2_SQL`):** Adds copy-on-write override and soft-delete columns + indexes (`overrides_pin_id`, `overrides_stroke_id`, `overrides_era_id`, `overrides_event_id`, `overrides_relationship_id`, `overrides_perspective_id`, and `is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1))`) to `map_pins`, `map_strokes`, `eras`, `events`, `relationships`, and `entity_perspectives` (`entities` already has `overrides_entity_id` and `is_deleted`).
 
 All 19 tables in `src/core/db/schema.ts`:
 
@@ -211,8 +215,17 @@ All 19 tables in `src/core/db/schema.ts`:
 
 ---
 
+## 9D. Phase 3 — The Chronicle, Branching & Relations
+- **Branch Query Rule & Copy-on-Write (`src/core/db/branches.ts`):** `buildBranchLineage()` walks `parent_branch_id` with a cycle guard and computes each ancestor's `effectiveCutoffOrder = min(fork_date_order)`. `resolveBranchedRows()` merges ancestor rows up to `effectiveCutoffOrder` with child overrides and tombstones (`is_deleted = 1`). All edits/deletes of ancestor rows inside an active branch use Copy-on-Write overrides/tombstones (`entities`, `eras`, `events`, `map_pins`, `map_strokes`, `relationships`, `entity_perspectives`), leaving `Main Canon` untouched until explicit merge.
+- **Global Branch State (`src/modules/worlds/`, `src/app/AppShell.tsx`):** `WorldContext` exposes `branches`, `activeBranch`, `selectBranch()`, and `refreshBranches()`, persisting `active_branch_id:<worldId>` in `app_kv`. `AppShell` displays a branch switcher and an alternate-timeline notice banner when viewing non-canon branches.
+- **Branch-Aware Modules:** `entities` (`listEntities`, `getEntity`, `searchEntitiesFts`, `listBacklinks`), `wands` (`branchName`/`branchSummary` context), `knowledge` (`PerspectivesPanel`), and `atlas` (`listMapPins`, `listMapStrokes`, `listErasForAtlas`, `searchAtlas`, `PinPopover` `validFromOrder`/`validToOrder` + `Chronicle` link, and `AtlasPage` `?date=`/`?era=` filtering) all enforce the Branch Query Rule.
+- **Timeline & Merge (`src/modules/timeline/`):** `ChroniclePage` provides `Timeline` and `Relations` tabs, Era/Track lanes, and a Date Scrubber (`/atlas?date=<n>`). `BranchManagerModal` supports `forkBranch()`, `computeBranchDiff()`, atomic `mergeBranch()` (via `dbClient.batch` remapping FKs and `participant_entity_ids_json`, updating FTS5 via triggers, and marking the branch `merged`), `archiveBranch()`, `restoreBranch()`, and `deleteBranch()` with `Main Canon` protected.
+- **Two-Way Relationships (`src/modules/relations/`):** `DiplomacyWeb` (interactive SVG node-link graph), `FamilyTreeView` (`bio`, `half`, `adopted`, `spouse` bloodlines), `EntityRelationsPanel` (embedded in `WikiPage`), and Gap-Spotter with user-initiated AI *"Collide these"* drafting into `RelationshipModal` (`-100..+100` asymmetric scores).
+
+---
+
 ## 10. Planned Signature Systems (Phases 1–5 Contracts)
-- **Branch Query Rule (Phase 3):** Queries against a branch read ancestor rows up to `fork_date_order`, plus the branch's own overrides (`overrides_entity_id`) and additions, respecting `is_deleted`. `Main Canon` is never mutated until explicit merge.
+- **Branch Query Rule (Phase 3 — Implemented):** Queries against a branch read ancestor rows up to `fork_date_order`, plus the branch's own overrides (`overrides_*_id`) and additions, respecting `is_deleted`. `Main Canon` is never mutated until explicit merge.
 - **AI Context Scaling (Phase 4):** (1) Always-on `world_spine` + (2) 2-sentence `Index Card` summaries + (3) Graph Neighborhood `Zoom Lens` + (4) Two-Step `"Librarian"` retrieval filtered strictly by **Branch + Era + Perspective**.
 - **Two-Lane Cloudflare R2 Sync (Phase 5):**
   - Lane 1 (`world_ledger_v1.json`): structured DB/text snapshot with ETag concurrency + optional AES-256-GCM passphrase encryption.
@@ -224,7 +237,7 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 13 files, 36 tests
+npm test          # Vitest: 15 files, 44 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 
@@ -243,6 +256,8 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/worlds.calendar.test.ts` | Custom calendar JSON parsing & malformed fallback |
 | `tests/atlas.geometry.test.ts` | Stroke point serialization/simplification, SVG paths, aspect-ratio ruler distance, breadcrumbs/cycle guard, era/layer visibility, viewport zoom |
 | `tests/atlas.repository.test.ts` | Atomic map + 4 default layers creation, nested child maps, pin/stroke CRUD, deletion cascades, and `searchAtlas` (`node:sqlite`) |
+| `tests/branches.isolation.test.ts` | Multi-level branch lineage cutoffs, entity/FTS5/backlink/spatial/era/event/perspective CoW isolation, `Main Canon` protection, branch discard, diff, and atomic merge (`node:sqlite`) |
+| `tests/relations.test.ts` | Score clamping, sentiment mapping, circular layout, Gap-Spotter, asymmetric two-way relationships, and branch CoW isolation (`node:sqlite`) |
 
 ---
 

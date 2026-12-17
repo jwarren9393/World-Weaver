@@ -50,6 +50,8 @@ export interface MapPinRecord {
   mapId: string;
   layerId: string;
   branchId: string;
+  overridesPinId: string | null;
+  isDeleted: boolean;
   entityId: string | null;
   linkedChildMapId: string | null;
   xNorm: number;
@@ -65,6 +67,8 @@ export interface MapStrokeRecord {
   mapId: string;
   layerId: string;
   branchId: string;
+  overridesStrokeId: string | null;
+  isDeleted: boolean;
   tool: StrokeTool;
   color: string;
   strokeWidth: number;

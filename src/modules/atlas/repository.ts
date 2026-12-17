@@ -1,4 +1,13 @@
-import { dbClient, type BatchStatement, type SqlRow, type SqlValue } from '../../core/db';
+import {
+  buildInPlaceholders,
+  dbClient,
+  getBranchLineage,
+  getBranchLineageByBranchId,
+  resolveBranchedRows,
+  type BatchStatement,
+  type SqlRow,
+  type SqlValue,
+} from '../../core/db';
 import { clampNorm, parseStrokePoints, serializeStrokePoints } from './geometry';
 import {
   DEFAULT_MAP_HEIGHT,
@@ -52,6 +61,8 @@ function mapPinRow(row: SqlRow): MapPinRecord {
     mapId: String(row['map_id'] ?? ''),
     layerId: String(row['layer_id'] ?? ''),
     branchId: String(row['branch_id'] ?? ''),
+    overridesPinId: typeof row['overrides_pin_id'] === 'string' ? row['overrides_pin_id'] : null,
+    isDeleted: Number(row['is_deleted'] ?? 0) === 1,
     entityId: typeof row['entity_id'] === 'string' ? row['entity_id'] : null,
     linkedChildMapId:
       typeof row['linked_child_map_id'] === 'string' ? row['linked_child_map_id'] : null,
@@ -70,6 +81,9 @@ function mapStrokeRow(row: SqlRow): MapStrokeRecord {
     mapId: String(row['map_id'] ?? ''),
     layerId: String(row['layer_id'] ?? ''),
     branchId: String(row['branch_id'] ?? ''),
+    overridesStrokeId:
+      typeof row['overrides_stroke_id'] === 'string' ? row['overrides_stroke_id'] : null,
+    isDeleted: Number(row['is_deleted'] ?? 0) === 1,
     tool: (row['tool'] as StrokeTool) ?? 'freehand',
     color: String(row['color'] ?? '#8c6239'),
     strokeWidth: Number(row['stroke_width'] ?? 2),
@@ -81,11 +95,18 @@ function mapStrokeRow(row: SqlRow): MapStrokeRecord {
   };
 }
 
-function mapEraRow(row: SqlRow): AtlasEraRecord {
+interface InternalAtlasEraRow extends AtlasEraRecord {
+  overridesEraId: string | null;
+  isDeleted: boolean;
+}
+
+function mapEraRow(row: SqlRow): InternalAtlasEraRow {
   return {
     id: String(row['id'] ?? ''),
     worldId: String(row['world_id'] ?? ''),
     branchId: String(row['branch_id'] ?? ''),
+    overridesEraId: typeof row['overrides_era_id'] === 'string' ? row['overrides_era_id'] : null,
+    isDeleted: Number(row['is_deleted'] ?? 0) === 1,
     name: String(row['name'] ?? ''),
     startOrder: Number(row['start_order'] ?? 0),
     endOrder: typeof row['end_order'] === 'number' ? row['end_order'] : null,
@@ -289,11 +310,22 @@ export async function deleteMapLayer(layerId: string): Promise<void> {
 // --- Pins ---
 
 export async function listMapPins(mapId: string, branchId: string): Promise<MapPinRecord[]> {
+  const lineage = await getBranchLineageByBranchId(branchId, (s, b) => dbClient.query(s, b));
+  if (lineage.length === 0) return [];
+  const branchIds = lineage.map((n) => n.id);
+  const placeholders = buildInPlaceholders(branchIds.length);
+
   const rows = await dbClient.query(
-    'SELECT * FROM map_pins WHERE map_id = ? AND branch_id = ? ORDER BY rowid ASC',
-    [mapId, branchId],
+    `SELECT * FROM map_pins WHERE map_id = ? AND branch_id IN (${placeholders}) ORDER BY rowid ASC`,
+    [mapId, ...branchIds],
   );
-  return rows.map(mapPinRow);
+  return resolveBranchedRows(rows.map(mapPinRow), lineage, {
+    getId: (r) => r.id,
+    getBranchId: (r) => r.branchId,
+    getOverridesId: (r) => r.overridesPinId,
+    isDeleted: (r) => r.isDeleted,
+    getOrderValue: (r) => r.validFromOrder,
+  });
 }
 
 export async function createMapPin(input: CreateMapPinInput): Promise<MapPinRecord> {
@@ -305,8 +337,8 @@ export async function createMapPin(input: CreateMapPinInput): Promise<MapPinReco
 
   await dbClient.exec(
     `INSERT INTO map_pins
-     (id, map_id, layer_id, branch_id, entity_id, linked_child_map_id, x_norm, y_norm, icon, label, valid_from_order, valid_to_order)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     (id, map_id, layer_id, branch_id, overrides_pin_id, is_deleted, entity_id, linked_child_map_id, x_norm, y_norm, icon, label, valid_from_order, valid_to_order)
+     VALUES (?, ?, ?, ?, NULL, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       input.mapId,
@@ -328,6 +360,8 @@ export async function createMapPin(input: CreateMapPinInput): Promise<MapPinReco
     mapId: input.mapId,
     layerId: input.layerId,
     branchId: input.branchId,
+    overridesPinId: null,
+    isDeleted: false,
     entityId: input.entityId ?? null,
     linkedChildMapId: input.linkedChildMapId ?? null,
     xNorm,
@@ -342,6 +376,7 @@ export async function createMapPin(input: CreateMapPinInput): Promise<MapPinReco
 export async function updateMapPin(
   pinId: string,
   patch: UpdateMapPinInput,
+  activeBranchId?: string,
 ): Promise<MapPinRecord | null> {
   const rows = await dbClient.query('SELECT * FROM map_pins WHERE id = ? LIMIT 1', [pinId]);
   const existing = rows[0] ? mapPinRow(rows[0]) : null;
@@ -358,6 +393,86 @@ export async function updateMapPin(
   const nextFrom =
     patch.validFromOrder !== undefined ? patch.validFromOrder : existing.validFromOrder;
   const nextTo = patch.validToOrder !== undefined ? patch.validToOrder : existing.validToOrder;
+
+  if (activeBranchId && existing.branchId !== activeBranchId) {
+    const rootId = existing.overridesPinId ?? existing.id;
+    const overrideRows = await dbClient.query(
+      'SELECT * FROM map_pins WHERE branch_id = ? AND overrides_pin_id = ? LIMIT 1',
+      [activeBranchId, rootId],
+    );
+    const existingOverride = overrideRows[0] ? mapPinRow(overrideRows[0]) : null;
+
+    if (existingOverride) {
+      await dbClient.exec(
+        `UPDATE map_pins
+         SET is_deleted = 0, layer_id = ?, entity_id = ?, linked_child_map_id = ?, x_norm = ?, y_norm = ?, icon = ?, label = ?, valid_from_order = ?, valid_to_order = ?
+         WHERE id = ?`,
+        [
+          nextLayerId,
+          nextEntityId,
+          nextChildMapId,
+          nextX,
+          nextY,
+          nextIcon,
+          nextLabel,
+          nextFrom,
+          nextTo,
+          existingOverride.id,
+        ],
+      );
+      return {
+        ...existingOverride,
+        isDeleted: false,
+        layerId: nextLayerId,
+        entityId: nextEntityId,
+        linkedChildMapId: nextChildMapId,
+        xNorm: nextX,
+        yNorm: nextY,
+        icon: nextIcon,
+        label: nextLabel,
+        validFromOrder: nextFrom,
+        validToOrder: nextTo,
+      };
+    }
+
+    const overrideId = crypto.randomUUID();
+    await dbClient.exec(
+      `INSERT INTO map_pins
+       (id, map_id, layer_id, branch_id, overrides_pin_id, is_deleted, entity_id, linked_child_map_id, x_norm, y_norm, icon, label, valid_from_order, valid_to_order)
+       VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        overrideId,
+        existing.mapId,
+        nextLayerId,
+        activeBranchId,
+        rootId,
+        nextEntityId,
+        nextChildMapId,
+        nextX,
+        nextY,
+        nextIcon,
+        nextLabel,
+        nextFrom,
+        nextTo,
+      ],
+    );
+    return {
+      id: overrideId,
+      mapId: existing.mapId,
+      layerId: nextLayerId,
+      branchId: activeBranchId,
+      overridesPinId: rootId,
+      isDeleted: false,
+      entityId: nextEntityId,
+      linkedChildMapId: nextChildMapId,
+      xNorm: nextX,
+      yNorm: nextY,
+      icon: nextIcon,
+      label: nextLabel,
+      validFromOrder: nextFrom,
+      validToOrder: nextTo,
+    };
+  }
 
   await dbClient.exec(
     `UPDATE map_pins
@@ -391,18 +506,75 @@ export async function updateMapPin(
   };
 }
 
-export async function deleteMapPin(pinId: string): Promise<void> {
+export async function deleteMapPin(pinId: string, activeBranchId?: string): Promise<void> {
+  const rows = await dbClient.query('SELECT * FROM map_pins WHERE id = ? LIMIT 1', [pinId]);
+  const existing = rows[0] ? mapPinRow(rows[0]) : null;
+  if (!existing) return;
+
+  if (activeBranchId && existing.branchId !== activeBranchId) {
+    const rootId = existing.overridesPinId ?? existing.id;
+    const overrideRows = await dbClient.query(
+      'SELECT id FROM map_pins WHERE branch_id = ? AND overrides_pin_id = ? LIMIT 1',
+      [activeBranchId, rootId],
+    );
+    const existingOverrideId =
+      typeof overrideRows[0]?.['id'] === 'string' ? overrideRows[0]['id'] : null;
+
+    if (existingOverrideId) {
+      await dbClient.exec('UPDATE map_pins SET is_deleted = 1 WHERE id = ?', [existingOverrideId]);
+      return;
+    }
+
+    await dbClient.exec(
+      `INSERT INTO map_pins
+       (id, map_id, layer_id, branch_id, overrides_pin_id, is_deleted, entity_id, linked_child_map_id, x_norm, y_norm, icon, label, valid_from_order, valid_to_order)
+       VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        crypto.randomUUID(),
+        existing.mapId,
+        existing.layerId,
+        activeBranchId,
+        rootId,
+        existing.entityId,
+        existing.linkedChildMapId,
+        existing.xNorm,
+        existing.yNorm,
+        existing.icon,
+        existing.label,
+        existing.validFromOrder,
+        existing.validToOrder,
+      ],
+    );
+    return;
+  }
+
+  if (existing.overridesPinId !== null) {
+    await dbClient.exec('UPDATE map_pins SET is_deleted = 1 WHERE id = ?', [pinId]);
+    return;
+  }
+
   await dbClient.exec('DELETE FROM map_pins WHERE id = ?', [pinId]);
 }
 
 // --- Strokes ---
 
 export async function listMapStrokes(mapId: string, branchId: string): Promise<MapStrokeRecord[]> {
+  const lineage = await getBranchLineageByBranchId(branchId, (s, b) => dbClient.query(s, b));
+  if (lineage.length === 0) return [];
+  const branchIds = lineage.map((n) => n.id);
+  const placeholders = buildInPlaceholders(branchIds.length);
+
   const rows = await dbClient.query(
-    'SELECT * FROM map_strokes WHERE map_id = ? AND branch_id = ? ORDER BY rowid ASC',
-    [mapId, branchId],
+    `SELECT * FROM map_strokes WHERE map_id = ? AND branch_id IN (${placeholders}) ORDER BY rowid ASC`,
+    [mapId, ...branchIds],
   );
-  return rows.map(mapStrokeRow);
+  return resolveBranchedRows(rows.map(mapStrokeRow), lineage, {
+    getId: (r) => r.id,
+    getBranchId: (r) => r.branchId,
+    getOverridesId: (r) => r.overridesStrokeId,
+    isDeleted: (r) => r.isDeleted,
+    getOrderValue: (r) => r.validFromOrder,
+  });
 }
 
 export async function createMapStroke(input: CreateMapStrokeInput): Promise<MapStrokeRecord> {
@@ -421,8 +593,8 @@ export async function createMapStroke(input: CreateMapStrokeInput): Promise<MapS
 
   await dbClient.exec(
     `INSERT INTO map_strokes
-     (id, map_id, layer_id, branch_id, tool, color, stroke_width, fill_opacity, points_json, label, valid_from_order, valid_to_order)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     (id, map_id, layer_id, branch_id, overrides_stroke_id, is_deleted, tool, color, stroke_width, fill_opacity, points_json, label, valid_from_order, valid_to_order)
+     VALUES (?, ?, ?, ?, NULL, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       input.mapId,
@@ -444,6 +616,8 @@ export async function createMapStroke(input: CreateMapStrokeInput): Promise<MapS
     mapId: input.mapId,
     layerId: input.layerId,
     branchId: input.branchId,
+    overridesStrokeId: null,
+    isDeleted: false,
     tool: input.tool,
     color,
     strokeWidth,
@@ -458,6 +632,7 @@ export async function createMapStroke(input: CreateMapStrokeInput): Promise<MapS
 export async function updateMapStroke(
   strokeId: string,
   patch: UpdateMapStrokeInput,
+  activeBranchId?: string,
 ): Promise<MapStrokeRecord | null> {
   const rows = await dbClient.query('SELECT * FROM map_strokes WHERE id = ? LIMIT 1', [strokeId]);
   const existing = rows[0] ? mapStrokeRow(rows[0]) : null;
@@ -481,6 +656,84 @@ export async function updateMapStroke(
   const nextFrom =
     patch.validFromOrder !== undefined ? patch.validFromOrder : existing.validFromOrder;
   const nextTo = patch.validToOrder !== undefined ? patch.validToOrder : existing.validToOrder;
+
+  if (activeBranchId && existing.branchId !== activeBranchId) {
+    const rootId = existing.overridesStrokeId ?? existing.id;
+    const overrideRows = await dbClient.query(
+      'SELECT * FROM map_strokes WHERE branch_id = ? AND overrides_stroke_id = ? LIMIT 1',
+      [activeBranchId, rootId],
+    );
+    const existingOverride = overrideRows[0] ? mapStrokeRow(overrideRows[0]) : null;
+
+    if (existingOverride) {
+      await dbClient.exec(
+        `UPDATE map_strokes
+         SET is_deleted = 0, layer_id = ?, color = ?, stroke_width = ?, fill_opacity = ?, points_json = ?, label = ?, valid_from_order = ?, valid_to_order = ?
+         WHERE id = ?`,
+        [
+          nextLayerId,
+          nextColor,
+          nextWidth,
+          nextFill,
+          nextPointsJson,
+          nextLabel,
+          nextFrom,
+          nextTo,
+          existingOverride.id,
+        ],
+      );
+      return {
+        ...existingOverride,
+        isDeleted: false,
+        layerId: nextLayerId,
+        color: nextColor,
+        strokeWidth: nextWidth,
+        fillOpacity: nextFill,
+        points: parseStrokePoints(nextPointsJson),
+        label: nextLabel,
+        validFromOrder: nextFrom,
+        validToOrder: nextTo,
+      };
+    }
+
+    const overrideId = crypto.randomUUID();
+    await dbClient.exec(
+      `INSERT INTO map_strokes
+       (id, map_id, layer_id, branch_id, overrides_stroke_id, is_deleted, tool, color, stroke_width, fill_opacity, points_json, label, valid_from_order, valid_to_order)
+       VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        overrideId,
+        existing.mapId,
+        nextLayerId,
+        activeBranchId,
+        rootId,
+        existing.tool,
+        nextColor,
+        nextWidth,
+        nextFill,
+        nextPointsJson,
+        nextLabel,
+        nextFrom,
+        nextTo,
+      ],
+    );
+    return {
+      id: overrideId,
+      mapId: existing.mapId,
+      layerId: nextLayerId,
+      branchId: activeBranchId,
+      overridesStrokeId: rootId,
+      isDeleted: false,
+      tool: existing.tool,
+      color: nextColor,
+      strokeWidth: nextWidth,
+      fillOpacity: nextFill,
+      points: parseStrokePoints(nextPointsJson),
+      label: nextLabel,
+      validFromOrder: nextFrom,
+      validToOrder: nextTo,
+    };
+  }
 
   await dbClient.exec(
     `UPDATE map_strokes
@@ -512,7 +765,55 @@ export async function updateMapStroke(
   };
 }
 
-export async function deleteMapStroke(strokeId: string): Promise<void> {
+export async function deleteMapStroke(strokeId: string, activeBranchId?: string): Promise<void> {
+  const rows = await dbClient.query('SELECT * FROM map_strokes WHERE id = ? LIMIT 1', [strokeId]);
+  const existing = rows[0] ? mapStrokeRow(rows[0]) : null;
+  if (!existing) return;
+
+  if (activeBranchId && existing.branchId !== activeBranchId) {
+    const rootId = existing.overridesStrokeId ?? existing.id;
+    const overrideRows = await dbClient.query(
+      'SELECT id FROM map_strokes WHERE branch_id = ? AND overrides_stroke_id = ? LIMIT 1',
+      [activeBranchId, rootId],
+    );
+    const existingOverrideId =
+      typeof overrideRows[0]?.['id'] === 'string' ? overrideRows[0]['id'] : null;
+
+    if (existingOverrideId) {
+      await dbClient.exec('UPDATE map_strokes SET is_deleted = 1 WHERE id = ?', [
+        existingOverrideId,
+      ]);
+      return;
+    }
+
+    await dbClient.exec(
+      `INSERT INTO map_strokes
+       (id, map_id, layer_id, branch_id, overrides_stroke_id, is_deleted, tool, color, stroke_width, fill_opacity, points_json, label, valid_from_order, valid_to_order)
+       VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        crypto.randomUUID(),
+        existing.mapId,
+        existing.layerId,
+        activeBranchId,
+        rootId,
+        existing.tool,
+        existing.color,
+        existing.strokeWidth,
+        existing.fillOpacity,
+        serializeStrokePoints(existing.points),
+        existing.label,
+        existing.validFromOrder,
+        existing.validToOrder,
+      ],
+    );
+    return;
+  }
+
+  if (existing.overridesStrokeId !== null) {
+    await dbClient.exec('UPDATE map_strokes SET is_deleted = 1 WHERE id = ?', [strokeId]);
+    return;
+  }
+
   await dbClient.exec('DELETE FROM map_strokes WHERE id = ?', [strokeId]);
 }
 
@@ -522,11 +823,26 @@ export async function listErasForAtlas(
   worldId: string,
   branchId: string,
 ): Promise<AtlasEraRecord[]> {
+  const lineage = await getBranchLineage(worldId, branchId, (s, b) => dbClient.query(s, b));
+  if (lineage.length === 0) return [];
+  const branchIds = lineage.map((n) => n.id);
+  const placeholders = buildInPlaceholders(branchIds.length);
+
   const rows = await dbClient.query(
-    'SELECT * FROM eras WHERE world_id = ? AND branch_id = ? ORDER BY start_order ASC',
-    [worldId, branchId],
+    `SELECT * FROM eras WHERE world_id = ? AND branch_id IN (${placeholders}) ORDER BY start_order ASC`,
+    [worldId, ...branchIds],
   );
-  return rows.map(mapEraRow);
+  const resolved = resolveBranchedRows(rows.map(mapEraRow), lineage, {
+    getId: (r) => r.id,
+    getBranchId: (r) => r.branchId,
+    getOverridesId: (r) => r.overridesEraId,
+    isDeleted: (r) => r.isDeleted,
+    getOrderValue: (r) => r.startOrder,
+  });
+
+  return resolved
+    .map(({ overridesEraId: _o, isDeleted: _d, ...rest }) => rest)
+    .sort((a, b) => a.startOrder - b.startOrder);
 }
 
 // --- Search (Ctrl/Cmd + K) ---
@@ -539,6 +855,11 @@ export async function searchAtlas(
   const trimmed = rawQuery.trim();
   if (!trimmed) return [];
   const like = `%${trimmed}%`;
+  const lowerNeedle = trimmed.toLowerCase();
+
+  const lineage = await getBranchLineage(worldId, branchId, (s, b) => dbClient.query(s, b));
+  const branchIds = lineage.map((n) => n.id);
+  const placeholders = buildInPlaceholders(branchIds.length);
 
   const [mapRows, pinRows] = await Promise.all([
     dbClient.query(
@@ -549,16 +870,35 @@ export async function searchAtlas(
        LIMIT 15`,
       [worldId, like],
     ),
-    dbClient.query(
-      `SELECT p.id, p.map_id, p.label, p.icon, m.title AS map_title
-       FROM map_pins p
-       JOIN maps m ON m.id = p.map_id
-       WHERE m.world_id = ? AND p.branch_id = ? AND p.label LIKE ? COLLATE NOCASE
-       ORDER BY p.label COLLATE NOCASE ASC
-       LIMIT 20`,
-      [worldId, branchId, like],
-    ),
+    branchIds.length > 0
+      ? dbClient.query(
+          `SELECT p.*, m.title AS map_title
+           FROM map_pins p
+           JOIN maps m ON m.id = p.map_id
+           WHERE m.world_id = ? AND p.branch_id IN (${placeholders})`,
+          [worldId, ...branchIds],
+        )
+      : Promise.resolve<SqlRow[]>([]),
   ]);
+
+  const mapTitleById = new Map<string, string>();
+  const mappedPins: MapPinRecord[] = [];
+  for (const row of pinRows) {
+    const pin = mapPinRow(row);
+    mappedPins.push(pin);
+    mapTitleById.set(pin.mapId, String(row['map_title'] ?? ''));
+  }
+
+  const resolvedPins = resolveBranchedRows(mappedPins, lineage, {
+    getId: (r) => r.id,
+    getBranchId: (r) => r.branchId,
+    getOverridesId: (r) => r.overridesPinId,
+    isDeleted: (r) => r.isDeleted,
+    getOrderValue: (r) => r.validFromOrder,
+  })
+    .filter((p) => p.label.toLowerCase().includes(lowerNeedle))
+    .sort((a, b) => a.label.localeCompare(b.label))
+    .slice(0, 20);
 
   const hits: AtlasSearchHit[] = [];
 
@@ -576,16 +916,13 @@ export async function searchAtlas(
     });
   }
 
-  for (const row of pinRows) {
-    const id = String(row['id'] ?? '');
-    const mapId = String(row['map_id'] ?? '');
-    const label = String(row['label'] ?? '');
-    const mapTitle = String(row['map_title'] ?? '');
+  for (const pin of resolvedPins) {
+    const mapTitle = mapTitleById.get(pin.mapId) ?? '';
     hits.push({
       kind: 'pin',
-      id,
-      mapId,
-      title: label || 'Unnamed Pin',
+      id: pin.id,
+      mapId: pin.mapId,
+      title: pin.label || 'Unnamed Pin',
       subtitle: `Pin on ${mapTitle}`,
     });
   }

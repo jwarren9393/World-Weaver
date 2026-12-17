@@ -1,4 +1,4 @@
-import { MIGRATION_V1_SQL, SCHEMA_VERSION } from './schema';
+import { MIGRATION_V1_SQL, MIGRATION_V2_SQL, SCHEMA_VERSION } from './schema';
 
 export interface Migration {
   version: number;
@@ -8,9 +8,14 @@ export interface Migration {
 
 export const MIGRATIONS: readonly Migration[] = [
   {
-    version: SCHEMA_VERSION,
+    version: 1,
     name: 'v1_initial_4d_world_schema',
     sql: MIGRATION_V1_SQL,
+  },
+  {
+    version: SCHEMA_VERSION,
+    name: 'v2_branch_overrides_and_soft_deletes',
+    sql: MIGRATION_V2_SQL,
   },
 ];
 

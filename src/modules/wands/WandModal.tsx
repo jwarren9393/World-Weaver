@@ -16,6 +16,8 @@ export interface WandModalProps {
   worldName: string;
   worldSpine: string;
   genreTone: string;
+  branchName?: string;
+  branchSummary?: string;
   entityTypes: EntityTypeOption[];
   entities: WandEntitySnapshot[];
   activeEntity: WandEntitySnapshot | null;
@@ -29,6 +31,8 @@ export function WandModal({
   worldName,
   worldSpine,
   genreTone,
+  branchName,
+  branchSummary,
   entityTypes,
   entities,
   activeEntity,
@@ -95,6 +99,8 @@ export function WandModal({
           worldName,
           worldSpine,
           genreTone,
+          branchName,
+          branchSummary,
           targetEntityType: selectedTypeObj?.value ?? 'character',
           targetFieldKeys: selectedTypeObj?.fieldKeys ?? [],
           instruction,

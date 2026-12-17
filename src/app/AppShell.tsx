@@ -4,6 +4,7 @@ import {
   BookOpen,
   Compass,
   Feather,
+  GitBranch,
   Globe,
   NotebookPen,
   Plus,
@@ -48,9 +49,11 @@ export function AppShell(): React.JSX.Element {
   const { state: dbState, retry } = useDb();
   const {
     worlds,
+    branches,
     activeWorld,
     activeBranch,
     selectWorld,
+    selectBranch,
     createWorld,
     updateWorld,
     deleteWorld,
@@ -204,6 +207,41 @@ export function AppShell(): React.JSX.Element {
               </Button>
             )}
 
+            {activeWorld && branches.length > 0 && (
+              <div
+                className={`flex items-center gap-1 rounded-xl border px-2 py-1 ${
+                  activeBranch && activeBranch.status !== 'canon'
+                    ? 'border-[var(--ww-accent)]/60 bg-[var(--ww-accent)]/10 text-[var(--ww-accent)]'
+                    : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text)]'
+                }`}
+                title="Active Timeline Branch"
+              >
+                <GitBranch className="h-3.5 w-3.5 shrink-0 text-[var(--ww-accent)]" />
+                <select
+                  aria-label="Active timeline branch"
+                  value={activeBranch?.id ?? ''}
+                  onChange={(e) => void selectBranch(e.target.value)}
+                  className="max-w-[120px] bg-transparent text-xs font-medium focus:outline-none sm:max-w-[170px]"
+                >
+                  {[...branches]
+                    .sort((a, b) => {
+                      const rank = (s: string) => (s === 'canon' ? 0 : s === 'active' ? 1 : 2);
+                      return rank(a.status) - rank(b.status);
+                    })
+                    .map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                        {b.status === 'merged'
+                          ? ' (merged)'
+                          : b.status === 'archived'
+                            ? ' (archived)'
+                            : ''}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+
             <Button
               size="sm"
               variant="secondary"
@@ -253,6 +291,29 @@ export function AppShell(): React.JSX.Element {
               <Button size="sm" onClick={() => void retry()}>
                 Retry
               </Button>
+            </div>
+          )}
+
+          {activeBranch && activeBranch.status !== 'canon' && (
+            <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--ww-accent)]/40 bg-[var(--ww-accent)]/10 px-4 py-2 text-xs">
+              <div className="flex items-center gap-2">
+                <GitBranch className="h-3.5 w-3.5 shrink-0 text-[var(--ww-accent)]" />
+                <span>
+                  Viewing alternate timeline: <strong>{activeBranch.name}</strong> — Main Canon is unchanged until you merge.
+                </span>
+              </div>
+              {branches.find((b) => b.status === 'canon') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const canon = branches.find((b) => b.status === 'canon');
+                    if (canon) void selectBranch(canon.id);
+                  }}
+                  className="font-medium text-[var(--ww-accent)] hover:underline cursor-pointer"
+                >
+                  Return to Main Canon
+                </button>
+              )}
             </div>
           )}
 

@@ -16,6 +16,8 @@ export interface WandGenerateParams {
   worldName: string;
   worldSpine: string;
   genreTone: string;
+  branchName?: string;
+  branchSummary?: string;
   targetEntityType: string;
   targetFieldKeys: string[];
   instruction: string;

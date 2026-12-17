@@ -8,6 +8,8 @@ describe('Universal AI Wand', () => {
       worldName: 'Aethelgard',
       worldSpine: 'Magic costs memory.',
       genreTone: 'Melancholy fantasy',
+      branchName: 'What if the Guild Fell?',
+      branchSummary: 'The Iron Guild collapsed in 310.',
       targetEntityType: 'character',
       targetFieldKeys: ['appearance', 'personality'],
       instruction: 'Create a memory-broker.',
@@ -15,6 +17,7 @@ describe('Universal AI Wand', () => {
 
     expect(msgs).toHaveLength(2);
     expect(msgs[0]?.content).toContain('Magic costs memory.');
+    expect(msgs[0]?.content).toContain('What if the Guild Fell?');
     expect(msgs[1]?.content).toContain('Create a memory-broker.');
   });
 

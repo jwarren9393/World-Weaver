@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const MIGRATION_V1_SQL = `
 PRAGMA foreign_keys = ON;
@@ -298,4 +298,30 @@ CREATE INDEX IF NOT EXISTS idx_relationships_target ON relationships(world_id, b
 CREATE INDEX IF NOT EXISTS idx_play_sessions_world_branch ON play_sessions(world_id, branch_id);
 CREATE INDEX IF NOT EXISTS idx_play_messages_session_order ON play_messages(session_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_canon_proposals_world_status ON canon_proposals(world_id, status);
+`;
+
+export const MIGRATION_V2_SQL = `
+ALTER TABLE map_pins ADD COLUMN overrides_pin_id TEXT REFERENCES map_pins(id) ON DELETE SET NULL;
+ALTER TABLE map_pins ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1));
+CREATE INDEX IF NOT EXISTS idx_map_pins_overrides ON map_pins(overrides_pin_id);
+
+ALTER TABLE map_strokes ADD COLUMN overrides_stroke_id TEXT REFERENCES map_strokes(id) ON DELETE SET NULL;
+ALTER TABLE map_strokes ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1));
+CREATE INDEX IF NOT EXISTS idx_map_strokes_overrides ON map_strokes(overrides_stroke_id);
+
+ALTER TABLE eras ADD COLUMN overrides_era_id TEXT REFERENCES eras(id) ON DELETE SET NULL;
+ALTER TABLE eras ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1));
+CREATE INDEX IF NOT EXISTS idx_eras_overrides ON eras(overrides_era_id);
+
+ALTER TABLE events ADD COLUMN overrides_event_id TEXT REFERENCES events(id) ON DELETE SET NULL;
+ALTER TABLE events ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1));
+CREATE INDEX IF NOT EXISTS idx_events_overrides ON events(overrides_event_id);
+
+ALTER TABLE relationships ADD COLUMN overrides_relationship_id TEXT REFERENCES relationships(id) ON DELETE SET NULL;
+ALTER TABLE relationships ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1));
+CREATE INDEX IF NOT EXISTS idx_relationships_overrides ON relationships(overrides_relationship_id);
+
+ALTER TABLE entity_perspectives ADD COLUMN overrides_perspective_id TEXT REFERENCES entity_perspectives(id) ON DELETE SET NULL;
+ALTER TABLE entity_perspectives ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1));
+CREATE INDEX IF NOT EXISTS idx_perspectives_overrides ON entity_perspectives(overrides_perspective_id);
 `;

@@ -1,4 +1,10 @@
-import { dbClient, type SqlRow } from '../../core/db';
+import {
+  buildInPlaceholders,
+  dbClient,
+  getBranchLineage,
+  resolveBranchedRows,
+  type SqlRow,
+} from '../../core/db';
 import type {
   CreateEntityInput,
   EntityRecord,
@@ -80,29 +86,45 @@ export async function listEntities(
   branchId: string,
   filters?: { entityType?: EntityType | 'all'; status?: EntityStatus | 'all' },
 ): Promise<EntityRecord[]> {
-  const clauses = ['world_id = ?', 'branch_id = ?', 'is_deleted = 0'];
-  const bind: Array<string | number> = [worldId, branchId];
-
-  if (filters?.entityType && filters.entityType !== 'all') {
-    clauses.push('entity_type = ?');
-    bind.push(filters.entityType);
-  }
-  if (filters?.status && filters.status !== 'all') {
-    clauses.push('status = ?');
-    bind.push(filters.status);
-  }
+  const lineage = await getBranchLineage(worldId, branchId, (s, b) => dbClient.query(s, b));
+  if (lineage.length === 0) return [];
+  const branchIds = lineage.map((n) => n.id);
+  const placeholders = buildInPlaceholders(branchIds.length);
 
   const rows = await dbClient.query(
-    `SELECT * FROM entities WHERE ${clauses.join(' AND ')} ORDER BY updated_at DESC, name ASC`,
-    bind,
+    `SELECT * FROM entities WHERE world_id = ? AND branch_id IN (${placeholders})`,
+    [worldId, ...branchIds],
   );
-  return rows.map(mapEntityRow);
+  const resolved = resolveBranchedRows(rows.map(mapEntityRow), lineage, {
+    getId: (r) => r.id,
+    getBranchId: (r) => r.branchId,
+    getOverridesId: (r) => r.overridesEntityId,
+    isDeleted: (r) => r.isDeleted,
+  });
+
+  return resolved
+    .filter((ent) => {
+      if (filters?.entityType && filters.entityType !== 'all' && ent.entityType !== filters.entityType) {
+        return false;
+      }
+      if (filters?.status && filters.status !== 'all' && ent.status !== filters.status) {
+        return false;
+      }
+      return true;
+    })
+    .sort((a, b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name));
 }
 
-export async function getEntity(id: string): Promise<EntityRecord | null> {
+export async function getEntity(id: string, branchId?: string): Promise<EntityRecord | null> {
   const rows = await dbClient.query('SELECT * FROM entities WHERE id = ? LIMIT 1', [id]);
   const first = rows[0];
-  return first ? mapEntityRow(first) : null;
+  if (!first) return null;
+  const direct = mapEntityRow(first);
+  if (!branchId) return direct;
+
+  const resolved = await listEntities(direct.worldId, branchId);
+  const rootId = direct.overridesEntityId ?? direct.id;
+  return resolved.find((e) => e.id === id || (e.overridesEntityId ?? e.id) === rootId) ?? null;
 }
 
 export async function createEntity(input: CreateEntityInput): Promise<EntityRecord> {
@@ -171,11 +193,13 @@ export async function createStubEntity(
 export async function updateEntity(
   id: string,
   patch: UpdateEntityInput,
+  activeBranchId?: string,
 ): Promise<EntityRecord | null> {
   const existing = await getEntity(id);
   if (!existing) return null;
 
-  const updated: EntityRecord = {
+  const now = Date.now();
+  const nextValues: EntityRecord = {
     ...existing,
     entityType: patch.entityType ?? existing.entityType,
     name: patch.name !== undefined ? patch.name.trim() || existing.name : existing.name,
@@ -189,35 +213,154 @@ export async function updateEntity(
     tags: patch.tags ?? existing.tags,
     isPlayerPersona:
       patch.isPlayerPersona !== undefined ? patch.isPlayerPersona : existing.isPlayerPersona,
-    updatedAt: Date.now(),
+    isDeleted: false,
+    updatedAt: now,
   };
+
+  if (activeBranchId && existing.branchId !== activeBranchId) {
+    const rootId = existing.overridesEntityId ?? existing.id;
+    const existingOverrideRows = await dbClient.query(
+      'SELECT * FROM entities WHERE branch_id = ? AND overrides_entity_id = ? LIMIT 1',
+      [activeBranchId, rootId],
+    );
+    const existingOverride = existingOverrideRows[0] ? mapEntityRow(existingOverrideRows[0]) : null;
+
+    if (existingOverride) {
+      const updatedOverride: EntityRecord = {
+        ...nextValues,
+        id: existingOverride.id,
+        branchId: activeBranchId,
+        overridesEntityId: rootId,
+        createdAt: existingOverride.createdAt,
+      };
+      await dbClient.exec(
+        `UPDATE entities
+         SET is_deleted = 0, entity_type = ?, name = ?, aliases_json = ?, status = ?, summary = ?, body = ?, fields_json = ?, avatar_media_id = ?, tags_json = ?, is_player_persona = ?, updated_at = ?
+         WHERE id = ?`,
+        [
+          updatedOverride.entityType,
+          updatedOverride.name,
+          JSON.stringify(updatedOverride.aliases),
+          updatedOverride.status,
+          updatedOverride.summary,
+          updatedOverride.body,
+          JSON.stringify(updatedOverride.fields),
+          updatedOverride.avatarMediaId,
+          JSON.stringify(updatedOverride.tags),
+          updatedOverride.isPlayerPersona ? 1 : 0,
+          updatedOverride.updatedAt,
+          updatedOverride.id,
+        ],
+      );
+      return updatedOverride;
+    }
+
+    const overrideRecord: EntityRecord = {
+      ...nextValues,
+      id: crypto.randomUUID(),
+      branchId: activeBranchId,
+      overridesEntityId: rootId,
+      createdAt: now,
+    };
+    await dbClient.exec(
+      `INSERT INTO entities
+       (id, world_id, branch_id, overrides_entity_id, is_deleted, entity_type, name, aliases_json, status, summary, body, fields_json, avatar_media_id, tags_json, is_player_persona, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        overrideRecord.id,
+        overrideRecord.worldId,
+        overrideRecord.branchId,
+        overrideRecord.overridesEntityId,
+        overrideRecord.entityType,
+        overrideRecord.name,
+        JSON.stringify(overrideRecord.aliases),
+        overrideRecord.status,
+        overrideRecord.summary,
+        overrideRecord.body,
+        JSON.stringify(overrideRecord.fields),
+        overrideRecord.avatarMediaId,
+        JSON.stringify(overrideRecord.tags),
+        overrideRecord.isPlayerPersona ? 1 : 0,
+        overrideRecord.createdAt,
+        overrideRecord.updatedAt,
+      ],
+    );
+    return overrideRecord;
+  }
 
   await dbClient.exec(
     `UPDATE entities
      SET entity_type = ?, name = ?, aliases_json = ?, status = ?, summary = ?, body = ?, fields_json = ?, avatar_media_id = ?, tags_json = ?, is_player_persona = ?, updated_at = ?
      WHERE id = ?`,
     [
-      updated.entityType,
-      updated.name,
-      JSON.stringify(updated.aliases),
-      updated.status,
-      updated.summary,
-      updated.body,
-      JSON.stringify(updated.fields),
-      updated.avatarMediaId,
-      JSON.stringify(updated.tags),
-      updated.isPlayerPersona ? 1 : 0,
-      updated.updatedAt,
+      nextValues.entityType,
+      nextValues.name,
+      JSON.stringify(nextValues.aliases),
+      nextValues.status,
+      nextValues.summary,
+      nextValues.body,
+      JSON.stringify(nextValues.fields),
+      nextValues.avatarMediaId,
+      JSON.stringify(nextValues.tags),
+      nextValues.isPlayerPersona ? 1 : 0,
+      nextValues.updatedAt,
       id,
     ],
   );
 
-  return updated;
+  return nextValues;
 }
 
-export async function softDeleteEntity(id: string): Promise<void> {
+export async function softDeleteEntity(id: string, activeBranchId?: string): Promise<void> {
+  const existing = await getEntity(id);
+  if (!existing) return;
+  const now = Date.now();
+
+  if (activeBranchId && existing.branchId !== activeBranchId) {
+    const rootId = existing.overridesEntityId ?? existing.id;
+    const overrideRows = await dbClient.query(
+      'SELECT id FROM entities WHERE branch_id = ? AND overrides_entity_id = ? LIMIT 1',
+      [activeBranchId, rootId],
+    );
+    const existingOverrideId =
+      typeof overrideRows[0]?.['id'] === 'string' ? overrideRows[0]['id'] : null;
+
+    if (existingOverrideId) {
+      await dbClient.exec('UPDATE entities SET is_deleted = 1, updated_at = ? WHERE id = ?', [
+        now,
+        existingOverrideId,
+      ]);
+      return;
+    }
+
+    await dbClient.exec(
+      `INSERT INTO entities
+       (id, world_id, branch_id, overrides_entity_id, is_deleted, entity_type, name, aliases_json, status, summary, body, fields_json, avatar_media_id, tags_json, is_player_persona, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        crypto.randomUUID(),
+        existing.worldId,
+        activeBranchId,
+        rootId,
+        existing.entityType,
+        existing.name,
+        JSON.stringify(existing.aliases),
+        existing.status,
+        existing.summary,
+        existing.body,
+        JSON.stringify(existing.fields),
+        existing.avatarMediaId,
+        JSON.stringify(existing.tags),
+        existing.isPlayerPersona ? 1 : 0,
+        now,
+        now,
+      ],
+    );
+    return;
+  }
+
   await dbClient.exec('UPDATE entities SET is_deleted = 1, updated_at = ? WHERE id = ?', [
-    Date.now(),
+    now,
     id,
   ]);
 }
@@ -237,43 +380,58 @@ export async function searchEntitiesFts(
   branchId: string,
   rawQuery: string,
 ): Promise<EntityRecord[]> {
+  const resolved = await listEntities(worldId, branchId);
   const ftsQuery = buildFtsPrefixQuery(rawQuery);
   if (!ftsQuery) {
-    return listEntities(worldId, branchId);
+    return resolved;
   }
+
+  const lineage = await getBranchLineage(worldId, branchId, (s, b) => dbClient.query(s, b));
+  if (lineage.length === 0) return [];
+  const branchIds = lineage.map((n) => n.id);
+  const placeholders = buildInPlaceholders(branchIds.length);
 
   try {
     const rows = await dbClient.query(
-      `SELECT e.*
+      `SELECT e.id
        FROM entities_fts f
        JOIN entities e ON e.rowid = f.rowid
        WHERE entities_fts MATCH ?
          AND e.world_id = ?
-         AND e.branch_id = ?
+         AND e.branch_id IN (${placeholders})
          AND e.is_deleted = 0
-       ORDER BY rank
-       LIMIT 40`,
-      [ftsQuery, worldId, branchId],
+       ORDER BY rank`,
+      [ftsQuery, worldId, ...branchIds],
     );
-    return rows.map(mapEntityRow);
+    const rankById = new Map<string, number>();
+    rows.forEach((row, index) => {
+      const id = String(row['id'] ?? '');
+      if (id && !rankById.has(id)) rankById.set(id, index);
+    });
+
+    return resolved
+      .filter((ent) => rankById.has(ent.id))
+      .sort((a, b) => (rankById.get(a.id) ?? 0) - (rankById.get(b.id) ?? 0))
+      .slice(0, 40);
   } catch {
-    const like = `%${rawQuery.trim()}%`;
-    const rows = await dbClient.query(
-      `SELECT * FROM entities
-       WHERE world_id = ? AND branch_id = ? AND is_deleted = 0
-         AND (name LIKE ? OR summary LIKE ? OR body LIKE ?)
-       ORDER BY updated_at DESC
-       LIMIT 40`,
-      [worldId, branchId, like, like, like],
-    );
-    return rows.map(mapEntityRow);
+    const needle = rawQuery.trim().toLowerCase();
+    return resolved
+      .filter((ent) => {
+        return (
+          ent.name.toLowerCase().includes(needle) ||
+          ent.summary.toLowerCase().includes(needle) ||
+          ent.body.toLowerCase().includes(needle) ||
+          ent.aliases.some((a) => a.toLowerCase().includes(needle))
+        );
+      })
+      .slice(0, 40);
   }
 }
 
 export async function listBacklinks(
   worldId: string,
   branchId: string,
-  targetEntity: Pick<EntityRecord, 'id' | 'name' | 'aliases'>,
+  targetEntity: Pick<EntityRecord, 'id' | 'overridesEntityId' | 'name' | 'aliases'>,
 ): Promise<EntityRecord[]> {
   const all = await listEntities(worldId, branchId);
   const needles = [targetEntity.name, ...targetEntity.aliases]
@@ -281,8 +439,10 @@ export async function listBacklinks(
     .filter(Boolean);
   if (needles.length === 0) return [];
 
+  const targetRootId = targetEntity.overridesEntityId ?? targetEntity.id;
   return all.filter((other) => {
-    if (other.id === targetEntity.id) return false;
+    const otherRootId = other.overridesEntityId ?? other.id;
+    if (other.id === targetEntity.id || otherRootId === targetRootId) return false;
     const hay = `${other.summary}\n${other.body}`.toLowerCase();
     return needles.some((needle) => hay.includes(`[[${needle}]]`) || hay.includes(`[[${needle}|`));
   });

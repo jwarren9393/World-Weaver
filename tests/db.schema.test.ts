@@ -187,4 +187,47 @@ describe('v1 SQLite schema & migrations', () => {
 
     db.close();
   });
+
+  it('adds branch override and soft-delete columns in v2 migration', () => {
+    const db = openMemoryDb();
+    runSchemaMigrations(db);
+
+    const tablesToCheck = [
+      { table: 'map_pins', col: 'overrides_pin_id' },
+      { table: 'map_strokes', col: 'overrides_stroke_id' },
+      { table: 'eras', col: 'overrides_era_id' },
+      { table: 'events', col: 'overrides_event_id' },
+      { table: 'relationships', col: 'overrides_relationship_id' },
+      { table: 'entity_perspectives', col: 'overrides_perspective_id' },
+    ];
+
+    for (const { table, col } of tablesToCheck) {
+      const cols = db.prepare(`PRAGMA table_info(${table});`).all() as Array<{ name: string }>;
+      const names = cols.map((c) => c.name);
+      expect(names).toContain(col);
+      expect(names).toContain('is_deleted');
+    }
+
+    const now = Date.now();
+    db.prepare('INSERT INTO worlds (id, name, created_at, updated_at) VALUES (?, ?, ?, ?);').run(
+      'w1',
+      'Aethelgard',
+      now,
+      now,
+    );
+    db.prepare(
+      'INSERT INTO timeline_branches (id, world_id, name, status, created_at) VALUES (?, ?, ?, ?, ?);',
+    ).run('b1', 'w1', 'Main Canon', 'canon', now);
+
+    // CHECK (is_deleted IN (0, 1))
+    expect(() =>
+      db
+        .prepare(
+          'INSERT INTO eras (id, world_id, branch_id, name, start_order, is_deleted) VALUES (?, ?, ?, ?, ?, ?);',
+        )
+        .run('era_bad', 'w1', 'b1', 'Bad Era', 0, 2),
+    ).toThrow();
+
+    db.close();
+  });
 });

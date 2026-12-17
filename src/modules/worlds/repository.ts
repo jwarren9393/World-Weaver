@@ -221,3 +221,11 @@ export async function getActiveWorldId(): Promise<string | null> {
 export async function setActiveWorldId(worldId: string): Promise<void> {
   await dbClient.setKv(ACTIVE_WORLD_KV_KEY, worldId);
 }
+
+export async function getActiveBranchId(worldId: string): Promise<string | null> {
+  return dbClient.getKv(`active_branch_id:${worldId}`);
+}
+
+export async function setActiveBranchId(worldId: string, branchId: string): Promise<void> {
+  await dbClient.setKv(`active_branch_id:${worldId}`, branchId);
+}

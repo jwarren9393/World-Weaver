@@ -327,6 +327,17 @@ export function isRangeVisibleInEra(
   return itemStart <= eraEnd && eraStart <= itemEnd;
 }
 
+export function isRangeVisibleAtDate(
+  validFrom: number | null,
+  validTo: number | null,
+  dateOrder: number | null,
+): boolean {
+  if (dateOrder === null) return true;
+  const itemStart = validFrom ?? Number.NEGATIVE_INFINITY;
+  const itemEnd = validTo ?? Number.POSITIVE_INFINITY;
+  return itemStart <= dateOrder && dateOrder <= itemEnd;
+}
+
 export function isLayerVisible(
   layer: Pick<MapLayerRecord, 'id' | 'visibleDefault' | 'eraFilterId'>,
   overrides: Readonly<Record<string, boolean>>,

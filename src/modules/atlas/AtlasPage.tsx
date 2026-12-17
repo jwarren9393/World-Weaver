@@ -31,6 +31,7 @@ import {
   defaultLayerKindForTool,
   formatDistance,
   isLayerVisible,
+  isRangeVisibleAtDate,
   isRangeVisibleInEra,
 } from './geometry';
 import { MapModal } from './MapModal';
@@ -139,6 +140,19 @@ export function AtlasPage(): React.JSX.Element {
 
   const requestedMapId = searchParams.get('map');
   const requestedPinId = searchParams.get('pin');
+  const requestedEraId = searchParams.get('era');
+  const requestedDateRaw = searchParams.get('date');
+  const activeDateOrder = useMemo(() => {
+    if (requestedDateRaw === null || requestedDateRaw.trim() === '') return null;
+    const parsed = Number(requestedDateRaw);
+    return Number.isFinite(parsed) ? parsed : null;
+  }, [requestedDateRaw]);
+
+  useEffect(() => {
+    if (requestedEraId && eras.some((e) => e.id === requestedEraId)) {
+      setActiveEraId(requestedEraId);
+    }
+  }, [requestedEraId, eras]);
 
   const loadWorldMaps = useCallback(async () => {
     if (!activeWorld || !activeBranch) {
@@ -260,9 +274,10 @@ export function AtlasPage(): React.JSX.Element {
       pins.filter(
         (p) =>
           visibleLayerIds.has(p.layerId) &&
-          isRangeVisibleInEra(p.validFromOrder, p.validToOrder, activeEra),
+          isRangeVisibleInEra(p.validFromOrder, p.validToOrder, activeEra) &&
+          isRangeVisibleAtDate(p.validFromOrder, p.validToOrder, activeDateOrder),
       ),
-    [pins, visibleLayerIds, activeEra],
+    [pins, visibleLayerIds, activeEra, activeDateOrder],
   );
 
   const visibleStrokes = useMemo(
@@ -270,9 +285,10 @@ export function AtlasPage(): React.JSX.Element {
       strokes.filter(
         (s) =>
           visibleLayerIds.has(s.layerId) &&
-          isRangeVisibleInEra(s.validFromOrder, s.validToOrder, activeEra),
+          isRangeVisibleInEra(s.validFromOrder, s.validToOrder, activeEra) &&
+          isRangeVisibleAtDate(s.validFromOrder, s.validToOrder, activeDateOrder),
       ),
-    [strokes, visibleLayerIds, activeEra],
+    [strokes, visibleLayerIds, activeEra, activeDateOrder],
   );
 
   const selectedPin = useMemo(
@@ -399,14 +415,17 @@ export function AtlasPage(): React.JSX.Element {
   }, [handleUndo, undoStack.length]);
 
   const handleSavePin = async (pinId: string, patch: UpdateMapPinInput) => {
-    const updated = await updateMapPin(pinId, patch);
+    const updated = await updateMapPin(pinId, patch, activeBranch?.id);
     if (updated) {
       setPins((prev) => prev.map((p) => (p.id === pinId ? updated : p)));
+      if (selectedPinId === pinId && updated.id !== pinId) {
+        setSelectedPinId(updated.id);
+      }
     }
   };
 
   const handleDeletePin = async (pinId: string) => {
-    await deleteMapPin(pinId);
+    await deleteMapPin(pinId, activeBranch?.id);
     setPins((prev) => prev.filter((p) => p.id !== pinId));
     if (selectedPinId === pinId) setSelectedPinId(null);
   };
@@ -423,18 +442,24 @@ export function AtlasPage(): React.JSX.Element {
 
   const handleSaveStrokeLabel = async () => {
     if (!selectedStroke) return;
-    const updated = await updateMapStroke(selectedStroke.id, {
-      label: strokeLabelDraft.trim(),
-    });
+    const prevId = selectedStroke.id;
+    const updated = await updateMapStroke(
+      prevId,
+      { label: strokeLabelDraft.trim() },
+      activeBranch?.id,
+    );
     if (updated) {
-      setStrokes((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      setStrokes((prev) => prev.map((s) => (s.id === prevId ? updated : s)));
+      if (selectedStrokeId === prevId && updated.id !== prevId) {
+        setSelectedStrokeId(updated.id);
+      }
     }
   };
 
   const handleDeleteSelectedStroke = async () => {
     if (!selectedStroke) return;
     const id = selectedStroke.id;
-    await deleteMapStroke(id);
+    await deleteMapStroke(id, activeBranch?.id);
     setStrokes((prev) => prev.filter((s) => s.id !== id));
     setUndoStack((prev) => prev.filter((sid) => sid !== id));
     setSelectedStrokeId(null);
@@ -610,8 +635,23 @@ export function AtlasPage(): React.JSX.Element {
           )}
         </div>
 
-        {/* Right: Era pill, Layers popover, Map Settings, Zoom */}
+        {/* Right: Era pill, Date filter pill, Layers popover, Map Settings, Zoom */}
         <div className="flex items-center gap-1.5">
+          {activeDateOrder !== null && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = new URLSearchParams(searchParams);
+                next.delete('date');
+                setSearchParams(next, { replace: true });
+              }}
+              title="Clear Chronicle date filter"
+              className="flex items-center gap-1 rounded-full border border-[var(--ww-accent)]/40 bg-[var(--ww-accent)]/12 px-2.5 py-0.5 text-[11px] font-medium text-[var(--ww-accent)] cursor-pointer"
+            >
+              <span>Date: {activeDateOrder}</span>
+              <X className="h-3 w-3" />
+            </button>
+          )}
           {activeEra && (
             <Badge tone="accent">
               Era: {activeEra.name}
@@ -838,6 +878,13 @@ export function AtlasPage(): React.JSX.Element {
             onDelete={handleDeletePin}
             onOpenEntity={(entityId) => navigate(`/wiki?entity=${entityId}`)}
             onOpenChildMap={(childMapId) => selectMap(childMapId)}
+            onOpenChronicle={(pin) => {
+              const params = new URLSearchParams();
+              params.set('map', pin.mapId);
+              params.set('pin', pin.id);
+              if (pin.entityId) params.set('entity', pin.entityId);
+              navigate(`/chronicle?${params.toString()}`);
+            }}
           />
         )}
 
