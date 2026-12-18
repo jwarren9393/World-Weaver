@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "deploy:sync": "node worker/deploy-sync.mjs",
+    "docs:pdf": "node scripts/build-user-guide-pdf.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },

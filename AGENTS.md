@@ -45,4 +45,4 @@ npm run deploy:sync # Deploy optional Two-Lane R2 Sync Worker (worker/)
 ## End-of-Phase Checklist
 At the end of every phase (and after any user-facing feature, control, or workflow change):
 1. Run `npm test` and `npm run build` and confirm both pass with zero errors.
-2. Update `README.md`, `docs/CURRENT_STATUS.md`, `docs/ROADMAP.md`, `docs/USER_GUIDE.md` (whenever user-facing features, controls, or tutorials are affected), and `PROJECT_REFERENCE.md` (written for the external Gemini Checkpoint Agent).
+2. Update `README.md`, `docs/CURRENT_STATUS.md`, `docs/ROADMAP.md`, `docs/USER_GUIDE.md` (whenever user-facing features, controls, or tutorials are affected — and regenerate `docs/USER_GUIDE.pdf` via `npm run docs:pdf`), and `PROJECT_REFERENCE.md` (written for the external Gemini Checkpoint Agent).

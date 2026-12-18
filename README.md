@@ -6,7 +6,7 @@ I built World Weaver because I wanted one calm, uncluttered place to map out a s
 
 If you're into deep worldbuilding, alternate timelines, and character-driven roleplay where maps, lore, and living memory stay connected, grab it and make it yours.
 
-> **New to World Weaver?** Read the [**Complete User Guide & Tutorial (`docs/USER_GUIDE.md`)**](docs/USER_GUIDE.md) for a plain-English walkthrough of every mode, control, and workflow.
+> **New to World Weaver?** Read the [**Complete User Guide & Tutorial (`docs/USER_GUIDE.md`)**](docs/USER_GUIDE.md) (or the printable [**PDF version (`docs/USER_GUIDE.pdf`)**](docs/USER_GUIDE.pdf) with clickable Table of Contents) for a plain-English walkthrough of every mode, control, and workflow.
 
 ## What Makes World Weaver Different
 
