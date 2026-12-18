@@ -15,6 +15,7 @@ import {
   Route,
   Ruler,
   Settings2,
+  Sparkles,
   Trash2,
   Undo2,
   X,
@@ -36,6 +37,7 @@ import {
 } from './geometry';
 import { MapModal } from './MapModal';
 import { PinPopover } from './PinPopover';
+import { RenderSketchModal } from './RenderSketchModal';
 import {
   createMap,
   createMapLayer,
@@ -137,6 +139,7 @@ export function AtlasPage(): React.JSX.Element {
 
   const [mapModalOpen, setMapModalOpen] = useState(false);
   const [editingMap, setEditingMap] = useState<MapRecord | null>(null);
+  const [renderSketchOpen, setRenderSketchOpen] = useState(false);
   const [quickWorldName, setQuickWorldName] = useState('');
   const [creatingWorld, setCreatingWorld] = useState(false);
   const [worldCreateError, setWorldCreateError] = useState<string | null>(null);
@@ -870,6 +873,16 @@ export function AtlasPage(): React.JSX.Element {
           <Button
             size="sm"
             variant="secondary"
+            onClick={() => setRenderSketchOpen(true)}
+            title="Render Sketch into Illustrated Map"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-[var(--ww-accent)]" />
+            <span className="hidden md:inline">Render Sketch</span>
+          </Button>
+
+          <Button
+            size="sm"
+            variant="secondary"
             onClick={() => {
               setEditingMap(activeMap);
               setMapModalOpen(true);
@@ -1161,6 +1174,36 @@ export function AtlasPage(): React.JSX.Element {
         onCreate={handleCreateMap}
         onUpdate={handleUpdateMap}
         onDelete={handleDeleteMap}
+      />
+
+      <RenderSketchModal
+        open={renderSketchOpen}
+        worldId={activeWorld.id}
+        worldName={activeWorld.name}
+        worldArtStylePrompt={activeWorld.artStylePrompt}
+        worldGenreTone={activeWorld.genreTone}
+        activeMap={activeMap}
+        baseMediaOpfsPath={baseMediaOpfsPath}
+        layers={layers}
+        strokes={strokes}
+        pins={pins}
+        entities={entities}
+        onClose={() => setRenderSketchOpen(false)}
+        onCreateNewMap={async (mediaId, title, width, height) => {
+          await handleCreateMap({
+            worldId: activeWorld.id,
+            title,
+            parentMapId: activeMap.parentMapId,
+            baseMediaId: mediaId,
+            width,
+            height,
+            scaleValue: activeMap.scaleValue,
+            scaleUnits: activeMap.scaleUnits,
+          });
+        }}
+        onApplyAsBaseImage={async (mediaId) => {
+          await handleUpdateMap(activeMap.id, { baseMediaId: mediaId });
+        }}
       />
     </div>
   );

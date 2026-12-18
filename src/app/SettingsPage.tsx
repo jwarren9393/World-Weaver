@@ -618,6 +618,11 @@ export function SettingsPage(): React.JSX.Element {
               {imageModelsError && (
                 <p className="text-xs text-[var(--ww-danger)]">{imageModelsError}</p>
               )}
+              {!imageModelsLoading && imageModels.length === 0 && !imageModelsError && (
+                <p className="text-xs text-[var(--ww-text-muted)]">
+                  No image models matched the current filter.
+                </p>
+              )}
               {!imageModelsLoading && imageModels.length > 0 && (
                 <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface)] p-1.5">
                   {imageModels.slice(0, 60).map((m) => {
@@ -634,8 +639,13 @@ export function SettingsPage(): React.JSX.Element {
                         }`}
                       >
                         <span className="truncate font-medium">{m.name}</span>
-                        <span className="ml-2 shrink-0 opacity-75">
-                          {m.subscriptionIncluded ? 'Included' : m.isPaid ? 'Paid' : m.id}
+                        <span className="ml-2 flex shrink-0 items-center gap-1.5 opacity-80">
+                          {m.supportsImageToImage && (
+                            <span className="rounded border border-current/30 px-1 py-0.2 text-[10px]">
+                              Img2Img
+                            </span>
+                          )}
+                          <span>{m.subscriptionIncluded ? 'Included' : m.isPaid ? 'Paid' : m.id}</span>
                         </span>
                       </button>
                     );

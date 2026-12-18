@@ -4,7 +4,12 @@
 **Active Milestone:** Phase 5 Two-Lane R2 Sync + Audits A, B & C Complete (`.ww-backup` remaining)  
 **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)  
 **Hosting & Deploy:** Cloudflare Workers Static Assets (`wrangler.toml` serving `dist/` with SPA fallback; build command `npm run build`, deploy `npx wrangler deploy`) + optional `world-weaver-sync` R2 Worker (`worker/wrangler.toml`, deploy `npm run deploy:sync`)  
-**Verification:** `npm test` — **24 files, 86 tests passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
+**Verification:** `npm test` — **26 files, 90 tests passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
+
+## What Was Just Completed (Subscription Image Model Filter Fix & Sketch-to-Map)
+- **NanoGPT Image Model Filter & Img2Img Detection (`src/core/ai/`, `src/app/SettingsPage.tsx`, `src/modules/entities/ArtGeneratorModal.tsx`):** Fixed `normalizeImageModels` in `src/core/ai/client.ts` to parse NanoGPT's real `subscription: { included: boolean }` object and `cost` pricing maps (so `listImageModels({ subscriptionOnly: true })` accurately returns subscription-included models and avoids false `(Paid)` flags on them). Added `supportsImageToImage` / `iconLabel` / `resolutions` normalization and `imageDataUrl` + `strength` support on `nanoGptClient.generateImage()`, and surfaced `Img2Img` badges in Settings and Art Generator.
+- **Sketch-to-Map ("Render Sketch") in Atlas (`src/modules/atlas/sketchRender.ts`, `RenderSketchModal.tsx`, `AtlasPage.tsx`):** Added a **Render Sketch** action in Atlas that flattens the active map's base canvas and visible strokes onto an off-screen canvas, translates visible stroke labels, layer names, and pin labels/positions into a structured cartography prompt, offers style presets (*World Default*, *2D Tolkien Parchment / Ink*, *Hand-Drawn Atlas*, *Painted Fantasy*, *Tactical Blueprint / Sci-Fi*) + adherence controls (*Tight* / *Balanced* / *Creative*) + paid-model confirmation, and saves generated maps non-destructively into OPFS + `media_assets` with **Create as New Map** or **Apply as Base Image**.
+- **Tests:** Added `tests/ai.imageModels.test.ts` (2 tests) and `tests/atlas.sketchRender.test.ts` (2 tests), bringing the suite to **26 files, 90 tests passing**.
 
 ## What Was Just Completed (Atlas First-Run Empty-State Fix)
 - **Direct World Creation in Atlas (`src/modules/atlas/AtlasPage.tsx`):** Replaced the passive "Create or select a world in the top bar" dead end with an inline world name input and **"Create World & Start Mapping"** button that creates the world (with its default `Main Canon` branch) and immediately opens `MapModal`.

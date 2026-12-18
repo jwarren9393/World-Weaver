@@ -43,6 +43,8 @@ export interface NanoGptImageModel {
   description?: string;
   isPaid?: boolean;
   subscriptionIncluded?: boolean;
+  supportsImageToImage?: boolean;
+  iconLabel?: string;
   resolutions?: string[];
 }
 
@@ -64,6 +66,8 @@ export interface ImageGenerationRequest {
   model?: string;
   size?: string;
   n?: number;
+  imageDataUrl?: string;
+  strength?: number;
 }
 
 export interface GeneratedImageResult {

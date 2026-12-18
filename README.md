@@ -23,6 +23,7 @@ If you're into deep worldbuilding, alternate timelines, and character-driven rol
 
 ### Chronicle & Branching (Timelines & Relationships)
 
+- **Sketch-to-Map ("Render Sketch"):** Flatten rough canvas sketches and translate visible stroke labels, layer names, and pins into illustrated cartography via NanoGPT image-to-image, saving non-destructively as a new map or base image.
 - **Eras & parallel tracks:** Organize history into colored Eras and parallel event tracks, then scrub any date to filter the Atlas and see the world as it stood in that moment.
 - **Copy-on-write timeline branches:** Fork `Main Canon` into alternate timelines to explore "what if" scenarios. Branch edits and deletions never touch `Main Canon` until you review the diff and explicitly merge—or archive the branch.
 - **Diplomacy Web, Family Trees & Gap-Spotter:** Map asymmetric `-100..+100` faction and personal feelings, trace bloodlines (`bio`, `half`, `adopted`, `spouse`), and use the Gap-Spotter (plus optional AI *"Collide these"* drafting) to turn unlinked characters into real connections.
@@ -93,7 +94,7 @@ Open your local or deployed World Weaver URL in Chrome, Edge, or Safari and choo
 | Routing & Icons | React Router 7, Lucide React |
 | Offline & Storage | Vite PWA (Workbox), `@sqlite.org/sqlite-wasm` (`opfs-sahpool` + FTS5), OPFS media store |
 | Hosting & Sync (Optional) | Cloudflare Workers Static Assets + Cloudflare R2 Two-Lane Sync Worker |
-| Testing | Vitest 5 (`npm test` — 86 tests) |
+| Testing | Vitest 5 (`npm test` — 90 tests) |
 
 ### CLI Commands
 

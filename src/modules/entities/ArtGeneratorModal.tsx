@@ -239,6 +239,7 @@ export function ArtGeneratorModal({
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name} {m.isPaid ? '(Paid)' : m.subscriptionIncluded ? '(Subscription)' : ''}
+                  {m.supportsImageToImage ? ' · Img2Img' : ''}
                 </option>
               ))}
             </select>

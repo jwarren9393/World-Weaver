@@ -83,7 +83,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   ├── entities/                # WikiPage, templates, wikilinks, FTS5 SearchModal, ArtGeneratorModal, ArtHistoryModal
 │   │   ├── wands/                   # Universal AI Wand (Create / Edit / Base On)
 │   │   ├── knowledge/               # Competing Truth & Perspectives (objective/faction/region/character)
-│   │   ├── atlas/                   # Interactive maps, layers, pins, pointer/stylus strokes, MapModal, PinPopover
+│   │   ├── atlas/                   # Interactive maps, layers, pins, pointer/stylus strokes, MapModal, PinPopover, RenderSketchModal
 │   │   ├── timeline/                # ChroniclePage, Eras, Events, BranchManagerModal (Fork/Diff/Merge/Archive)
 │   │   ├── relations/               # DiplomacyWeb, FamilyTreeView, EntityRelationsPanel, Gap-Spotter
 │   │   ├── dropin/                  # 4D Drop-In Slicer, context scaling, 1-hop Zoom Lens, Librarian retrieval
@@ -91,7 +91,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer, ProposalSheet
 ├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
-└── tests/                           # Vitest suites (24 files, 86 tests)
+└── tests/                           # Vitest suites (26 files, 90 tests)
 ```
 
 ---
@@ -173,7 +173,8 @@ All 19 tables in `src/core/db/schema.ts`:
   - Origin: `https://nano-gpt.com` (direct) or `/nano-gpt` (Vite dev/preview proxy).
 - `NanoGptClient` (`nanoGptClient`):
   - `listModels()` → `GET ${chatBaseUrl}/models?detailed=true`
-  - `listImageModels({ subscriptionOnly? })` → `GET ${origin}/api/models/image?detailed=true`
+  - `listImageModels({ subscriptionOnly? })` → `GET ${origin}/api/models/image?detailed=true` (parses `subscription: { included }`, `cost` maps, `iconLabel` / `inputImageConstraints` → `supportsImageToImage`, and `resolutions`)
+  - `generateImage({ prompt, model?, size?, n?, imageDataUrl?, strength? })` → `POST ${origin}/api/generate-image` (`b64_json` / URL → `Blob`)
   - `fetchCreditUsage()` → `POST ${origin}/api/check-balance` (+ `GET ${origin}/api/subscription/v1/usage` in subscription mode)
   - `streamCompletion(request, callbacks)` + `cancelActiveStream()` → SSE via `parseSseStream` (aborts throw `NanoGptCancelledError`)
   - `complete(request)` → non-streaming completion.
@@ -214,6 +215,7 @@ All 19 tables in `src/core/db/schema.ts`:
 - **Pan/Zoom & Stylus Drawing (`AtlasCanvas.tsx`, `geometry.ts`):** Imperative `translate3d`/`scale` + `--map-scale` CSS var updates avoid React re-renders during pan/pinch-zoom. Committed strokes render in a memoized SVG layer (`strokePointsToSvgPath`); active strokes draw onto an overlaid `<canvas>` (capped at 2048px) via `requestAnimationFrame` and simplify via Ramer-Douglas-Peucker (`simplifyStrokePoints`). Supports `freehand`, `polyline`, `polygon`, `ruler` (aspect-ratio-correct `computePathDistance`), `Pen only` touch-to-pan mode, and session `Ctrl/Cmd + Z` undo.
 - **Layers, Era Filters & Pins (`PinPopover.tsx`, `AtlasPage.tsx`):** Per-layer visibility toggles, per-layer era filters (`isLayerVisible`), global era overlap filtering (`isRangeVisibleInEra`), and clickable pins linking to Wiki entities (`/wiki?entity=<id>`) or nested child maps.
 - **Universal Search (`SearchModal.tsx`, `AppShell.tsx`):** `searchAtlas()` queries matching maps and pins in the active world/branch and navigates to `/atlas?map=<id>` or `/atlas?map=<id>&pin=<id>`.
+- **Sketch-to-Map (`sketchRender.ts`, `RenderSketchModal.tsx`):** Flattens the active map's base canvas and visible strokes (`flattenMapSketchToDataUrl`), translates visible stroke labels, layer names, and pin positions into a structured cartography prompt (`buildSketchMapPrompt`), runs NanoGPT image-to-image with style presets + adherence controls + paid confirmation, and saves results non-destructively into OPFS + `media_assets` (**Create as New Map** or **Apply as Base Image**).
 
 ---
 
@@ -245,7 +247,7 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 24 files, 86 tests
+npm test          # Vitest: 26 files, 90 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 
@@ -262,8 +264,10 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/entities.wikilinks.test.ts` | `[[wikilink]]` parsing, FTS5 prefix query sanitization, world art style + visual field prompt assembly |
 | `tests/wands.test.ts` | Universal AI Wand prompt construction & fenced JSON → `ProposalItem[]` parsing |
 | `tests/worlds.calendar.test.ts` | Custom calendar JSON parsing & malformed fallback |
+| `tests/ai.imageModels.test.ts` | NanoGPT `subscription: { included }` + `cost` map + `supportsImageToImage` normalization and `generateImage` img2img payload |
 | `tests/atlas.geometry.test.ts` | Stroke point serialization/simplification, SVG paths, aspect-ratio ruler distance, breadcrumbs/cycle guard, era/layer visibility, viewport zoom |
 | `tests/atlas.repository.test.ts` | Atomic map + 4 default layers creation, nested child maps, pin/stroke CRUD, deletion cascades, and `searchAtlas` (`node:sqlite`) |
+| `tests/atlas.sketchRender.test.ts` | Sketch-to-Map prompt/label translation (respecting hidden layers) and non-destructive map/media saving (`node:sqlite`) |
 | `tests/branches.isolation.test.ts` | Multi-level branch lineage cutoffs, entity/FTS5/backlink/spatial/era/event/perspective CoW isolation, `Main Canon` protection, branch discard, diff, and atomic merge (`node:sqlite`) |
 | `tests/relations.test.ts` | Score clamping, sentiment mapping, circular layout, Gap-Spotter, asymmetric two-way relationships, and branch CoW isolation (`node:sqlite`) |
 | `tests/dropin.scoping.test.ts` | Temporal boundaries, strict secret/perspective gating, branch cutoff + 1-hop neighborhood slicing, prompt budget, and Librarian FTS fallback (`node:sqlite`) |

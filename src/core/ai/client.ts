@@ -70,6 +70,48 @@ function normalizeModels(payload: unknown): NanoGptModel[] {
   return result.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function parseSubscriptionIncluded(obj: Record<string, unknown>): boolean | undefined {
+  for (const key of ['subscriptionIncluded', 'subscription_included', 'included_in_subscription']) {
+    if (typeof obj[key] === 'boolean') return obj[key];
+  }
+  const sub = obj['subscription'];
+  if (typeof sub === 'boolean') return sub;
+  if (sub && typeof sub === 'object') {
+    const subObj = sub as Record<string, unknown>;
+    if (typeof subObj['included'] === 'boolean') return subObj['included'];
+    if (typeof subObj['active'] === 'boolean') return subObj['active'];
+  }
+  return undefined;
+}
+
+function parseCostPositive(costVal: unknown): boolean | undefined {
+  const direct = parseNumberOrNull(costVal);
+  if (direct !== null) return direct > 0;
+  if (costVal && typeof costVal === 'object') {
+    const values = Object.values(costVal as Record<string, unknown>)
+      .map(parseNumberOrNull)
+      .filter((v): v is number => v !== null);
+    if (values.length > 0) return values.some((v) => v > 0);
+  }
+  return undefined;
+}
+
+function parseResolutions(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry === 'string' && entry.trim()) {
+      out.push(entry.trim());
+    } else if (entry && typeof entry === 'object') {
+      const val = (entry as Record<string, unknown>)['value'];
+      if (typeof val === 'string' && val.trim()) {
+        out.push(val.trim());
+      }
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 function normalizeImageModels(payload: unknown): NanoGptImageModel[] {
   let rawList: unknown[] = [];
   if (Array.isArray(payload)) {
@@ -97,25 +139,35 @@ function normalizeImageModels(payload: unknown): NanoGptImageModel[] {
   for (const item of rawList) {
     if (!item || typeof item !== 'object') continue;
     const obj = item as Record<string, unknown>;
-    const id = typeof obj['id'] === 'string' ? obj['id'] : '';
+    const id =
+      typeof obj['id'] === 'string' && obj['id']
+        ? obj['id']
+        : typeof obj['model'] === 'string'
+          ? obj['model']
+          : '';
     if (!id) continue;
     const name = typeof obj['name'] === 'string' && obj['name'] ? obj['name'] : id;
     const description = typeof obj['description'] === 'string' ? obj['description'] : undefined;
-    const subscriptionIncluded =
-      typeof obj['subscriptionIncluded'] === 'boolean'
-        ? obj['subscriptionIncluded']
-        : typeof obj['subscription'] === 'boolean'
-          ? obj['subscription']
-          : undefined;
-    const cost = parseNumberOrNull(obj['cost']);
+    const subscriptionIncluded = parseSubscriptionIncluded(obj);
+    const hasPositiveCost = parseCostPositive(obj['cost']);
     const isPaid =
       typeof obj['isPaid'] === 'boolean'
         ? obj['isPaid']
-        : cost !== null
-          ? cost > 0
-          : subscriptionIncluded === undefined
-            ? undefined
-            : !subscriptionIncluded;
+        : subscriptionIncluded === true
+          ? false
+          : hasPositiveCost !== undefined
+            ? hasPositiveCost
+            : subscriptionIncluded === false
+              ? true
+              : undefined;
+    const iconLabel = typeof obj['iconLabel'] === 'string' ? obj['iconLabel'] : undefined;
+    const supportsImageToImage =
+      typeof obj['supportsImageToImage'] === 'boolean'
+        ? obj['supportsImageToImage']
+        : iconLabel === 'image-to-image' ||
+          iconLabel === 'both' ||
+          Boolean(obj['inputImageConstraints']);
+    const resolutions = parseResolutions(obj['resolutions']);
 
     result.push({
       id,
@@ -123,6 +175,9 @@ function normalizeImageModels(payload: unknown): NanoGptImageModel[] {
       description,
       isPaid,
       subscriptionIncluded,
+      supportsImageToImage,
+      iconLabel,
+      resolutions,
     });
   }
   return result.sort((a, b) => a.name.localeCompare(b.name));
@@ -387,6 +442,8 @@ export class NanoGptClient {
         size: request.size ?? '1024x1024',
         n: request.n ?? 1,
         response_format: 'b64_json',
+        ...(request.imageDataUrl ? { imageDataUrl: request.imageDataUrl } : {}),
+        ...(request.strength !== undefined ? { strength: request.strength } : {}),
       }),
     });
 
