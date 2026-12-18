@@ -15,7 +15,7 @@
 | **Core Model** | 4D connected graph anchored by **Branch + Time + Space + Perspective**. |
 | **Legacy Data** | **Clean slate.** No migration of Anima chats/workshops. SillyTavern/Anima Character & Persona cards supported via JSON + PNG import/export (Phase 1). |
 | **v1 Scope** | Narrative & lore only (no RPG stats/dice/inventory/economy; no long-form book/manuscript editor). |
-| **Mode Isolation** | 5 uncluttered modes: `Atlas`, `Chronicle`, `Wiki`, `Play`, `Settings`, plus Slide-Over `Notebook` (`Ctrl/Cmd + /`) and Universal Search (`Ctrl/Cmd + K`). |
+| **Mode Isolation** | 5 uncluttered modes: `Atlas`, `Chronicle`, `Wiki`, `Play`, `Settings`, plus Slide-Over `Notebook` (`Ctrl/Cmd + /`), Universal Search (`Ctrl/Cmd + K`), and an OS/browser Fullscreen toggle (`Maximize2`/`Minimize2`) in the top bar; `Atlas` locks the shell to `h-dvh overflow-hidden` so the floating dock stays pinned inside the viewport. |
 | **AI Policy** | User-initiated only (except Living Memory v2 silent fold loop in Play Mode, Phase 4). All AI canon mutations require review via `ProposalSheet`. |
 | **AI Backend** | **NanoGPT only** (text SSE + image catalog/generation; Pay-as-you-go & Subscription). |
 | **Cloud Sync** | Manual Pull/Push only via **Two-Lane Cloudflare R2** (Phase 5). |

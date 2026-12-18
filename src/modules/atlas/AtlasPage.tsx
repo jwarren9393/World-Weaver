@@ -700,9 +700,9 @@ export function AtlasPage(): React.JSX.Element {
     tool === 'polyline' || (tool === 'polygon' && regionMode === 'corners') || tool === 'ruler';
 
   return (
-    <div className="flex flex-1 min-h-[360px] flex-col gap-2.5">
+    <div className="flex h-full min-h-0 flex-1 flex-col gap-2 overflow-hidden">
       {/* Slim Atlas Header */}
-      <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3 py-2">
+      <div className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3 py-2">
         {/* Left: Map switcher & nested breadcrumbs */}
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <div className="flex items-center gap-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1">
@@ -1021,7 +1021,7 @@ export function AtlasPage(): React.JSX.Element {
       </div>
 
       {/* Interactive Cartographic Canvas */}
-      <div className="relative min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1 overflow-hidden">
         <AtlasCanvas
           ref={canvasRef}
           map={activeMap}
@@ -1242,7 +1242,7 @@ export function AtlasPage(): React.JSX.Element {
           )}
 
           {/* Main Cartographic Tool Dock */}
-          <div className="pointer-events-auto flex items-center gap-1 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 p-1.5 shadow-xl backdrop-blur-sm">
+          <div className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 p-1.5 shadow-xl backdrop-blur-sm">
             {(
               [
                 { id: 'select', label: 'Browse', icon: MousePointer2 },
