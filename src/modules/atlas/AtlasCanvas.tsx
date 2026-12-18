@@ -344,6 +344,22 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     origY: number;
     moved: boolean;
   } | null>(null);
+  const rightClickPanRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressNextContextMenuRef = useRef(false);
+  const touchHoldPanTimerRef = useRef<number | null>(null);
+  const touchHoldOriginRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
+  const lastFittedMapKeyRef = useRef<string | null>(null);
   const pinchAnchorRef = useRef<{
     dist: number;
     midX: number;
@@ -621,11 +637,22 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     };
   }, [baseMediaOpfsPath]);
 
-  // Fit viewport when switching maps
+  // Fit viewport only when switching maps or dimensions (never on tool/tab switch)
   useEffect(() => {
+    const key = `${map.id}:${mapWidth}x${mapHeight}`;
+    if (lastFittedMapKeyRef.current === key) return;
+    lastFittedMapKeyRef.current = key;
     fitToView();
     clearDraft();
   }, [map.id, mapWidth, mapHeight, fitToView, clearDraft]);
+
+  useEffect(() => {
+    return () => {
+      if (touchHoldPanTimerRef.current !== null) {
+        window.clearTimeout(touchHoldPanTimerRef.current);
+      }
+    };
+  }, []);
 
   // Clear in-progress draft when switching tools or region mode
   useEffect(() => {
@@ -670,10 +697,35 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     [mapHeight, mapWidth],
   );
 
+  const cancelTouchHoldTimer = useCallback(() => {
+    if (touchHoldPanTimerRef.current !== null) {
+      window.clearTimeout(touchHoldPanTimerRef.current);
+      touchHoldPanTimerRef.current = null;
+    }
+    touchHoldOriginRef.current = null;
+  }, []);
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button === 2) return;
     const container = containerRef.current;
     if (!container) return;
+
+    if (e.button === 2) {
+      cancelTouchHoldTimer();
+      try {
+        container.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore
+      }
+      rightClickPanRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: viewportRef.current.x,
+        origY: viewportRef.current.y,
+        moved: false,
+      };
+      return;
+    }
 
     activePointersRef.current.set(e.pointerId, {
       x: e.clientX,
@@ -689,6 +741,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
 
     // Two-finger pinch-zoom / pan
     if (activePointersRef.current.size >= 2) {
+      cancelTouchHoldTimer();
       pendingPinRef.current = null;
       if (isFreehandDrawingRef.current) {
         clearDraft();
@@ -738,6 +791,47 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
 
     const norm = clientToNorm(e.clientX, e.clientY);
     if (!norm) return;
+
+    // Tablet/touch: brief tap-and-hold (320ms without moving) pans the canvas until released
+    cancelTouchHoldTimer();
+    if (e.pointerType === 'touch') {
+      const pointerId = e.pointerId;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      touchHoldOriginRef.current = { pointerId, startX, startY };
+      touchHoldPanTimerRef.current = window.setTimeout(() => {
+        touchHoldPanTimerRef.current = null;
+        touchHoldOriginRef.current = null;
+        if (!activePointersRef.current.has(pointerId) || activePointersRef.current.size !== 1) {
+          return;
+        }
+        pendingPinRef.current = null;
+        if (isFreehandDrawingRef.current) {
+          isFreehandDrawingRef.current = false;
+          draftPointsRef.current = [];
+          scheduleDraftDraw();
+        }
+        if (firstPointerDraftRevertRef.current?.pointerId === pointerId) {
+          const revert = firstPointerDraftRevertRef.current;
+          firstPointerDraftRevertRef.current = null;
+          draftPointsRef.current = draftPointsRef.current.slice(0, revert.prevCount);
+          activeMultiPointRef.current = null;
+          draggingDraftVertexRef.current = null;
+          draftCursorRef.current = null;
+          onDraftCountChange?.(draftPointsRef.current.length);
+          if (draftPointsRef.current.length === 0) setRulerActive(false);
+          scheduleDraftDraw();
+        }
+        panAnchorRef.current = {
+          pointerId,
+          startX,
+          startY,
+          origX: viewportRef.current.x,
+          origY: viewportRef.current.y,
+          moved: true,
+        };
+      }, 320);
+    }
 
     if (tool === 'pin') {
       pendingPinRef.current = {
@@ -805,6 +899,34 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Desktop right-click-and-hold pan
+    if (rightClickPanRef.current && rightClickPanRef.current.pointerId === e.pointerId) {
+      const dx = e.clientX - rightClickPanRef.current.startX;
+      const dy = e.clientY - rightClickPanRef.current.startY;
+      if (Math.hypot(dx, dy) > 5) {
+        rightClickPanRef.current.moved = true;
+      }
+      viewportRef.current = {
+        ...viewportRef.current,
+        x: rightClickPanRef.current.origX + dx,
+        y: rightClickPanRef.current.origY + dy,
+      };
+      applyViewportDom();
+      return;
+    }
+
+    // Cancel touch-hold pan timer if finger starts drawing/moving immediately
+    if (touchHoldOriginRef.current && touchHoldOriginRef.current.pointerId === e.pointerId) {
+      if (
+        Math.hypot(
+          e.clientX - touchHoldOriginRef.current.startX,
+          e.clientY - touchHoldOriginRef.current.startY,
+        ) > 8
+      ) {
+        cancelTouchHoldTimer();
+      }
+    }
+
     const existing = activePointersRef.current.get(e.pointerId);
     if (existing) {
       existing.x = e.clientX;
@@ -953,6 +1075,18 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       }
     }
 
+    if (rightClickPanRef.current && rightClickPanRef.current.pointerId === e.pointerId) {
+      if (rightClickPanRef.current.moved) {
+        suppressNextContextMenuRef.current = true;
+      }
+      rightClickPanRef.current = null;
+      return;
+    }
+
+    if (touchHoldOriginRef.current?.pointerId === e.pointerId) {
+      cancelTouchHoldTimer();
+    }
+
     activePointersRef.current.delete(e.pointerId);
 
     if (activePointersRef.current.size < 2 && pinchAnchorRef.current) {
@@ -1044,6 +1178,10 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
 
   const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
     e.preventDefault();
+    if (suppressNextContextMenuRef.current) {
+      suppressNextContextMenuRef.current = false;
+      return;
+    }
     if (!isFreehandTool && (tool === 'polyline' || tool === 'polygon' || tool === 'ruler')) {
       if (draftPointsRef.current.length > 0) {
         finishDraft();
