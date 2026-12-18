@@ -119,6 +119,7 @@ export function AtlasPage(): React.JSX.Element {
   const [baseMediaOpfsPath, setBaseMediaOpfsPath] = useState<string | null>(null);
 
   const [tool, setTool] = useState<AtlasTool>('select');
+  const [regionMode, setRegionMode] = useState<'corners' | 'freeform'>('corners');
   const [penOnly, setPenOnly] = useState(false);
   const [strokeColor, setStrokeColor] = useState<string>(CARTOGRAPHY_COLORS[0]);
   const [strokeWidth, setStrokeWidth] = useState<number>(3);
@@ -416,7 +417,8 @@ export function AtlasPage(): React.JSX.Element {
     [activeBranch?.id, selectedStrokeId],
   );
 
-  const isMultiPointToolActive = tool === 'polyline' || tool === 'polygon' || tool === 'ruler';
+  const isMultiPointToolActive =
+    tool === 'polyline' || (tool === 'polygon' && regionMode === 'corners') || tool === 'ruler';
   const isDraftingPoints = isMultiPointToolActive && draftVertexCount > 0;
   const canUndo = isDraftingPoints || undoHistory.length > 0;
 
@@ -665,7 +667,8 @@ export function AtlasPage(): React.JSX.Element {
 
   const isDrawingTool =
     tool === 'freehand' || tool === 'polyline' || tool === 'polygon' || tool === 'ruler';
-  const isMultiPointTool = tool === 'polyline' || tool === 'polygon' || tool === 'ruler';
+  const isMultiPointTool =
+    tool === 'polyline' || (tool === 'polygon' && regionMode === 'corners') || tool === 'ruler';
 
   return (
     <div className="flex h-[calc(100dvh-8.5rem)] min-h-[360px] flex-col gap-2.5 md:h-[calc(100dvh-5.5rem)]">
@@ -959,6 +962,7 @@ export function AtlasPage(): React.JSX.Element {
           pins={visiblePins}
           strokes={visibleStrokes}
           tool={tool}
+          regionMode={regionMode}
           penOnly={penOnly}
           strokeColor={strokeColor}
           strokeWidth={strokeWidth}
@@ -1088,6 +1092,28 @@ export function AtlasPage(): React.JSX.Element {
 
               {tool === 'polygon' && (
                 <>
+                  <span className="h-4 w-px bg-[var(--ww-border)]" />
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { id: 'corners', label: 'Corners' },
+                        { id: 'freeform', label: 'Freeform' },
+                      ] as const
+                    ).map((mode) => (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => setRegionMode(mode.id)}
+                        className={`rounded-lg px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
+                          regionMode === mode.id
+                            ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                            : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                        }`}
+                      >
+                        {mode.label}
+                      </button>
+                    ))}
+                  </div>
                   <span className="h-4 w-px bg-[var(--ww-border)]" />
                   <div className="flex items-center gap-1">
                     {[0.15, 0.3, 0.45].map((op) => (

@@ -44,6 +44,7 @@ export interface AtlasCanvasProps {
   pins: readonly MapPinRecord[];
   strokes: readonly MapStrokeRecord[];
   tool: AtlasTool;
+  regionMode?: 'corners' | 'freeform';
   penOnly: boolean;
   strokeColor: string;
   strokeWidth: number;
@@ -302,6 +303,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     pins,
     strokes,
     tool,
+    regionMode = 'corners',
     penOnly,
     strokeColor,
     strokeWidth,
@@ -366,7 +368,21 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     startY: number;
     moved: boolean;
   } | null>(null);
+  const firstPointerDraftRevertRef = useRef<{
+    pointerId: number;
+    prevCount: number;
+  } | null>(null);
+  const pendingPinRef = useRef<{
+    pointerId: number;
+    xNorm: number;
+    yNorm: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
   const rafPendingRef = useRef(false);
+
+  const isFreeformPolygon = tool === 'polygon' && regionMode === 'freeform';
+  const isFreehandTool = tool === 'freehand' || isFreeformPolygon;
 
   // Committed stroke vertex drag state (Browse / select mode)
   const committedVertexDragRef = useRef<{
@@ -461,7 +477,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     }
 
     const previewPts =
-      tool !== 'freehand' && draftCursorRef.current ? [...pts, draftCursorRef.current] : pts;
+      !isFreehandTool && draftCursorRef.current ? [...pts, draftCursorRef.current] : pts;
 
     ctx.save();
     ctx.strokeStyle = strokeColor;
@@ -495,7 +511,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     }
 
     // Draw crisp vertex handles for multi-point tools (tap/drag to reshape)
-    if (tool !== 'freehand') {
+    if (!isFreehandTool) {
       ctx.setLineDash([]);
       for (let i = 0; i < pts.length; i += 1) {
         const pt = pts[i];
@@ -517,7 +533,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       const dist = computePathDistance(previewPts, mapWidth, mapHeight, map.scaleValue);
       rulerReadoutRef.current.textContent = formatDistance(dist, map.scaleUnits);
     }
-  }, [canvasScale, fillOpacity, map.scaleUnits, map.scaleValue, mapHeight, mapWidth, strokeColor, strokeWidth, tool]);
+  }, [canvasScale, fillOpacity, isFreehandTool, map.scaleUnits, map.scaleValue, mapHeight, mapWidth, strokeColor, strokeWidth, tool]);
 
   const scheduleDraftDraw = useCallback(() => {
     if (rafPendingRef.current) return;
@@ -529,6 +545,8 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     isFreehandDrawingRef.current = false;
     draggingDraftVertexRef.current = null;
     activeMultiPointRef.current = null;
+    firstPointerDraftRevertRef.current = null;
+    pendingPinRef.current = null;
     draftPointsRef.current = [];
     draftCursorRef.current = null;
     setRulerActive(false);
@@ -609,10 +627,10 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     clearDraft();
   }, [map.id, mapWidth, mapHeight, fitToView, clearDraft]);
 
-  // Clear in-progress draft when switching tools
+  // Clear in-progress draft when switching tools or region mode
   useEffect(() => {
     clearDraft();
-  }, [tool, clearDraft]);
+  }, [tool, regionMode, clearDraft]);
 
   // Keyboard shortcuts for multi-point draft tools
   useEffect(() => {
@@ -671,8 +689,20 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
 
     // Two-finger pinch-zoom / pan
     if (activePointersRef.current.size >= 2) {
+      pendingPinRef.current = null;
       if (isFreehandDrawingRef.current) {
         clearDraft();
+      }
+      if (firstPointerDraftRevertRef.current) {
+        const revert = firstPointerDraftRevertRef.current;
+        firstPointerDraftRevertRef.current = null;
+        draftPointsRef.current = draftPointsRef.current.slice(0, revert.prevCount);
+        activeMultiPointRef.current = null;
+        draggingDraftVertexRef.current = null;
+        draftCursorRef.current = null;
+        onDraftCountChange?.(draftPointsRef.current.length);
+        if (draftPointsRef.current.length === 0) setRulerActive(false);
+        scheduleDraftDraw();
       }
       panAnchorRef.current = null;
       const pts = Array.from(activePointersRef.current.values());
@@ -710,11 +740,17 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     if (!norm) return;
 
     if (tool === 'pin') {
-      onPlacePin(norm.x, norm.y);
+      pendingPinRef.current = {
+        pointerId: e.pointerId,
+        xNorm: norm.x,
+        yNorm: norm.y,
+        startX: e.clientX,
+        startY: e.clientY,
+      };
       return;
     }
 
-    if (tool === 'freehand') {
+    if (isFreehandTool) {
       isFreehandDrawingRef.current = true;
       const pressure = e.pointerType === 'pen' && e.pressure > 0 ? clampNorm(e.pressure) : undefined;
       draftPointsRef.current = [pressure !== undefined ? { ...norm, p: pressure } : norm];
@@ -750,8 +786,13 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       return;
     }
 
+    const prevCount = draftPointsRef.current.length;
     draftPointsRef.current = [...draftPointsRef.current, norm];
     draftCursorRef.current = norm;
+    firstPointerDraftRevertRef.current = {
+      pointerId: e.pointerId,
+      prevCount,
+    };
     activeMultiPointRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
@@ -802,6 +843,19 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     }
 
     // Committed stroke corner drag (Browse / select mode)
+    if (firstPointerDraftRevertRef.current?.pointerId === e.pointerId) {
+      firstPointerDraftRevertRef.current = null;
+    }
+
+    if (pendingPinRef.current && pendingPinRef.current.pointerId === e.pointerId) {
+      const pending = pendingPinRef.current;
+      pendingPinRef.current = null;
+      if (Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY) <= 12) {
+        onPlacePin(pending.xNorm, pending.yNorm);
+      }
+      return;
+    }
+
     if (committedVertexDragRef.current && committedVertexDragRef.current.pointerId === e.pointerId) {
       const norm = clientToNorm(e.clientX, e.clientY);
       if (norm) {
@@ -875,6 +929,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
 
     // Rubber-band preview for multi-point tools
     if (
+      !isFreehandTool &&
       (tool === 'polyline' || tool === 'polygon' || tool === 'ruler') &&
       draftPointsRef.current.length > 0
     ) {
@@ -903,6 +958,19 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     if (activePointersRef.current.size < 2 && pinchAnchorRef.current) {
       pinchAnchorRef.current = null;
       syncZoomDisplay();
+    }
+
+    if (firstPointerDraftRevertRef.current?.pointerId === e.pointerId) {
+      firstPointerDraftRevertRef.current = null;
+    }
+
+    if (pendingPinRef.current && pendingPinRef.current.pointerId === e.pointerId) {
+      const pending = pendingPinRef.current;
+      pendingPinRef.current = null;
+      if (Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY) <= 12) {
+        onPlacePin(pending.xNorm, pending.yNorm);
+      }
+      return;
     }
 
     if (committedVertexDragRef.current && committedVertexDragRef.current.pointerId === e.pointerId) {
@@ -958,21 +1026,25 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       draftPointsRef.current = [];
       scheduleDraftDraw();
       const simplified = simplifyStrokePoints(rawPts, 0.0012);
-      if (simplified.length >= 2) {
+      if (isFreeformPolygon) {
+        if (simplified.length >= 3) {
+          onCommitStroke('polygon', simplified);
+        }
+      } else if (simplified.length >= 2) {
         onCommitStroke('freehand', simplified);
       }
     }
   };
 
   const handleDoubleClick = () => {
-    if (tool === 'polyline' || tool === 'polygon' || tool === 'ruler') {
+    if (!isFreehandTool && (tool === 'polyline' || tool === 'polygon' || tool === 'ruler')) {
       finishDraft();
     }
   };
 
   const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
     e.preventDefault();
-    if (tool === 'polyline' || tool === 'polygon' || tool === 'ruler') {
+    if (!isFreehandTool && (tool === 'polyline' || tool === 'polygon' || tool === 'ruler')) {
       if (draftPointsRef.current.length > 0) {
         finishDraft();
       }
