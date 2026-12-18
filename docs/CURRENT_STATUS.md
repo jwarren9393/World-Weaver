@@ -1,10 +1,14 @@
 # World Weaver — Current Status
 
-**Last updated:** 2026-12-17  
+**Last updated:** 2026-12-18  
 **Active Milestone:** Phase 5 Two-Lane R2 Sync + Audits A, B & C Complete (`.ww-backup` remaining)  
 **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)  
 **Hosting & Deploy:** Cloudflare Workers Static Assets (`wrangler.toml` serving `dist/` with SPA fallback; build command `npm run build`, deploy `npx wrangler deploy`) + optional `world-weaver-sync` R2 Worker (`worker/wrangler.toml`, deploy `npm run deploy:sync`)  
 **Verification:** `npm test` — **24 files, 86 tests passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
+
+## What Was Just Completed (Atlas First-Run Empty-State Fix)
+- **Direct World Creation in Atlas (`src/modules/atlas/AtlasPage.tsx`):** Replaced the passive "Create or select a world in the top bar" dead end with an inline world name input and **"Create World & Start Mapping"** button that creates the world (with its default `Main Canon` branch) and immediately opens `MapModal`.
+- **Streamlined `WorldModal` (`src/modules/worlds/WorldModal.tsx`):** Collapsed optional metadata fields (`Genre & Tone`, `Tagline`, `World Spine`, `Art Style Prompt`, and `Custom Calendar`) under a clearly marked optional toggle when creating a new world (while keeping them expanded when editing an existing world), so a user can create a world with just a name in two seconds.
 
 ## What Was Just Completed (Audit C — Final Pre-Daily-Driver Hardening & End-to-End Pass)
 - **End-to-End 4D & Sync Verification:** Added `tests/auditC.endToEnd.test.ts` (2 tests) exercising the full lifecycle (`createWorld` → entities/era/event/map/pin/stroke → `forkBranch` → `assembleDropInContext` → `createPlaySession` / `appendPlayMessage` / `saveLivingMemoryState` → `applyPlayProposals` → encrypted `SyncClient.push` → fresh-device `SyncClient.pull` + `searchEntitiesFts`) and verifying `localStorage` secrets (`ww_secret_*`), sync credentials, and theme/font sizes (`ww_theme_settings`) stay strictly excluded from SQLite and exported ledgers.
