@@ -18,7 +18,7 @@ If you're into deep worldbuilding, alternate timelines, and character-driven rol
 ### Atlas (Interactive Maps & Stylus Cartography)
 
 - **Nested maps:** Import your own map images (reused from a shared library without duplicate uploads) or start from a blank canvas, then nest regional or city maps inside world pins with breadcrumb navigation.
-- **Pan, zoom, and stylus drawing:** Draw borders, routes, regions (**Corners** or **Freeform** mode with draggable corner handles), freehand notes, and aspect-ratio-accurate travel rulers with mouse, touch, or pen (`Pen only` mode lets fingers pan while your stylus draws, with context-aware Undo and pinch-zoom).
+- **Pan, zoom, and stylus drawing:** Draw borders, routes, regions (**Corners** or **Freeform** mode with draggable corner handles), freehand notes, and aspect-ratio-accurate travel rulers with mouse, touch, or pen (`Pen only` mode, tap/swipe **Eraser**, **Clear** canvas, context-aware Undo, and fullscreen mode on mobile/tablet).
 - **Sketch-to-Map ("Render Sketch"):** Flatten rough canvas sketches and translate visible stroke labels, layer names, and pins into illustrated cartography via NanoGPT image-to-image, saving non-destructively as a new map or base image.
 - **Layers, eras, and Drop In:** Toggle map layers, filter pins and strokes by era or timeline date, and click any pin to jump to its Wiki entry, inspect its Chronicle link, or **Drop In** directly into Play Mode at that exact place and time.
 

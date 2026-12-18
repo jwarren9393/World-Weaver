@@ -19,7 +19,7 @@ export default defineConfig({
         short_name: 'World Weaver',
         description: 'Offline-first living world engine and narrative roleplay studio',
         start_url: '/',
-        display: 'standalone',
+        display: 'fullscreen',
         background_color: '#f4efe6',
         theme_color: '#f4efe6',
         icons: [

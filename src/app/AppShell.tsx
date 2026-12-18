@@ -13,6 +13,7 @@ import {
   Search,
   Settings,
   AlertTriangle,
+  Maximize2,
   RefreshCw,
 } from 'lucide-react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
@@ -72,6 +73,10 @@ export function AppShell(): React.JSX.Element {
   const [worldModalOpen, setWorldModalOpen] = useState(false);
   const [editingWorld, setEditingWorld] = useState<WorldRecord | null>(null);
   const [syncSettings, setSyncSettings] = useState<SyncSettings>(() => getSyncSettings());
+  const [fullscreen, setFullscreen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1024 : false,
+  );
+  const topSwipeStartYRef = React.useRef<number | null>(null);
 
   useEffect(() => {
     return subscribeSyncSettings((next) => setSyncSettings(next));
@@ -124,38 +129,68 @@ export function AppShell(): React.JSX.Element {
 
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--ww-bg)] text-[var(--ww-text)] md:flex-row">
-      {/* Slim Desktop / Tablet Rail */}
-      <aside className="hidden md:flex md:w-20 md:shrink-0 md:flex-col md:items-center md:border-r md:border-[var(--ww-border)] md:bg-[var(--ww-surface)] md:py-5">
+      {/* Top-edge swipe-down handle when in Fullscreen mode */}
+      {fullscreen && (
         <div
-          className="mb-6 flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] font-literary text-sm font-bold text-[var(--ww-accent)]"
-          title="World Weaver"
+          onPointerDown={(e) => {
+            topSwipeStartYRef.current = e.clientY;
+          }}
+          onPointerMove={(e) => {
+            if (topSwipeStartYRef.current !== null && e.clientY - topSwipeStartYRef.current >= 24) {
+              topSwipeStartYRef.current = null;
+              setFullscreen(false);
+            }
+          }}
+          onPointerUp={() => {
+            topSwipeStartYRef.current = null;
+          }}
+          onClick={() => setFullscreen(false)}
+          role="button"
+          tabIndex={0}
+          aria-label="Show navigation bars"
+          title="Swipe down or tap to show navigation"
+          className="fixed inset-x-0 top-0 z-40 flex h-5 items-start justify-center pt-1.5 cursor-pointer"
+          style={{ touchAction: 'none' }}
         >
-          WW
+          <span className="h-1 w-12 rounded-full bg-[var(--ww-text-muted)]/35 transition-colors hover:bg-[var(--ww-accent)]" />
         </div>
-        <nav className="flex flex-1 flex-col items-center gap-2" aria-label="Primary modes">
-          {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              className={({ isActive }) =>
-                `flex w-14 flex-col items-center gap-1 rounded-xl py-2.5 text-[11px] font-medium transition-colors ${
-                  isActive
-                    ? 'bg-[var(--ww-accent)]/12 text-[var(--ww-accent)]'
-                    : 'text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-text)]'
-                }`
-              }
-            >
-              <Icon className="h-5 w-5" />
-              <span>{label}</span>
-            </NavLink>
-          ))}
-        </nav>
-      </aside>
+      )}
+
+      {/* Slim Desktop / Tablet Rail */}
+      {!fullscreen && (
+        <aside className="hidden md:flex md:w-20 md:shrink-0 md:flex-col md:items-center md:border-r md:border-[var(--ww-border)] md:bg-[var(--ww-surface)] md:py-5">
+          <div
+            className="mb-6 flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] font-literary text-sm font-bold text-[var(--ww-accent)]"
+            title="World Weaver"
+          >
+            WW
+          </div>
+          <nav className="flex flex-1 flex-col items-center gap-2" aria-label="Primary modes">
+            {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+              <NavLink
+                key={to}
+                to={to}
+                className={({ isActive }) =>
+                  `flex w-14 flex-col items-center gap-1 rounded-xl py-2.5 text-[11px] font-medium transition-colors ${
+                    isActive
+                      ? 'bg-[var(--ww-accent)]/12 text-[var(--ww-accent)]'
+                      : 'text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-text)]'
+                  }`
+                }
+              >
+                <Icon className="h-5 w-5" />
+                <span>{label}</span>
+              </NavLink>
+            ))}
+          </nav>
+        </aside>
+      )}
 
       {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col pb-16 md:pb-0">
+      <div className={`flex min-w-0 flex-1 flex-col ${fullscreen ? 'pb-0' : 'pb-16 md:pb-0'}`}>
         {/* Quiet Top Bar */}
-        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ww-border)] bg-[var(--ww-surface)]/90 px-3 py-2.5 backdrop-blur-sm sm:px-6 sm:py-3">
+        {!fullscreen && (
+          <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ww-border)] bg-[var(--ww-surface)]/90 px-3 py-2.5 backdrop-blur-sm sm:px-6 sm:py-3">
           <div className="flex items-center gap-2 sm:gap-3">
             <h1 className="font-literary text-lg font-semibold tracking-tight sm:text-xl">{currentTitle}</h1>
             {dbState.status === 'initializing' && <Badge tone="neutral">Opening local world…</Badge>}
@@ -275,6 +310,20 @@ export function AppShell(): React.JSX.Element {
               <span className="hidden sm:inline">Notebook</span>
             </Button>
 
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setFullscreen(true);
+                if (typeof document !== 'undefined' && !document.fullscreenElement) {
+                  void document.documentElement.requestFullscreen?.().catch(() => {});
+                }
+              }}
+              title="Enter Fullscreen Mode (swipe down from top to exit)"
+            >
+              <Maximize2 className="h-4 w-4 text-[var(--ww-accent)]" />
+            </Button>
+
             {(isSyncConfigured(syncSettings, getSyncToken()) ||
               syncSettings.lastStatus === 'conflict' ||
               syncSettings.lastStatus === 'error') && (
@@ -305,6 +354,7 @@ export function AppShell(): React.JSX.Element {
             )}
           </div>
         </header>
+        )}
 
         {/* Banners (Tab Lock / DB Error / PWA Update) */}
         <div className="space-y-2 px-4 pt-3 sm:px-6">
@@ -376,8 +426,12 @@ export function AppShell(): React.JSX.Element {
 
         {/* Route Content */}
         <main
-          className={`flex-1 ${
-            location.pathname === '/atlas' ? 'px-3 py-3 sm:px-4 sm:py-4' : 'px-4 py-6 sm:px-6'
+          className={`flex flex-1 flex-col ${
+            location.pathname === '/atlas'
+              ? fullscreen
+                ? 'p-2 pt-3'
+                : 'px-3 py-3 sm:px-4 sm:py-4'
+              : 'px-4 py-6 sm:px-6'
           }`}
         >
           <Outlet />
@@ -385,25 +439,27 @@ export function AppShell(): React.JSX.Element {
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <nav
-        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-[var(--ww-border)] bg-[var(--ww-surface)] py-1.5 md:hidden"
-        aria-label="Primary modes"
-      >
-        {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
-          <NavLink
-            key={to}
-            to={to}
-            className={({ isActive }) =>
-              `flex flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-[11px] font-medium ${
-                isActive ? 'text-[var(--ww-accent)]' : 'text-[var(--ww-text-muted)]'
-              }`
-            }
-          >
-            <Icon className="h-5 w-5" />
-            <span>{label}</span>
-          </NavLink>
-        ))}
-      </nav>
+      {!fullscreen && (
+        <nav
+          className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-[var(--ww-border)] bg-[var(--ww-surface)] py-1.5 md:hidden"
+          aria-label="Primary modes"
+        >
+          {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+            <NavLink
+              key={to}
+              to={to}
+              className={({ isActive }) =>
+                `flex flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-[11px] font-medium ${
+                  isActive ? 'text-[var(--ww-accent)]' : 'text-[var(--ww-text-muted)]'
+                }`
+              }
+            >
+              <Icon className="h-5 w-5" />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+        </nav>
+      )}
 
       <NotebookDrawer
         open={notebookOpen}

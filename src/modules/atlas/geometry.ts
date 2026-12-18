@@ -398,6 +398,7 @@ export function defaultLayerKindForTool(tool: AtlasTool): MapLayerKind | null {
     case 'freehand':
       return 'annotations';
     case 'select':
+    case 'eraser':
       return null;
   }
 }

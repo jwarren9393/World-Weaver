@@ -24,7 +24,8 @@
     background-color: var(--ww-bg);
     color: var(--ww-text);
     font-family: var(--ww-font-body);
-    overscroll-behavior-y: none;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
   body {
@@ -33,6 +34,18 @@
     background-color: var(--ww-bg);
     color: var(--ww-text);
     -webkit-font-smoothing: antialiased;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  input,
+  textarea,
+  [contenteditable],
+  .ww-reading-prose {
+    user-select: text;
+    -webkit-user-select: text;
+    -webkit-touch-callout: default;
   }
 
   h1, h2, h3, .font-literary {

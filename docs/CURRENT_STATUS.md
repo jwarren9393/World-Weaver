@@ -10,6 +10,8 @@
 - **Desktop & Tablet Region/Route Ergonomics (`src/modules/atlas/AtlasCanvas.tsx`, `AtlasPage.tsx`):**
   - Added **Corners / Freeform** mode toggle on the Region tool (`Freeform` draws continuously and auto-closes/fills on pointer release).
   - Enabled dragging any existing corner handle (white dot) both mid-draft and on selected committed Regions/Routes/Rulers in **Browse** mode, plus tap-first-dot to close a Region, right-click to finish/deselect (suppressing the browser context menu), and drag-and-release line segments with white dots on both endpoints.
+  - Added **Eraser** tool (tap/swipe to delete Draw lines, Routes, and Rulers while keeping Regions protected) and a **Clear** canvas button with confirmation in Atlas.
+  - Added **Immersive Fullscreen** mode (`AppShell.tsx`, `vite.config.ts` `display: 'fullscreen'`) defaulting to fullscreen on mobile/tablet (`< 1024px`) with a top-edge swipe-down pull-tab to reveal navigation bars, and disabled UI text selection (`src/index.css`) to prevent Android Chrome's "Tap to search" popup on UI labels.
   - Made **Undo** (`Ctrl/Cmd + Z` & toolbar button) context-aware (removes the last placed draft point when mid-draft, or the last committed shape/pin otherwise), reverted accidental first-finger points/pins when a second finger touches down for 2-finger pinch-zoom, kept zoom/pan persistent across all tool tabs, and added **right-click-and-hold pan** (desktop) plus **brief tap-and-hold pan** (tablet/touch) while drawing.
 
 ## What Was Just Completed (Subscription Image Model Filter Fix & Sketch-to-Map)

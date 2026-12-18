@@ -57,6 +57,7 @@ export interface AtlasCanvasProps {
   onPlacePin: (xNorm: number, yNorm: number) => void;
   onCommitStroke: (tool: StrokeTool, points: StrokePoint[]) => void;
   onUpdateStrokePoints?: (strokeId: string, points: StrokePoint[]) => void;
+  onEraseStroke?: (strokeId: string) => void;
   onDraftCountChange?: (count: number) => void;
   onZoomChange?: (zoomPercent: number) => void;
 }
@@ -316,6 +317,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     onPlacePin,
     onCommitStroke,
     onUpdateStrokePoints,
+    onEraseStroke,
     onDraftCountChange,
     onZoomChange,
   },
@@ -369,6 +371,8 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
 
   // Draft stroke refs (never trigger React re-render on pointermove)
   const isFreehandDrawingRef = useRef(false);
+  const isErasingRef = useRef(false);
+  const erasedInSwipeRef = useRef<Set<string>>(new Set());
   const draftPointsRef = useRef<StrokePoint[]>([]);
   const draftCursorRef = useRef<StrokePoint | null>(null);
   const draggingDraftVertexRef = useRef<{
@@ -584,7 +588,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
   }, [onDraftCountChange, scheduleDraftDraw]);
 
   const finishDraft = useCallback(() => {
-    if (tool === 'select' || tool === 'pin' || tool === 'freehand') {
+    if (tool === 'select' || tool === 'pin' || tool === 'eraser' || isFreehandTool) {
       clearDraft();
       return;
     }
@@ -697,6 +701,42 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     [mapHeight, mapWidth],
   );
 
+  const findErasableStrokeId = useCallback(
+    (norm: StrokePoint): string | null => {
+      const scale = viewportRef.current.scale;
+      const px = norm.x * mapWidth * scale;
+      const py = norm.y * mapHeight * scale;
+
+      for (let i = strokes.length - 1; i >= 0; i -= 1) {
+        const stroke = strokes[i];
+        if (!stroke || stroke.tool === 'polygon' || stroke.points.length === 0) continue;
+        const threshold = Math.max(14, stroke.strokeWidth * scale + 10);
+
+        for (let j = 0; j < stroke.points.length; j += 1) {
+          const a = stroke.points[j];
+          if (!a) continue;
+          const ax = a.x * mapWidth * scale;
+          const ay = a.y * mapHeight * scale;
+          const b = stroke.points[j + 1];
+          if (!b) {
+            if (Math.hypot(px - ax, py - ay) <= threshold) return stroke.id;
+            continue;
+          }
+          const bx = b.x * mapWidth * scale;
+          const by = b.y * mapHeight * scale;
+          const dx = bx - ax;
+          const dy = by - ay;
+          const lenSq = dx * dx + dy * dy;
+          const t = lenSq > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq)) : 0;
+          const dist = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+          if (dist <= threshold) return stroke.id;
+        }
+      }
+      return null;
+    },
+    [mapHeight, mapWidth, strokes],
+  );
+
   const cancelTouchHoldTimer = useCallback(() => {
     if (touchHoldPanTimerRef.current !== null) {
       window.clearTimeout(touchHoldPanTimerRef.current);
@@ -806,6 +846,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
           return;
         }
         pendingPinRef.current = null;
+        isErasingRef.current = false;
         if (isFreehandDrawingRef.current) {
           isFreehandDrawingRef.current = false;
           draftPointsRef.current = [];
@@ -831,6 +872,17 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
           moved: true,
         };
       }, 320);
+    }
+
+    if (tool === 'eraser') {
+      isErasingRef.current = true;
+      erasedInSwipeRef.current.clear();
+      const hitId = findErasableStrokeId(norm);
+      if (hitId && !erasedInSwipeRef.current.has(hitId)) {
+        erasedInSwipeRef.current.add(hitId);
+        onEraseStroke?.(hitId);
+      }
+      return;
     }
 
     if (tool === 'pin') {
@@ -965,6 +1017,12 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     }
 
     // Committed stroke corner drag (Browse / select mode)
+    if (isErasingRef.current) {
+      isErasingRef.current = false;
+      erasedInSwipeRef.current.clear();
+      return;
+    }
+
     if (firstPointerDraftRevertRef.current?.pointerId === e.pointerId) {
       firstPointerDraftRevertRef.current = null;
     }
@@ -1033,6 +1091,19 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       return;
     }
 
+    // Eraser swipe
+    if (isErasingRef.current) {
+      const norm = clientToNorm(e.clientX, e.clientY);
+      if (norm) {
+        const hitId = findErasableStrokeId(norm);
+        if (hitId && !erasedInSwipeRef.current.has(hitId)) {
+          erasedInSwipeRef.current.add(hitId);
+          onEraseStroke?.(hitId);
+        }
+      }
+      return;
+    }
+
     // Freehand drawing
     if (isFreehandDrawingRef.current) {
       const norm = clientToNorm(e.clientX, e.clientY);
@@ -1092,6 +1163,12 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     if (activePointersRef.current.size < 2 && pinchAnchorRef.current) {
       pinchAnchorRef.current = null;
       syncZoomDisplay();
+    }
+
+    if (isErasingRef.current) {
+      isErasingRef.current = false;
+      erasedInSwipeRef.current.clear();
+      return;
     }
 
     if (firstPointerDraftRevertRef.current?.pointerId === e.pointerId) {

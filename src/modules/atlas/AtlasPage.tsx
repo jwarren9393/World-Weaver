@@ -4,6 +4,7 @@ import {
   Check,
   ChevronRight,
   Compass,
+  Eraser,
   Eye,
   EyeOff,
   Hexagon,
@@ -141,6 +142,8 @@ export function AtlasPage(): React.JSX.Element {
   const [mapModalOpen, setMapModalOpen] = useState(false);
   const [editingMap, setEditingMap] = useState<MapRecord | null>(null);
   const [renderSketchOpen, setRenderSketchOpen] = useState(false);
+  const [confirmClearCanvas, setConfirmClearCanvas] = useState(false);
+  const [clearingCanvas, setClearingCanvas] = useState(false);
   const [quickWorldName, setQuickWorldName] = useState('');
   const [creatingWorld, setCreatingWorld] = useState(false);
   const [worldCreateError, setWorldCreateError] = useState<string | null>(null);
@@ -403,6 +406,32 @@ export function AtlasPage(): React.JSX.Element {
     },
     [activeMap, activeBranch, ensureLayerForTool, strokeColor, strokeWidth, fillOpacity],
   );
+
+  const handleEraseStroke = useCallback(
+    async (strokeId: string) => {
+      await deleteMapStroke(strokeId, activeBranch?.id);
+      setStrokes((prev) => prev.filter((s) => s.id !== strokeId));
+      setUndoHistory((prev) => prev.filter((u) => !(u.kind === 'stroke' && u.id === strokeId)));
+      if (selectedStrokeId === strokeId) setSelectedStrokeId(null);
+    },
+    [activeBranch?.id, selectedStrokeId],
+  );
+
+  const handleClearCanvas = useCallback(async () => {
+    if (clearingCanvas || strokes.length === 0) return;
+    setClearingCanvas(true);
+    try {
+      for (const s of strokes) {
+        await deleteMapStroke(s.id, activeBranch?.id);
+      }
+      setStrokes([]);
+      setSelectedStrokeId(null);
+      setUndoHistory((prev) => prev.filter((u) => u.kind !== 'stroke'));
+      setConfirmClearCanvas(false);
+    } finally {
+      setClearingCanvas(false);
+    }
+  }, [activeBranch?.id, clearingCanvas, strokes]);
 
   const handleUpdateStrokePoints = useCallback(
     async (strokeId: string, points: StrokePoint[]) => {
@@ -671,7 +700,7 @@ export function AtlasPage(): React.JSX.Element {
     tool === 'polyline' || (tool === 'polygon' && regionMode === 'corners') || tool === 'ruler';
 
   return (
-    <div className="flex h-[calc(100dvh-8.5rem)] min-h-[360px] flex-col gap-2.5 md:h-[calc(100dvh-5.5rem)]">
+    <div className="flex flex-1 min-h-[360px] flex-col gap-2.5">
       {/* Slim Atlas Header */}
       <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3 py-2">
         {/* Left: Map switcher & nested breadcrumbs */}
@@ -912,6 +941,44 @@ export function AtlasPage(): React.JSX.Element {
             <span className="hidden md:inline">Render Sketch</span>
           </Button>
 
+          {strokes.length > 0 && (
+            <div className="relative">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setConfirmClearCanvas((prev) => !prev)}
+                title="Clear all drawings on this map"
+              >
+                <Trash2 className="h-3.5 w-3.5 text-[var(--ww-danger)]" />
+                <span className="hidden lg:inline">Clear</span>
+              </Button>
+              {confirmClearCanvas && (
+                <div className="absolute right-0 top-full z-30 mt-2 w-60 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] p-3 shadow-xl">
+                  <p className="mb-2 text-xs font-medium text-[var(--ww-text)]">
+                    Clear all drawings on “{activeMap.title}”?
+                  </p>
+                  <div className="flex items-center justify-end gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setConfirmClearCanvas(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={clearingCanvas}
+                      onClick={() => void handleClearCanvas()}
+                    >
+                      {clearingCanvas ? 'Clearing…' : 'Clear All'}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <Button
             size="sm"
             variant="secondary"
@@ -975,6 +1042,7 @@ export function AtlasPage(): React.JSX.Element {
           onPlacePin={(xNorm, yNorm) => void handlePlacePin(xNorm, yNorm)}
           onCommitStroke={(t, pts) => void handleCommitStroke(t, pts)}
           onUpdateStrokePoints={(strokeId, pts) => void handleUpdateStrokePoints(strokeId, pts)}
+          onEraseStroke={(strokeId) => void handleEraseStroke(strokeId)}
           onDraftCountChange={setDraftVertexCount}
           onZoomChange={setZoomPercent}
         />
@@ -1183,6 +1251,7 @@ export function AtlasPage(): React.JSX.Element {
                 { id: 'polyline', label: 'Route', icon: Route },
                 { id: 'polygon', label: 'Region', icon: Hexagon },
                 { id: 'ruler', label: 'Ruler', icon: Ruler },
+                { id: 'eraser', label: 'Eraser', icon: Eraser },
               ] as const
             ).map(({ id, label, icon: Icon }) => {
               const active = tool === id;
