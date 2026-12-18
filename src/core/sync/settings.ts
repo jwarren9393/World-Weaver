@@ -36,8 +36,13 @@ export function subscribeSyncSettings(listener: (settings: SyncSettings) => void
   };
 }
 
+export function sanitizeSyncToken(token: string): string {
+  // Strip whitespace, newlines, zero-width chars, and any non-ASCII header-unsafe characters
+  return token.replace(/[^\x21-\x7E]/g, '');
+}
+
 export function normalizeWorkerUrl(url: string): string {
-  const trimmed = url.trim().replace(/\/+$/, '');
+  const trimmed = url.replace(/[\s\u200B-\u200D\uFEFF]/g, '').replace(/\/+$/, '');
   if (!trimmed) return '';
   try {
     const parsed = new URL(trimmed);
@@ -132,7 +137,7 @@ export function updateSyncSettings(
 export function getSyncToken(storage: StorageLike | null = defaultStorage()): string {
   if (!storage) return '';
   try {
-    return storage.getItem(SYNC_TOKEN_KEY)?.trim() ?? '';
+    return sanitizeSyncToken(storage.getItem(SYNC_TOKEN_KEY) ?? '');
   } catch {
     return '';
   }
@@ -143,11 +148,11 @@ export function setSyncToken(
   storage: StorageLike | null = defaultStorage(),
 ): void {
   if (!storage) return;
-  const trimmed = token.trim();
-  if (!trimmed) {
+  const cleaned = sanitizeSyncToken(token);
+  if (!cleaned) {
     storage.removeItem(SYNC_TOKEN_KEY);
   } else {
-    storage.setItem(SYNC_TOKEN_KEY, trimmed);
+    storage.setItem(SYNC_TOKEN_KEY, cleaned);
   }
   notifySyncListeners(getSyncSettings(storage));
 }
@@ -188,5 +193,5 @@ export function isSyncConfigured(
   settings: Pick<SyncSettings, 'workerUrl'>,
   token: string,
 ): boolean {
-  return normalizeWorkerUrl(settings.workerUrl).length > 0 && token.trim().length > 0;
+  return normalizeWorkerUrl(settings.workerUrl).length > 0 && sanitizeSyncToken(token).length > 0;
 }

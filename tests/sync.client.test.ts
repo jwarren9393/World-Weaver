@@ -429,4 +429,23 @@ describe('Two-Lane R2 SyncClient + sync-worker integration', () => {
     // Unused SyncError import check
     expect(SyncError).toBeDefined();
   });
+
+  it('strips invisible clipboard characters from sync token and worker URL before setting Headers', async () => {
+    const { fetchImpl } = createMockR2Env('top-secret');
+    const client = new SyncClient({
+      db: { query: async () => [], exec: async () => 0, batch: async () => 0 },
+      media: { exists: async () => false, get: async () => null, putAtPath: async () => {} },
+      fetchImpl,
+      getSettings: () => ({
+        ...DEFAULT_SYNC_SETTINGS,
+        workerUrl: ' https://sync.test\u200B/\n ',
+      }),
+      saveSettings: (s) => s,
+      getToken: () => 'top-\u200Bsecret\r\n ',
+      getPassphrase: () => '',
+    });
+
+    const res = await client.ping();
+    expect(res.ok).toBe(true);
+  });
 });

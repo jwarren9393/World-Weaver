@@ -703,7 +703,7 @@ export function SettingsPage(): React.JSX.Element {
               <input
                 type={showSyncToken ? 'text' : 'password'}
                 value={syncTokenInput}
-                onChange={(e) => setSyncTokenInput(e.target.value)}
+                onChange={(e) => setSyncTokenInput(e.target.value.replace(/[^\x21-\x7E]/g, ''))}
                 placeholder="Paste your SYNC_TOKEN secret…"
                 autoComplete="off"
                 className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3 py-2 pr-10 text-sm focus:border-[var(--ww-accent)] focus:outline-none"

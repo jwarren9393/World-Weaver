@@ -7,6 +7,7 @@ import {
   getSyncToken,
   isSyncConfigured,
   normalizeWorkerUrl,
+  sanitizeSyncToken,
   saveSyncSettings,
 } from './settings';
 import { exportWorldLedger, restoreWorldLedger, validateWorldLedger } from './snapshot';
@@ -85,7 +86,7 @@ export class SyncClient {
 
   private requireConfig(): { settings: SyncSettings; workerUrl: string; token: string } {
     const settings = this.getSettingsFn();
-    const token = this.getTokenFn();
+    const token = sanitizeSyncToken(this.getTokenFn());
     const workerUrl = normalizeWorkerUrl(settings.workerUrl);
     if (!isSyncConfigured(settings, token) || !workerUrl) {
       throw new SyncError(
@@ -102,9 +103,9 @@ export class SyncClient {
     path: string,
     init: RequestInit = {},
   ): Promise<Response> {
-    const headers = new Headers(init.headers);
-    headers.set('Authorization', `Bearer ${token}`);
     try {
+      const headers = new Headers(init.headers);
+      headers.set('Authorization', `Bearer ${token}`);
       return await this.fetchImpl(`${workerUrl}${path}`, { ...init, headers });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
