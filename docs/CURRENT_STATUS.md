@@ -6,6 +6,9 @@
 **Hosting & Deploy:** Cloudflare Workers Static Assets (`wrangler.toml` serving `dist/` with SPA fallback; build command `npm run build`, deploy `npx wrangler deploy`) + optional `world-weaver-sync` R2 Worker (`worker/wrangler.toml`, deploy `npm run deploy:sync`)  
 **Verification:** `npm test` — **26 files, 90 tests passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
 
+## What Was Just Completed (Cloudflare R2 Sync Backend Provisioning)
+- **Provisioned & Deployed `world-weaver-sync`:** Created the `world-weaver-sync` Cloudflare R2 bucket, configured gitignored `worker/allowed-origins.local` for the live app origin + local dev, uploaded `SYNC_TOKEN` as a Worker secret, deployed `world-weaver-sync`, and verified `GET /ping` (`{ ok: true, hasData: false }`).
+
 ## What Was Just Completed (Atlas Region, Corner Editing, Freeform & Pinch-Zoom Polish)
 - **Desktop & Tablet Region/Route Ergonomics (`src/modules/atlas/AtlasCanvas.tsx`, `AtlasPage.tsx`):**
   - Added **Corners / Freeform** mode toggle on the Region tool (`Freeform` draws continuously and auto-closes/fills on pointer release).
