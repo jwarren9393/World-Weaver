@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-17 · **Version:** 0.6.2 · **Active Phase:** Phase 5 Two-Lane R2 Sync + Audits A & B Complete · **Tests:** 84 passing (23 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-17 · **Version:** 0.6.3 · **Active Phase:** Phase 5 Two-Lane R2 Sync + Audits A, B & C Complete · **Tests:** 86 passing (24 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -15,7 +15,7 @@
 | **Core Model** | 4D connected graph anchored by **Branch + Time + Space + Perspective**. |
 | **Legacy Data** | **Clean slate.** No migration of Anima chats/workshops. SillyTavern/Anima Character & Persona cards supported via JSON + PNG import/export (Phase 1). |
 | **v1 Scope** | Narrative & lore only (no RPG stats/dice/inventory/economy; no long-form book/manuscript editor). |
-| **Mode Isolation** | 5 uncluttered modes: `Atlas`, `Chronicle`, `Wiki`, `Play`, `Settings`, plus Slide-Over `Notebook` (`Ctrl/Cmd + /`) and planned Universal Search (`Ctrl/Cmd + K`). |
+| **Mode Isolation** | 5 uncluttered modes: `Atlas`, `Chronicle`, `Wiki`, `Play`, `Settings`, plus Slide-Over `Notebook` (`Ctrl/Cmd + /`) and Universal Search (`Ctrl/Cmd + K`). |
 | **AI Policy** | User-initiated only (except Living Memory v2 silent fold loop in Play Mode, Phase 4). All AI canon mutations require review via `ProposalSheet`. |
 | **AI Backend** | **NanoGPT only** (text SSE + image catalog/generation; Pay-as-you-go & Subscription). |
 | **Cloud Sync** | Manual Pull/Push only via **Two-Lane Cloudflare R2** (Phase 5). |
@@ -70,7 +70,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   ├── App.tsx                  # ThemeProvider + DbProvider + BrowserRouter
 │   │   ├── AppShell.tsx             # 5-mode nav (desktop rail / mobile bar), banners, Notebook trigger
 │   │   ├── DbContext.tsx            # React context wrapping dbClient
-│   │   └── SettingsPage.tsx         # Appearance, AI & NanoGPT, Storage & Database Safety
+│   │   └── SettingsPage.tsx         # Appearance, AI & NanoGPT, Cloud Sync (Two-Lane R2), Storage & Database Safety
 │   ├── core/
 │   │   ├── db/                      # SQLite WASM worker, v1/v2 schema, migrations, branches, tabLock, storage
 │   │   ├── media/                   # OPFS content-addressed store, SHA-256, WebP thumbnails
@@ -91,7 +91,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer, ProposalSheet
 ├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
-└── tests/                           # Vitest suites (23 files, 84 tests)
+└── tests/                           # Vitest suites (24 files, 86 tests)
 ```
 
 ---
@@ -245,7 +245,7 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 23 files, 84 tests
+npm test          # Vitest: 24 files, 86 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 
@@ -274,6 +274,7 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/sync.client.test.ts` | Two-device Push/Pull integration against `worker/sync-worker.js`, Lane 2 media/thumb sync, ETag `412` conflict + `force`, encrypted pull safety, and Worker auth/validation (`node:sqlite`) |
 | `tests/auditA.invariants.test.ts` | Audit A regression suite: grandchild branch merge isolation, `deleteBranch` re-parenting, `deleteMapLayer` branch guard, CoW partial-patch preservation, backlinks/FTS, Wand/Play omitted-field preservation, Living Memory parse/delete guards, Drop-In Slicer tombstone/override scoping, fail-closed `acquireTabLock`, OPFS path/abort guards, `deleteWorld` media cleanup, v1 snapshot restore, and Worker SHA-256 check |
 | `tests/auditB.uxAndBoundaries.test.ts` | Audit B regression suite: inclusive date-range/era boundary queries, extreme aspect-ratio stylus normalization & distance accuracy, 150-node graph layout & gap-spotter perf, and forked branch isolation |
+| `tests/auditC.endToEnd.test.ts` | Audit C end-to-end 4D lifecycle (`createWorld` → map/pin/stroke → `forkBranch` → `assembleDropInContext` → `Play` + `Living Memory` + `applyPlayProposals` → encrypted `SyncClient` push/pull + FTS5) & secret/UI preference exclusion from SQLite/sync |
 
 ---
 

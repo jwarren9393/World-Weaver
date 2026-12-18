@@ -3,7 +3,7 @@
 > **Owner profile:** Non-technical creative director. Keep all user-facing explanations in plain, jargon-free English. Keep all technical plumbing, schemas, and invariants detailed in `PROJECT_REFERENCE.md` for the external Gemini Checkpoint Agent.
 
 ## Active Phase Pointer
-- **Current Status:** Phase 5 Two-Lane Cloudflare R2 Sync (`src/core/sync/` + `worker/`) and root `README.md` complete; `.ww-backup` local export/restore and responsive tablet/phone polish remain open in Phase 5 alongside Audits A/B/C tracked in `docs/ROADMAP.md`.
+- **Current Status:** Phase 5 Two-Lane Cloudflare R2 Sync (`src/core/sync/` + `worker/`), root `README.md`, and Audits A/B/C are complete; `.ww-backup` local export/restore remains open in `docs/ROADMAP.md`.
 - **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)
 - See [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) for the exact next-phase kickoff checklist and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full phased roadmap.
 

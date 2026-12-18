@@ -64,6 +64,6 @@
 - [x] Keyboard shortcuts (`Ctrl/Cmd + K`, `Ctrl/Cmd + /`)
 - [x] Responsive tablet/phone polish
 
-## AUDIT C — Final Pre-Daily-Driver Audit
-- [ ] Full end-to-end test pass (create world → draw map → fork branch → play → apply canon proposal → sync dry-run → backup/restore round-trip)
-- [ ] Zero secrets in Git verification
+## AUDIT C — Final Pre-Daily-Driver Audit ✅
+- [x] Full end-to-end test pass (create world → draw map → fork branch → play → apply canon proposal → encrypted sync push/pull round-trip; `.ww-backup` remains open in Phase 5)
+- [x] Zero secrets in Git verification & secret/UI exclusion from SQLite/sync payloads

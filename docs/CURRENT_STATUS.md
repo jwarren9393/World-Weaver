@@ -1,10 +1,14 @@
 # World Weaver — Current Status
 
 **Last updated:** 2026-12-17  
-**Active Milestone:** Phase 5 Two-Lane R2 Sync + Audits A & B Complete (`.ww-backup` remaining)  
+**Active Milestone:** Phase 5 Two-Lane R2 Sync + Audits A, B & C Complete (`.ww-backup` remaining)  
 **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)  
 **Hosting & Deploy:** Cloudflare Workers Static Assets (`wrangler.toml` serving `dist/` with SPA fallback; build command `npm run build`, deploy `npx wrangler deploy`) + optional `world-weaver-sync` R2 Worker (`worker/wrangler.toml`, deploy `npm run deploy:sync`)  
-**Verification:** `npm test` — **23 files, 84 tests passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
+**Verification:** `npm test` — **24 files, 86 tests passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
+
+## What Was Just Completed (Audit C — Final Pre-Daily-Driver Hardening & End-to-End Pass)
+- **End-to-End 4D & Sync Verification:** Added `tests/auditC.endToEnd.test.ts` (2 tests) exercising the full lifecycle (`createWorld` → entities/era/event/map/pin/stroke → `forkBranch` → `assembleDropInContext` → `createPlaySession` / `appendPlayMessage` / `saveLivingMemoryState` → `applyPlayProposals` → encrypted `SyncClient.push` → fresh-device `SyncClient.pull` + `searchEntitiesFts`) and verifying `localStorage` secrets (`ww_secret_*`), sync credentials, and theme/font sizes (`ww_theme_settings`) stay strictly excluded from SQLite and exported ledgers.
+- **Invariant, PWA & Doc Hygiene:** Verified `opfs-sahpool` safety flags (`clearOnInit: false`, `preserveOnInitFailure: true`), fail-closed `acquireTabLock`, `media_assets` cross-world reference guards, zero cross-module deep imports (sealed-room barrels), zero secrets in Git, PWA `registerType: 'prompt'` + `useRegisterSW()` update banner + 14-entry precache (`sw.js`), and updated living docs to **24 files, 86 tests passing**.
 
 ## What Was Just Completed (Audit B — UI/UX, Responsiveness, Stylus & Boundary Fixes)
 - **Mobile & Tablet Responsiveness:** Made `AppShell` header wrap cleanly on narrow phones; converted `PlayPage` Sessions sidebar (`< md`) and Context & Living Memory drawer (`< lg`) into overlay drawers with backdrops so they no longer crush the Play reading pane; made `PlayPage` session delete buttons visible on touch devices; made `PinPopover` full-width-safe on narrow phones and tightened `ProposalSheet` mobile padding and `SearchModal` virtual-keyboard height.
@@ -29,4 +33,3 @@
 ## Known Limits & Remaining Phase 5 Items
 - `.ww-backup` local export/restore remains open in Phase 5.
 - NanoGPT base map generation and Map-aware AI Lenses remain deferred from Phase 2.
-- Audit C remains open in [`docs/ROADMAP.md`](ROADMAP.md).
