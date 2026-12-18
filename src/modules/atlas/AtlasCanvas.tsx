@@ -353,7 +353,19 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
   const isFreehandDrawingRef = useRef(false);
   const draftPointsRef = useRef<StrokePoint[]>([]);
   const draftCursorRef = useRef<StrokePoint | null>(null);
-  const draggingDraftVertexRef = useRef<number | null>(null);
+  const draggingDraftVertexRef = useRef<{
+    index: number;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
+  const activeMultiPointRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
   const rafPendingRef = useRef(false);
 
   // Committed stroke vertex drag state (Browse / select mode)
@@ -516,6 +528,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
   const clearDraft = useCallback(() => {
     isFreehandDrawingRef.current = false;
     draggingDraftVertexRef.current = null;
+    activeMultiPointRef.current = null;
     draftPointsRef.current = [];
     draftCursorRef.current = null;
     setRulerActive(false);
@@ -640,6 +653,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
   );
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button === 2) return;
     const container = containerRef.current;
     if (!container) return;
 
@@ -724,7 +738,13 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     }
 
     if (hitIdx !== null) {
-      draggingDraftVertexRef.current = hitIdx;
+      draggingDraftVertexRef.current = {
+        index: hitIdx,
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        moved: false,
+      };
       draftCursorRef.current = null;
       scheduleDraftDraw();
       return;
@@ -732,6 +752,12 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
 
     draftPointsRef.current = [...draftPointsRef.current, norm];
     draftCursorRef.current = norm;
+    activeMultiPointRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+    };
     onDraftCountChange?.(draftPointsRef.current.length);
     if (tool === 'ruler') setRulerActive(true);
     scheduleDraftDraw();
@@ -788,11 +814,28 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     }
 
     // Dragging an existing corner in a multi-point draft (Region / Route / Ruler)
-    if (draggingDraftVertexRef.current !== null) {
+    if (draggingDraftVertexRef.current && draggingDraftVertexRef.current.pointerId === e.pointerId) {
+      const drag = draggingDraftVertexRef.current;
+      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 5) {
+        drag.moved = true;
+      }
+      const norm = clientToNorm(e.clientX, e.clientY);
+      if (norm && drag.moved) {
+        draftPointsRef.current = draftPointsRef.current.map((pt, i) => (i === drag.index ? norm : pt));
+        scheduleDraftDraw();
+      }
+      return;
+    }
+
+    // Dragging out a new line segment in a multi-point tool (tablet / touch / mouse drag)
+    if (activeMultiPointRef.current && activeMultiPointRef.current.pointerId === e.pointerId) {
+      const drag = activeMultiPointRef.current;
+      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 10) {
+        drag.moved = true;
+      }
       const norm = clientToNorm(e.clientX, e.clientY);
       if (norm) {
-        const idx = draggingDraftVertexRef.current;
-        draftPointsRef.current = draftPointsRef.current.map((pt, i) => (i === idx ? norm : pt));
+        draftCursorRef.current = norm;
         scheduleDraftDraw();
       }
       return;
@@ -870,8 +913,32 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       return;
     }
 
-    if (draggingDraftVertexRef.current !== null) {
+    if (draggingDraftVertexRef.current && draggingDraftVertexRef.current.pointerId === e.pointerId) {
+      const drag = draggingDraftVertexRef.current;
       draggingDraftVertexRef.current = null;
+      if (!drag.moved && tool === 'polygon' && drag.index === 0 && draftPointsRef.current.length >= 3) {
+        finishDraft();
+      }
+      return;
+    }
+
+    if (activeMultiPointRef.current && activeMultiPointRef.current.pointerId === e.pointerId) {
+      const drag = activeMultiPointRef.current;
+      activeMultiPointRef.current = null;
+      const endNorm = clientToNorm(e.clientX, e.clientY) ?? draftCursorRef.current;
+      if (drag.moved && endNorm) {
+        const last = draftPointsRef.current[draftPointsRef.current.length - 1];
+        const movedEnough =
+          !last || Math.hypot(endNorm.x - last.x, endNorm.y - last.y) > 0.002;
+        if (movedEnough) {
+          draftPointsRef.current = [...draftPointsRef.current, endNorm];
+          onDraftCountChange?.(draftPointsRef.current.length);
+        }
+      }
+      if (e.pointerType !== 'mouse' || drag.moved) {
+        draftCursorRef.current = null;
+      }
+      scheduleDraftDraw();
       return;
     }
 
@@ -900,6 +967,20 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
   const handleDoubleClick = () => {
     if (tool === 'polyline' || tool === 'polygon' || tool === 'ruler') {
       finishDraft();
+    }
+  };
+
+  const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (tool === 'polyline' || tool === 'polygon' || tool === 'ruler') {
+      if (draftPointsRef.current.length > 0) {
+        finishDraft();
+      }
+      return;
+    }
+    if (tool === 'select') {
+      onSelectPin(null);
+      onSelectStroke(null);
     }
   };
 
@@ -948,6 +1029,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       onPointerUp={handlePointerUpOrCancel}
       onPointerCancel={handlePointerUpOrCancel}
       onDoubleClick={handleDoubleClick}
+      onContextMenu={handleContextMenu}
       style={{ touchAction: 'none' }}
       className={`relative h-full w-full select-none overflow-hidden rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-bg)] ${cursorClass}`}
     >
