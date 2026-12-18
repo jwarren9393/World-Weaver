@@ -6,6 +6,8 @@ I built World Weaver because I wanted one calm, uncluttered place to map out a s
 
 If you're into deep worldbuilding, alternate timelines, and character-driven roleplay where maps, lore, and living memory stay connected, grab it and make it yours.
 
+> **New to World Weaver?** Read the [**Complete User Guide & Tutorial (`docs/USER_GUIDE.md`)**](docs/USER_GUIDE.md) for a plain-English walkthrough of every mode, control, and workflow.
+
 ## What Makes World Weaver Different
 
 - **One connected 4D world (Branch + Time + Space + Perspective):** A city on your map, an event in your timeline, a faction secret in your wiki, and a roleplay scene in Play Mode all point to the same living truth—anchored to where it is, when it happened, which timeline branch you're on, and who actually knows about it.

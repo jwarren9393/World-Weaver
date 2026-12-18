@@ -43,6 +43,6 @@ npm run deploy:sync # Deploy optional Two-Lane R2 Sync Worker (worker/)
 - **Upgrade to Orchestrator (or Neon / Carbon) only for `[CORE PLUMBING]` phases:** Phase 3 (Timeline branching/merge & 4D queries), Phase 4 (Drop-In Slicer & Living Memory v2), Phase 5 (Two-Lane R2 sync & crypto), or if stuck twice on the same bug.
 
 ## End-of-Phase Checklist
-At the end of every phase:
+At the end of every phase (and after any user-facing feature, control, or workflow change):
 1. Run `npm test` and `npm run build` and confirm both pass with zero errors.
-2. Update `README.md`, `docs/CURRENT_STATUS.md`, `docs/ROADMAP.md`, and `PROJECT_REFERENCE.md` (written for the external Gemini Checkpoint Agent).
+2. Update `README.md`, `docs/CURRENT_STATUS.md`, `docs/ROADMAP.md`, `docs/USER_GUIDE.md` (whenever user-facing features, controls, or tutorials are affected), and `PROJECT_REFERENCE.md` (written for the external Gemini Checkpoint Agent).
