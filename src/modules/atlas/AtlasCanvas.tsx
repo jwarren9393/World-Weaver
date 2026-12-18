@@ -778,25 +778,37 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     }
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
+  useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const rect = container.getBoundingClientRect();
-    const anchorX = e.clientX - rect.left;
-    const anchorY = e.clientY - rect.top;
-    const factor = e.deltaY < 0 ? 1.12 : 0.89;
-    viewportRef.current = zoomViewportAroundPoint(viewportRef.current, factor, anchorX, anchorY);
-    applyViewportDom();
 
-    if (wheelSyncTimerRef.current !== null) {
-      window.clearTimeout(wheelSyncTimerRef.current);
-    }
-    wheelSyncTimerRef.current = window.setTimeout(() => {
-      syncZoomDisplay();
-      wheelSyncTimerRef.current = null;
-    }, 120);
-  };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = container.getBoundingClientRect();
+      const anchorX = e.clientX - rect.left;
+      const anchorY = e.clientY - rect.top;
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      viewportRef.current = zoomViewportAroundPoint(viewportRef.current, factor, anchorX, anchorY);
+      applyViewportDom();
+
+      if (wheelSyncTimerRef.current !== null) {
+        window.clearTimeout(wheelSyncTimerRef.current);
+      }
+      wheelSyncTimerRef.current = window.setTimeout(() => {
+        syncZoomDisplay();
+        wheelSyncTimerRef.current = null;
+      }, 120);
+    };
+
+    container.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      container.removeEventListener('wheel', onWheel);
+      if (wheelSyncTimerRef.current !== null) {
+        window.clearTimeout(wheelSyncTimerRef.current);
+        wheelSyncTimerRef.current = null;
+      }
+    };
+  }, [applyViewportDom, syncZoomDisplay]);
 
   const cursorClass =
     tool === 'select'
@@ -811,7 +823,6 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       onPointerUp={handlePointerUpOrCancel}
       onPointerCancel={handlePointerUpOrCancel}
       onDoubleClick={handleDoubleClick}
-      onWheel={handleWheel}
       style={{ touchAction: 'none' }}
       className={`relative h-full w-full select-none overflow-hidden rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-bg)] ${cursorClass}`}
     >

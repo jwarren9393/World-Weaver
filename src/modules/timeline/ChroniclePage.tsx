@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Compass,
@@ -62,7 +62,9 @@ export function ChroniclePage(): React.JSX.Element {
   const filterPinId = searchParams.get('pin');
   const filterEntityId = searchParams.get('entity');
 
+  const refreshReqRef = useRef(0);
   const refreshAll = useCallback(async () => {
+    const reqId = ++refreshReqRef.current;
     if (!activeWorld || !activeBranch) {
       setEras([]);
       setEvents([]);
@@ -78,14 +80,23 @@ export function ChroniclePage(): React.JSX.Element {
         listMaps(activeWorld.id),
         listEntities(activeWorld.id, activeBranch.id),
       ]);
+      if (reqId !== refreshReqRef.current) return;
       setEras(worldEras);
       setEvents(worldEvents);
       setMaps(worldMaps);
       setEntities(worldEntities);
     } finally {
-      setLoading(false);
+      if (reqId === refreshReqRef.current) {
+        setLoading(false);
+      }
     }
   }, [activeWorld, activeBranch]);
+
+  useEffect(() => {
+    setEraFilter('all');
+    setTrackFilter('all');
+    setScrubDateOrder(null);
+  }, [activeWorld?.id]);
 
   useEffect(() => {
     void refreshAll();

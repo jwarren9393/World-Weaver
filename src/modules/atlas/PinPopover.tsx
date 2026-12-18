@@ -97,7 +97,7 @@ export function PinPopover({
   };
 
   return (
-    <div className="absolute top-3 right-3 z-20 flex max-h-[calc(100%-5rem)] w-72 flex-col overflow-hidden rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 shadow-xl backdrop-blur-sm">
+    <div className="absolute top-3 left-3 right-3 z-20 flex max-h-[calc(100%-5rem)] flex-col overflow-hidden rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 shadow-xl backdrop-blur-sm sm:left-auto sm:w-72">
       <div className="flex items-center justify-between border-b border-[var(--ww-border)] px-3.5 py-2.5">
         <span className="font-literary text-sm font-semibold">Map Pin</span>
         <button

@@ -104,7 +104,9 @@ export function WikiPage(): React.JSX.Element {
 
   const cardInputRef = useRef<HTMLInputElement | null>(null);
 
+  const refreshReqRef = useRef(0);
   const refreshEntities = useCallback(async () => {
+    const reqId = ++refreshReqRef.current;
     if (!activeWorld || !activeBranch) {
       setEntities([]);
       return;
@@ -112,9 +114,13 @@ export function WikiPage(): React.JSX.Element {
     setLoading(true);
     try {
       const list = await listEntities(activeWorld.id, activeBranch.id);
-      setEntities(list);
+      if (reqId === refreshReqRef.current) {
+        setEntities(list);
+      }
     } finally {
-      setLoading(false);
+      if (reqId === refreshReqRef.current) {
+        setLoading(false);
+      }
     }
   }, [activeWorld, activeBranch]);
 

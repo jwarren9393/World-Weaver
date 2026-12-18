@@ -149,7 +149,17 @@ export function DiplomacyWeb({
                 key={id}
                 transform={`translate(${pos.x.toFixed(1)}, ${pos.y.toFixed(1)})`}
                 onClick={() => setFocusedEntityId((prev) => (prev === id ? null : id))}
-                className="cursor-pointer"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setFocusedEntityId((prev) => (prev === id ? null : id));
+                  }
+                }}
+                role="button"
+                tabIndex={0}
+                aria-label={`Focus ${label}`}
+                aria-pressed={isSelected}
+                className="cursor-pointer focus:outline-none"
               >
                 <circle
                   r={isSelected ? 22 : 18}

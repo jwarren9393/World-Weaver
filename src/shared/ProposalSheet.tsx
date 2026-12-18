@@ -128,6 +128,17 @@ export function ProposalSheet({
     }
   }, [open, items]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !applyingRef.current) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const setItemStatus = (id: string, status: ProposalStatus) => {
@@ -226,7 +237,7 @@ export function ProposalSheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -238,7 +249,7 @@ export function ProposalSheet({
         className="fixed inset-0 bg-black/45 backdrop-blur-[1px]"
       />
       <div className="relative z-10 flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)] shadow-2xl">
-        <header className="flex items-center justify-between border-b border-[var(--ww-border)] px-6 py-4">
+        <header className="flex items-center justify-between border-b border-[var(--ww-border)] px-4 py-3 sm:px-6 sm:py-4">
           <div className="flex items-center gap-2.5">
             <Sparkles className="h-5 w-5 text-[var(--ww-accent)]" />
             <div>
@@ -256,7 +267,7 @@ export function ProposalSheet({
           </button>
         </header>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-6">
+        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
           {draftItems.map((item) => {
             const isEditing = editingId === item.id;
             const ep = item.entityPayload;
@@ -731,7 +742,7 @@ export function ProposalSheet({
           </div>
         )}
 
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ww-border)] px-6 py-4">
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ww-border)] px-4 py-3 sm:px-6 sm:py-4">
           <Button type="button" size="sm" variant="secondary" onClick={acceptAllPending}>
             <CheckCheck className="h-4 w-4" /> Accept All Pending
           </Button>

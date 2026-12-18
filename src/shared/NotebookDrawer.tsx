@@ -27,6 +27,33 @@ export function NotebookDrawer({
   const [saveLabel, setSaveLabel] = useState<'Saved' | 'Saving…'>('Saved');
   const loadedFromDbRef = useRef(false);
   const timerRef = useRef<number | null>(null);
+  const latestTextRef = useRef(text);
+  latestTextRef.current = text;
+
+  const flushDraft = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+      void dbClient
+        .setKv(NOTEBOOK_KV_KEY, latestTextRef.current)
+        .catch(() => {
+          // localStorage fallback already persisted
+        })
+        .finally(() => {
+          setSaveLabel('Saved');
+        });
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+        void dbClient.setKv(NOTEBOOK_KV_KEY, latestTextRef.current).catch(() => {});
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!open || loadedFromDbRef.current) return;
@@ -56,6 +83,7 @@ export function NotebookDrawer({
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        flushDraft();
         onClose();
       }
     };
@@ -76,6 +104,7 @@ export function NotebookDrawer({
       window.clearTimeout(timerRef.current);
     }
     timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
       void (async () => {
         try {
           await dbClient.setKv(NOTEBOOK_KV_KEY, next);
@@ -100,7 +129,10 @@ export function NotebookDrawer({
       <button
         type="button"
         aria-label="Close notebook"
-        onClick={onClose}
+        onClick={() => {
+          flushDraft();
+          onClose();
+        }}
         className="fixed inset-0 bg-black/35 backdrop-blur-[1px]"
       />
       <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-[var(--ww-border)] bg-[var(--ww-surface)] shadow-2xl">
@@ -118,7 +150,10 @@ export function NotebookDrawer({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              flushDraft();
+              onClose();
+            }}
             aria-label="Close notebook"
             className="rounded-lg p-1.5 text-[var(--ww-text-muted)] hover:bg-[var(--ww-surface-elevated)] hover:text-[var(--ww-text)] cursor-pointer"
           >
@@ -144,7 +179,10 @@ export function NotebookDrawer({
                 size="sm"
                 variant="secondary"
                 disabled={!text.trim()}
-                onClick={() => void onPromoteToWiki(text)}
+                onClick={() => {
+                  flushDraft();
+                  void onPromoteToWiki(text);
+                }}
               >
                 <ArrowUpRight className="h-3.5 w-3.5" /> Promote to Wiki
               </Button>

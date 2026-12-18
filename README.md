@@ -93,7 +93,7 @@ Open your local or deployed World Weaver URL in Chrome, Edge, or Safari and choo
 | Routing & Icons | React Router 7, Lucide React |
 | Offline & Storage | Vite PWA (Workbox), `@sqlite.org/sqlite-wasm` (`opfs-sahpool` + FTS5), OPFS media store |
 | Hosting & Sync (Optional) | Cloudflare Workers Static Assets + Cloudflare R2 Two-Lane Sync Worker |
-| Testing | Vitest 5 (`npm test` — 80 tests) |
+| Testing | Vitest 5 (`npm test` — 84 tests) |
 
 ### CLI Commands
 

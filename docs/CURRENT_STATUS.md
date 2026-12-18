@@ -1,10 +1,16 @@
 # World Weaver — Current Status
 
 **Last updated:** 2026-12-17  
-**Active Milestone:** Phase 5 Two-Lane R2 Sync + Audit A Complete (`.ww-backup` & Polish remaining)  
+**Active Milestone:** Phase 5 Two-Lane R2 Sync + Audits A & B Complete (`.ww-backup` remaining)  
 **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)  
 **Hosting & Deploy:** Cloudflare Workers Static Assets (`wrangler.toml` serving `dist/` with SPA fallback; build command `npm run build`, deploy `npx wrangler deploy`) + optional `world-weaver-sync` R2 Worker (`worker/wrangler.toml`, deploy `npm run deploy:sync`)  
-**Verification:** `npm test` — **22 files, 80 tests passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
+**Verification:** `npm test` — **23 files, 84 tests passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
+
+## What Was Just Completed (Audit B — UI/UX, Responsiveness, Stylus & Boundary Fixes)
+- **Mobile & Tablet Responsiveness:** Made `AppShell` header wrap cleanly on narrow phones; converted `PlayPage` Sessions sidebar (`< md`) and Context & Living Memory drawer (`< lg`) into overlay drawers with backdrops so they no longer crush the Play reading pane; made `PlayPage` session delete buttons visible on touch devices; made `PinPopover` full-width-safe on narrow phones and tightened `ProposalSheet` mobile padding and `SearchModal` virtual-keyboard height.
+- **Keyboard, Draft & Stylus Ergonomics:** Added `Escape` close support to `ProposalSheet` and keyboard focus/toggle (`Enter`/`Space`) to `DiplomacyWeb` SVG nodes; flushed debounced `NotebookDrawer` drafts to SQLite `app_kv` on close, unmount, and `Promote to Wiki`; switched `AtlasCanvas` wheel zoom to a non-passive native listener with unmount timer cleanup.
+- **Async Race Guards & State Hygiene:** Added request-ID race guards to `AtlasPage`, `ChroniclePage`, `WikiPage`, `RelationsView`, and `PlayPage` world/session loaders; reset stale world filters (`activeEraId`, `eraFilter`, `trackFilter`, `scrubDateOrder`) on world switch; added error handling and double-click stub guard to `SearchModal`.
+- **Tests:** Added `tests/auditB.uxAndBoundaries.test.ts` (4 tests covering date-range/era boundaries, extreme aspect-ratio stylus normalization, 150-node graph layout & gap-spotter performance, and branch isolation), bringing the suite to **23 files, 84 tests passing**.
 
 ## What Was Just Completed (Audit A — Stability & 4D Invariant Fixes)
 - **4D Branching & Merge Isolation:** Fixed grandchild branch merges (`mergeBranch` now re-homes overrides whose root lives in a higher ancestor instead of mutating `Main Canon`, remaps `play_sessions.cast_entity_ids_json`, remaps `overrides_*_id` on all 7 branched tables, and skips `merged`/`archived` parents in `resolveMergeTargetId`), re-parented child branches on `deleteBranch`, and blocked `deleteMapLayer` from forked branches when another branch owns pins/strokes on that layer.
@@ -21,6 +27,6 @@
 - **Phase 1 (`src/modules/worlds/`, `entities/`, `knowledge/`, `wands/`, `core/cards/`):** Worlds, 9-type Wiki with `[[wikilink]]` & FTS5, Competing Perspectives, Universal AI Wand + `ProposalSheet`, NanoGPT Image Gen, and SillyTavern/Anima JSON & PNG cards.
 
 ## Known Limits & Remaining Phase 5 Items
-- `.ww-backup` local export/restore and responsive tablet/phone polish remain open in Phase 5.
+- `.ww-backup` local export/restore remains open in Phase 5.
 - NanoGPT base map generation and Map-aware AI Lenses remain deferred from Phase 2.
-- Audits B and C remain open in [`docs/ROADMAP.md`](ROADMAP.md).
+- Audit C remains open in [`docs/ROADMAP.md`](ROADMAP.md).

@@ -155,9 +155,9 @@ export function AppShell(): React.JSX.Element {
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col pb-16 md:pb-0">
         {/* Quiet Top Bar */}
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[var(--ww-border)] bg-[var(--ww-surface)]/90 px-4 py-3 backdrop-blur-sm sm:px-6">
-          <div className="flex items-center gap-3">
-            <h1 className="font-literary text-xl font-semibold tracking-tight">{currentTitle}</h1>
+        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ww-border)] bg-[var(--ww-surface)]/90 px-3 py-2.5 backdrop-blur-sm sm:px-6 sm:py-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <h1 className="font-literary text-lg font-semibold tracking-tight sm:text-xl">{currentTitle}</h1>
             {dbState.status === 'initializing' && <Badge tone="neutral">Opening local world…</Badge>}
             {dbState.status === 'locked-other-tab' && (
               <Badge tone="warning">Open in another tab</Badge>
@@ -165,7 +165,7 @@ export function AppShell(): React.JSX.Element {
             {dbState.status === 'error' && <Badge tone="danger">Storage issue</Badge>}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {worlds.length > 0 ? (
               <div className="flex items-center gap-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1">
                 <Globe className="h-3.5 w-3.5 text-[var(--ww-accent)]" />

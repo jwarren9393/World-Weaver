@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-17 · **Version:** 0.6.1 · **Active Phase:** Phase 5 Two-Lane R2 Sync + Audit A Complete · **Tests:** 80 passing (22 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-17 · **Version:** 0.6.2 · **Active Phase:** Phase 5 Two-Lane R2 Sync + Audits A & B Complete · **Tests:** 84 passing (23 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -91,7 +91,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer, ProposalSheet
 ├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
-└── tests/                           # Vitest suites (22 files, 80 tests)
+└── tests/                           # Vitest suites (23 files, 84 tests)
 ```
 
 ---
@@ -245,7 +245,7 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 22 files, 80 tests
+npm test          # Vitest: 23 files, 84 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 
@@ -273,6 +273,7 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/sync.snapshot.test.ts` | Multi-branch ledger export/restore, v2 CoW overrides/tombstones, `entities_fts` rebuild, `app_kv` secret/UI exclusion, and atomic FK rollback (`node:sqlite`) |
 | `tests/sync.client.test.ts` | Two-device Push/Pull integration against `worker/sync-worker.js`, Lane 2 media/thumb sync, ETag `412` conflict + `force`, encrypted pull safety, and Worker auth/validation (`node:sqlite`) |
 | `tests/auditA.invariants.test.ts` | Audit A regression suite: grandchild branch merge isolation, `deleteBranch` re-parenting, `deleteMapLayer` branch guard, CoW partial-patch preservation, backlinks/FTS, Wand/Play omitted-field preservation, Living Memory parse/delete guards, Drop-In Slicer tombstone/override scoping, fail-closed `acquireTabLock`, OPFS path/abort guards, `deleteWorld` media cleanup, v1 snapshot restore, and Worker SHA-256 check |
+| `tests/auditB.uxAndBoundaries.test.ts` | Audit B regression suite: inclusive date-range/era boundary queries, extreme aspect-ratio stylus normalization & distance accuracy, 150-node graph layout & gap-spotter perf, and forked branch isolation |
 
 ---
 

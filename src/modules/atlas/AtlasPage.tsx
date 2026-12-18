@@ -151,10 +151,14 @@ export function AtlasPage(): React.JSX.Element {
   useEffect(() => {
     if (requestedEraId && eras.some((e) => e.id === requestedEraId)) {
       setActiveEraId(requestedEraId);
+    } else if (!requestedEraId) {
+      setActiveEraId((prev) => (prev && eras.some((e) => e.id === prev) ? prev : null));
     }
   }, [requestedEraId, eras]);
 
+  const worldMapsReqRef = useRef(0);
   const loadWorldMaps = useCallback(async () => {
+    const reqId = ++worldMapsReqRef.current;
     if (!activeWorld || !activeBranch) {
       setMaps([]);
       setActiveMapId(null);
@@ -168,6 +172,7 @@ export function AtlasPage(): React.JSX.Element {
       listErasForAtlas(activeWorld.id, activeBranch.id),
       listEntities(activeWorld.id, activeBranch.id),
     ]);
+    if (reqId !== worldMapsReqRef.current) return;
 
     setMaps(worldMaps);
     setEras(worldEras);
@@ -582,7 +587,7 @@ export function AtlasPage(): React.JSX.Element {
   const isMultiPointTool = tool === 'polyline' || tool === 'polygon' || tool === 'ruler';
 
   return (
-    <div className="flex h-[calc(100dvh-8.5rem)] min-h-[480px] flex-col gap-2.5 md:h-[calc(100dvh-5.5rem)]">
+    <div className="flex h-[calc(100dvh-8.5rem)] min-h-[360px] flex-col gap-2.5 md:h-[calc(100dvh-5.5rem)]">
       {/* Slim Atlas Header */}
       <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3 py-2">
         {/* Left: Map switcher & nested breadcrumbs */}

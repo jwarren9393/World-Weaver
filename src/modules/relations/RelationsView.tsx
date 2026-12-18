@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GitFork, Plus, Sparkles } from 'lucide-react';
 import { nanoGptClient } from '../../core/ai';
 import { Badge, Button, Card } from '../../shared';
@@ -57,13 +57,19 @@ export function RelationsView({
   const [collidingKey, setCollidingKey] = useState<string | null>(null);
   const [collideError, setCollideError] = useState<string | null>(null);
 
+  const refreshReqRef = useRef(0);
   const refresh = useCallback(async () => {
+    const reqId = ++refreshReqRef.current;
     setLoading(true);
     try {
       const list = await listRelationships(worldId, branchId);
-      setRelationships(list);
+      if (reqId === refreshReqRef.current) {
+        setRelationships(list);
+      }
     } finally {
-      setLoading(false);
+      if (reqId === refreshReqRef.current) {
+        setLoading(false);
+      }
     }
   }, [worldId, branchId]);
 

@@ -112,7 +112,9 @@ export function PlayPage(): React.JSX.Element {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [worldModalOpen, setWorldModalOpen] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+  );
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [dropInOpen, setDropInOpen] = useState(false);
 
@@ -183,8 +185,18 @@ export function PlayPage(): React.JSX.Element {
   const aiReady = hasAiKey && hasDefaultModel;
 
   // Load world-level catalogs & sessions
+  const worldDataReqRef = useRef(0);
   const refreshWorldData = useCallback(async () => {
-    if (!activeWorld || !activeBranch) return;
+    const reqId = ++worldDataReqRef.current;
+    if (!activeWorld || !activeBranch) {
+      setMaps([]);
+      setEras([]);
+      setEntities([]);
+      setRelationships([]);
+      setSessions([]);
+      setActiveSessionId(null);
+      return;
+    }
     const [loadedMaps, loadedEras, loadedEntities, loadedRels, loadedSessions] =
       await Promise.all([
         listMaps(activeWorld.id),
@@ -193,6 +205,7 @@ export function PlayPage(): React.JSX.Element {
         listRelationships(activeWorld.id, activeBranch.id),
         listPlaySessions(activeWorld.id, activeBranch.id),
       ]);
+    if (reqId !== worldDataReqRef.current) return;
     setMaps(loadedMaps);
     setEras(loadedEras);
     setEntities(loadedEntities);
@@ -229,7 +242,9 @@ export function PlayPage(): React.JSX.Element {
   }, [searchParams, setSearchParams]);
 
   // Load active session state (messages, meta, 4D slice, living memory, pending proposals)
+  const sessionStateReqRef = useRef(0);
   const refreshSessionState = useCallback(async () => {
+    const reqId = ++sessionStateReqRef.current;
     if (!activeSession || !activeWorld) {
       setMessages([]);
       setContextPacket(null);
@@ -256,6 +271,7 @@ export function PlayPage(): React.JSX.Element {
         status: 'pending',
       }),
     ]);
+    if (reqId !== sessionStateReqRef.current) return;
 
     setMessages(msgs);
     setSessionMeta(meta);
@@ -682,10 +698,17 @@ export function PlayPage(): React.JSX.Element {
   }
 
   return (
-    <div className="relative flex h-[calc(100dvh-7.5rem)] min-h-[500px] gap-3">
-      {/* Left Session List Sidebar */}
+    <div className="relative flex h-[calc(100dvh-7.5rem)] min-h-[380px] gap-3">
+      {/* Left Session List Sidebar (overlay on mobile, docked on md+) */}
       {sidebarOpen && (
-        <aside className="flex w-64 shrink-0 flex-col rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)] overflow-hidden">
+        <>
+          <button
+            type="button"
+            aria-label="Close sessions sidebar"
+            onClick={() => setSidebarOpen(false)}
+            className="fixed inset-0 z-20 bg-black/30 md:hidden"
+          />
+          <aside className="absolute inset-y-0 left-0 z-30 flex w-64 max-w-[calc(100vw-2rem)] shrink-0 flex-col overflow-hidden rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)] shadow-2xl md:static md:z-auto md:shadow-none">
           <div className="flex items-center justify-between border-b border-[var(--ww-border)] px-3.5 py-3">
             <span className="font-literary text-sm font-semibold">Play Sessions</span>
             <div className="flex items-center gap-1">
@@ -730,7 +753,10 @@ export function PlayPage(): React.JSX.Element {
                   >
                     <button
                       type="button"
-                      onClick={() => setActiveSessionId(sess.id)}
+                      onClick={() => {
+                        setActiveSessionId(sess.id);
+                        if (window.innerWidth < 768) setSidebarOpen(false);
+                      }}
                       className="min-w-0 flex-1 text-left cursor-pointer"
                     >
                       <div className="truncate">{sess.title}</div>
@@ -744,7 +770,7 @@ export function PlayPage(): React.JSX.Element {
                       type="button"
                       onClick={() => void handleDeleteSession(sess.id)}
                       aria-label={`Delete ${sess.title}`}
-                      className="opacity-0 group-hover:opacity-100 rounded p-1 text-[var(--ww-text-muted)] hover:text-[var(--ww-danger)] cursor-pointer"
+                      className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 rounded p-1 text-[var(--ww-text-muted)] hover:text-[var(--ww-danger)] cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -753,7 +779,8 @@ export function PlayPage(): React.JSX.Element {
               })
             )}
           </div>
-        </aside>
+          </aside>
+        </>
       )}
 
       {/* Main Play Pane */}
@@ -1217,9 +1244,16 @@ export function PlayPage(): React.JSX.Element {
         )}
       </section>
 
-      {/* Right Slide-Over Context & Living Memory Drawer */}
+      {/* Right Slide-Over Context & Living Memory Drawer (overlay on < lg, docked on lg+) */}
       {drawerOpen && activeSession && (
-        <aside className="flex w-80 shrink-0 flex-col rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)] overflow-hidden">
+        <>
+          <button
+            type="button"
+            aria-label="Close context drawer"
+            onClick={() => setDrawerOpen(false)}
+            className="fixed inset-0 z-20 bg-black/30 lg:hidden"
+          />
+          <aside className="absolute inset-y-0 right-0 z-30 flex w-80 max-w-[calc(100vw-2rem)] shrink-0 flex-col overflow-hidden rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)] shadow-2xl lg:static lg:z-auto lg:shadow-none">
           <header className="flex items-center justify-between border-b border-[var(--ww-border)] px-4 py-3">
             <span className="font-literary text-sm font-semibold">Context & Living Memory</span>
             <button
@@ -1419,7 +1453,8 @@ export function PlayPage(): React.JSX.Element {
               </section>
             )}
           </div>
-        </aside>
+          </aside>
+        </>
       )}
 
       {/* Drop-In Modal */}

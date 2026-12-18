@@ -45,10 +45,11 @@
 - [x] Two-Way Chronicle sync (Timeline scrubbing filters Atlas; pin click filters Chronicle)
 - [x] Asymmetric `-100..+100` Diplomacy Web, Family Tree view, Gap-Spotter + AI *"Collide these"*
 
-## AUDIT B — Zero-Feature "Try to Break It" Audit
-- [ ] Hammer branch isolation (verify forked edits never mutate `Main Canon` until merged)
-- [ ] Test date-range boundary queries, stylus stroke normalization across aspect ratios, and graph rendering perf
-- [ ] Add automated tests + update `PROJECT_REFERENCE.md` → checkpoint review in Gemini
+## AUDIT B — Zero-Feature "Try to Break It" Audit ✅
+- [x] Hammer branch isolation (verify forked edits never mutate `Main Canon` until merged)
+- [x] Test date-range boundary queries, stylus stroke normalization across aspect ratios, and graph rendering perf
+- [x] Audit UI/UX flow, mobile/tablet responsiveness, stylus ergonomics, keyboard navigation, and async race conditions across all 5 modes
+- [x] Add automated tests + update `PROJECT_REFERENCE.md` → checkpoint review in Gemini
 
 ## Phase 4 — Drop-In Slicer, Live Play & Living Memory v2 `[CORE PLUMBING]` ✅
 - [x] Meso Drop-In Slicer (pin + date + branch → Play session)
@@ -61,7 +62,7 @@
 - [x] Cloudflare Worker (`worker/`) + Two-Lane R2 Sync (Lane 1: `world_ledger_v1.json` w/ ETag + optional AES-256-GCM; Lane 2: `media/<sha256>.<ext>`)
 - [ ] `.ww-backup` local export/restore (optional media bundle, API key excluded)
 - [x] Keyboard shortcuts (`Ctrl/Cmd + K`, `Ctrl/Cmd + /`)
-- [ ] Responsive tablet/phone polish
+- [x] Responsive tablet/phone polish
 
 ## AUDIT C — Final Pre-Daily-Driver Audit
 - [ ] Full end-to-end test pass (create world → draw map → fork branch → play → apply canon proposal → sync dry-run → backup/restore round-trip)

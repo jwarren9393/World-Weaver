@@ -40,21 +40,27 @@ export function SearchModal({
   const [results, setResults] = useState<EntityRecord[]>([]);
   const [atlasResults, setAtlasResults] = useState<SearchAtlasHit[]>([]);
   const [loading, setLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [creatingStub, setCreatingStub] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setQuery('');
       setAtlasResults([]);
+      setSearchError(null);
+      setCreatingStub(false);
       return;
     }
     if (!worldId || !branchId) {
       setResults([]);
       setAtlasResults([]);
+      setSearchError(null);
       return;
     }
 
     let cancelled = false;
     setLoading(true);
+    setSearchError(null);
     const timer = window.setTimeout(() => {
       const trimmed = query.trim();
       const atlasPromise =
@@ -67,6 +73,13 @@ export function SearchModal({
           if (!cancelled) {
             setResults(rows);
             setAtlasResults(hits);
+          }
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setResults([]);
+            setAtlasResults([]);
+            setSearchError(err instanceof Error ? err.message : 'Search failed.');
           }
         })
         .finally(() => {
@@ -92,10 +105,18 @@ export function SearchModal({
   if (!open) return null;
 
   const handleCreateStub = async () => {
-    if (!worldId || !branchId || !query.trim()) return;
-    const created = await createStubEntity(worldId, branchId, query.trim());
-    onSelectEntity(created.id);
-    onClose();
+    if (!worldId || !branchId || !query.trim() || creatingStub) return;
+    setCreatingStub(true);
+    setSearchError(null);
+    try {
+      const created = await createStubEntity(worldId, branchId, query.trim());
+      onSelectEntity(created.id);
+      onClose();
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : 'Failed to create stub.');
+    } finally {
+      setCreatingStub(false);
+    }
   };
 
   return (
@@ -136,11 +157,13 @@ export function SearchModal({
           </button>
         </div>
 
-        <div className="max-h-80 overflow-y-auto p-2">
+        <div className="max-h-[60dvh] overflow-y-auto p-2 sm:max-h-80">
           {!worldId || !branchId ? (
             <p className="p-4 text-center text-xs text-[var(--ww-text-muted)]">
               No active world selected. Open Wiki to create your first world.
             </p>
+          ) : searchError ? (
+            <p className="p-4 text-center text-xs text-[var(--ww-danger)]">{searchError}</p>
           ) : loading ? (
             <p className="p-4 text-center text-xs text-[var(--ww-text-muted)]">Searching…</p>
           ) : results.length === 0 && atlasResults.length === 0 ? (
@@ -149,7 +172,13 @@ export function SearchModal({
                 No entries matched "{query}".
               </p>
               {query.trim() && (
-                <Button type="button" size="sm" variant="secondary" onClick={() => void handleCreateStub()}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={creatingStub}
+                  onClick={() => void handleCreateStub()}
+                >
                   <Plus className="h-3.5 w-3.5" /> Create Stub "{query.trim()}"
                 </Button>
               )}
