@@ -35,6 +35,7 @@ export interface AtlasCanvasHandle {
   centerOnNorm: (xNorm: number, yNorm: number) => void;
   finishDraft: () => void;
   cancelDraft: () => void;
+  undoDraftVertex: () => boolean;
 }
 
 export interface AtlasCanvasProps {
@@ -54,6 +55,7 @@ export interface AtlasCanvasProps {
   onSelectStroke: (strokeId: string | null) => void;
   onPlacePin: (xNorm: number, yNorm: number) => void;
   onCommitStroke: (tool: StrokeTool, points: StrokePoint[]) => void;
+  onUpdateStrokePoints?: (strokeId: string, points: StrokePoint[]) => void;
   onDraftCountChange?: (count: number) => void;
   onZoomChange?: (zoomPercent: number) => void;
 }
@@ -67,6 +69,7 @@ interface CommittedStrokesLayerProps {
   selectedStrokeId: string | null;
   interactive: boolean;
   onSelectStroke: (strokeId: string) => void;
+  onStartVertexDrag?: (strokeId: string, vertexIndex: number, e: React.PointerEvent<SVGCircleElement>) => void;
 }
 
 const CommittedStrokesLayer = React.memo(function CommittedStrokesLayer({
@@ -78,6 +81,7 @@ const CommittedStrokesLayer = React.memo(function CommittedStrokesLayer({
   selectedStrokeId,
   interactive,
   onSelectStroke,
+  onStartVertexDrag,
 }: CommittedStrokesLayerProps): React.JSX.Element {
   return (
     <svg
@@ -143,6 +147,33 @@ const CommittedStrokesLayer = React.memo(function CommittedStrokesLayer({
                   onSelectStroke(stroke.id);
                 }}
               />
+            )}
+            {interactive && isSelected && stroke.tool !== 'freehand' && (
+              <g>
+                {stroke.points.map((pt, idx) => (
+                  <g
+                    key={idx}
+                    transform={`translate(${pt.x * mapWidth}, ${pt.y * mapHeight})`}
+                  >
+                    <g style={{ transform: 'scale(calc(1 / var(--map-scale, 1)))' }}>
+                      <circle
+                        cx={0}
+                        cy={0}
+                        r={7}
+                        fill="#ffffff"
+                        stroke={stroke.color}
+                        strokeWidth={2.5}
+                        style={{ pointerEvents: 'all', cursor: 'grab' }}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          onStartVertexDrag?.(stroke.id, idx, e);
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    </g>
+                  </g>
+                ))}
+              </g>
             )}
             {isRuler && midpoint && (
               <g
@@ -282,6 +313,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     onSelectStroke,
     onPlacePin,
     onCommitStroke,
+    onUpdateStrokePoints,
     onDraftCountChange,
     onZoomChange,
   },
@@ -321,7 +353,20 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
   const isFreehandDrawingRef = useRef(false);
   const draftPointsRef = useRef<StrokePoint[]>([]);
   const draftCursorRef = useRef<StrokePoint | null>(null);
+  const draggingDraftVertexRef = useRef<number | null>(null);
   const rafPendingRef = useRef(false);
+
+  // Committed stroke vertex drag state (Browse / select mode)
+  const committedVertexDragRef = useRef<{
+    strokeId: string;
+    vertexIndex: number;
+    pointerId: number;
+    points: StrokePoint[];
+  } | null>(null);
+  const [committedDragOverride, setCommittedDragOverride] = useState<{
+    strokeId: string;
+    points: StrokePoint[];
+  } | null>(null);
 
   const mapWidth = map.width > 0 ? map.width : 1600;
   const mapHeight = map.height > 0 ? map.height : 1000;
@@ -437,13 +482,21 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       ctx.stroke();
     }
 
-    // Draw small vertex handles for multi-point tools
+    // Draw crisp vertex handles for multi-point tools (tap/drag to reshape)
     if (tool !== 'freehand') {
       ctx.setLineDash([]);
-      for (const pt of pts) {
+      for (let i = 0; i < pts.length; i += 1) {
+        const pt = pts[i];
+        if (!pt) continue;
+        const cx = pt.x * canvas.width;
+        const cy = pt.y * canvas.height;
         ctx.beginPath();
-        ctx.arc(pt.x * canvas.width, pt.y * canvas.height, 4 * canvasScale, 0, Math.PI * 2);
+        ctx.arc(cx, cy, 6.5 * canvasScale, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
         ctx.fill();
+        ctx.lineWidth = 2.2 * canvasScale;
+        ctx.strokeStyle = strokeColor;
+        ctx.stroke();
       }
     }
     ctx.restore();
@@ -462,11 +515,25 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
 
   const clearDraft = useCallback(() => {
     isFreehandDrawingRef.current = false;
+    draggingDraftVertexRef.current = null;
     draftPointsRef.current = [];
     draftCursorRef.current = null;
     setRulerActive(false);
     onDraftCountChange?.(0);
     scheduleDraftDraw();
+  }, [onDraftCountChange, scheduleDraftDraw]);
+
+  const undoDraftVertex = useCallback((): boolean => {
+    if (draftPointsRef.current.length === 0) return false;
+    draggingDraftVertexRef.current = null;
+    draftPointsRef.current = draftPointsRef.current.slice(0, -1);
+    onDraftCountChange?.(draftPointsRef.current.length);
+    if (draftPointsRef.current.length === 0) {
+      draftCursorRef.current = null;
+      setRulerActive(false);
+    }
+    scheduleDraftDraw();
+    return true;
   }, [onDraftCountChange, scheduleDraftDraw]);
 
   const finishDraft = useCallback(() => {
@@ -491,8 +558,9 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       centerOnNorm,
       finishDraft,
       cancelDraft: clearDraft,
+      undoDraftVertex,
     }),
-    [centerOnNorm, clearDraft, finishDraft, fitToView, zoomBy],
+    [centerOnNorm, clearDraft, finishDraft, fitToView, undoDraftVertex, zoomBy],
   );
 
   // Load base map image from OPFS and always revoke object URLs on cleanup
@@ -641,6 +709,27 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     }
 
     // Multi-point tools: polyline, polygon, ruler
+    // Check if user tapped/clicked near an existing corner so they can drag to reshape it
+    const scale = viewportRef.current.scale;
+    let hitIdx: number | null = null;
+    let bestDist = 16;
+    for (let i = 0; i < draftPointsRef.current.length; i += 1) {
+      const pt = draftPointsRef.current[i];
+      if (!pt) continue;
+      const distPx = Math.hypot((pt.x - norm.x) * mapWidth * scale, (pt.y - norm.y) * mapHeight * scale);
+      if (distPx <= bestDist) {
+        bestDist = distPx;
+        hitIdx = i;
+      }
+    }
+
+    if (hitIdx !== null) {
+      draggingDraftVertexRef.current = hitIdx;
+      draftCursorRef.current = null;
+      scheduleDraftDraw();
+      return;
+    }
+
     draftPointsRef.current = [...draftPointsRef.current, norm];
     draftCursorRef.current = norm;
     onDraftCountChange?.(draftPointsRef.current.length);
@@ -683,6 +772,29 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
         scale: zoomed.scale,
       };
       applyViewportDom();
+      return;
+    }
+
+    // Committed stroke corner drag (Browse / select mode)
+    if (committedVertexDragRef.current && committedVertexDragRef.current.pointerId === e.pointerId) {
+      const norm = clientToNorm(e.clientX, e.clientY);
+      if (norm) {
+        const drag = committedVertexDragRef.current;
+        const nextPts = drag.points.map((pt, i) => (i === drag.vertexIndex ? norm : pt));
+        drag.points = nextPts;
+        setCommittedDragOverride({ strokeId: drag.strokeId, points: nextPts });
+      }
+      return;
+    }
+
+    // Dragging an existing corner in a multi-point draft (Region / Route / Ruler)
+    if (draggingDraftVertexRef.current !== null) {
+      const norm = clientToNorm(e.clientX, e.clientY);
+      if (norm) {
+        const idx = draggingDraftVertexRef.current;
+        draftPointsRef.current = draftPointsRef.current.map((pt, i) => (i === idx ? norm : pt));
+        scheduleDraftDraw();
+      }
       return;
     }
 
@@ -748,6 +860,19 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     if (activePointersRef.current.size < 2 && pinchAnchorRef.current) {
       pinchAnchorRef.current = null;
       syncZoomDisplay();
+    }
+
+    if (committedVertexDragRef.current && committedVertexDragRef.current.pointerId === e.pointerId) {
+      const drag = committedVertexDragRef.current;
+      committedVertexDragRef.current = null;
+      setCommittedDragOverride(null);
+      onUpdateStrokePoints?.(drag.strokeId, drag.points);
+      return;
+    }
+
+    if (draggingDraftVertexRef.current !== null) {
+      draggingDraftVertexRef.current = null;
+      return;
     }
 
     if (panAnchorRef.current && panAnchorRef.current.pointerId === e.pointerId) {
@@ -857,7 +982,15 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
 
         {/* Committed Strokes (memoized) */}
         <CommittedStrokesLayer
-          strokes={strokes}
+          strokes={
+            committedDragOverride
+              ? strokes.map((s) =>
+                  s.id === committedDragOverride.strokeId
+                    ? { ...s, points: committedDragOverride.points }
+                    : s,
+                )
+              : strokes
+          }
           mapWidth={mapWidth}
           mapHeight={mapHeight}
           scaleValue={map.scaleValue}
@@ -867,6 +1000,22 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
           onSelectStroke={(id) => {
             onSelectPin(null);
             onSelectStroke(id);
+          }}
+          onStartVertexDrag={(strokeId, vertexIndex, e) => {
+            const targetStroke = strokes.find((s) => s.id === strokeId);
+            if (!targetStroke) return;
+            try {
+              containerRef.current?.setPointerCapture(e.pointerId);
+            } catch {
+              // Ignore
+            }
+            committedVertexDragRef.current = {
+              strokeId,
+              vertexIndex,
+              pointerId: e.pointerId,
+              points: [...targetStroke.points],
+            };
+            setCommittedDragOverride({ strokeId, points: [...targetStroke.points] });
           }}
         />
 

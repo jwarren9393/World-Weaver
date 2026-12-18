@@ -134,7 +134,7 @@ export function AtlasPage(): React.JSX.Element {
   const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
   const [strokeLabelDraft, setStrokeLabelDraft] = useState('');
   const [draftVertexCount, setDraftVertexCount] = useState(0);
-  const [undoStack, setUndoStack] = useState<string[]>([]);
+  const [undoHistory, setUndoHistory] = useState<Array<{ kind: 'stroke' | 'pin'; id: string }>>([]);
   const [zoomPercent, setZoomPercent] = useState(100);
 
   const [mapModalOpen, setMapModalOpen] = useState(false);
@@ -210,7 +210,7 @@ export function AtlasPage(): React.JSX.Element {
       setActiveMapId(mapId);
       setSelectedPinId(focusPinId ?? null);
       setSelectedStrokeId(null);
-      setUndoStack([]);
+      setUndoHistory([]);
       const next = new URLSearchParams(searchParams);
       next.set('map', mapId);
       if (focusPinId) {
@@ -235,7 +235,7 @@ export function AtlasPage(): React.JSX.Element {
 
     let cancelled = false;
     setSelectedStrokeId(null);
-    setUndoStack([]);
+    setUndoHistory([]);
 
     void Promise.all([
       listMapLayers(activeMap.id),
@@ -373,6 +373,7 @@ export function AtlasPage(): React.JSX.Element {
         label: '',
       });
       setPins((prev) => [...prev, created]);
+      setUndoHistory((prev) => [...prev, { kind: 'pin', id: created.id }]);
       setSelectedStrokeId(null);
       setSelectedPinId(created.id);
       setTool('select');
@@ -397,19 +398,46 @@ export function AtlasPage(): React.JSX.Element {
         points,
       });
       setStrokes((prev) => [...prev, created]);
-      setUndoStack((prev) => [...prev, created.id]);
+      setUndoHistory((prev) => [...prev, { kind: 'stroke', id: created.id }]);
     },
     [activeMap, activeBranch, ensureLayerForTool, strokeColor, strokeWidth, fillOpacity],
   );
 
+  const handleUpdateStrokePoints = useCallback(
+    async (strokeId: string, points: StrokePoint[]) => {
+      const updated = await updateMapStroke(strokeId, { points }, activeBranch?.id);
+      if (updated) {
+        setStrokes((prev) => prev.map((s) => (s.id === strokeId ? updated : s)));
+        if (selectedStrokeId === strokeId && updated.id !== strokeId) {
+          setSelectedStrokeId(updated.id);
+        }
+      }
+    },
+    [activeBranch?.id, selectedStrokeId],
+  );
+
+  const isMultiPointToolActive = tool === 'polyline' || tool === 'polygon' || tool === 'ruler';
+  const isDraftingPoints = isMultiPointToolActive && draftVertexCount > 0;
+  const canUndo = isDraftingPoints || undoHistory.length > 0;
+
   const handleUndo = useCallback(async () => {
-    const lastId = undoStack[undoStack.length - 1];
-    if (!lastId) return;
-    setUndoStack((prev) => prev.slice(0, -1));
-    await deleteMapStroke(lastId);
-    setStrokes((prev) => prev.filter((s) => s.id !== lastId));
-    if (selectedStrokeId === lastId) setSelectedStrokeId(null);
-  }, [undoStack, selectedStrokeId]);
+    if (isDraftingPoints) {
+      canvasRef.current?.undoDraftVertex();
+      return;
+    }
+    const last = undoHistory[undoHistory.length - 1];
+    if (!last) return;
+    setUndoHistory((prev) => prev.slice(0, -1));
+    if (last.kind === 'pin') {
+      await deleteMapPin(last.id, activeBranch?.id);
+      setPins((prev) => prev.filter((p) => p.id !== last.id));
+      if (selectedPinId === last.id) setSelectedPinId(null);
+      return;
+    }
+    await deleteMapStroke(last.id, activeBranch?.id);
+    setStrokes((prev) => prev.filter((s) => s.id !== last.id));
+    if (selectedStrokeId === last.id) setSelectedStrokeId(null);
+  }, [isDraftingPoints, undoHistory, activeBranch?.id, selectedPinId, selectedStrokeId]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -417,7 +445,7 @@ export function AtlasPage(): React.JSX.Element {
       const tag = target?.tagName.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        if (undoStack.length > 0) {
+        if (canUndo) {
           e.preventDefault();
           void handleUndo();
         }
@@ -425,7 +453,7 @@ export function AtlasPage(): React.JSX.Element {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo, undoStack.length]);
+  }, [canUndo, handleUndo]);
 
   const handleSavePin = async (pinId: string, patch: UpdateMapPinInput) => {
     const updated = await updateMapPin(pinId, patch, activeBranch?.id);
@@ -440,6 +468,7 @@ export function AtlasPage(): React.JSX.Element {
   const handleDeletePin = async (pinId: string) => {
     await deleteMapPin(pinId, activeBranch?.id);
     setPins((prev) => prev.filter((p) => p.id !== pinId));
+    setUndoHistory((prev) => prev.filter((u) => !(u.kind === 'pin' && u.id === pinId)));
     if (selectedPinId === pinId) setSelectedPinId(null);
   };
 
@@ -476,7 +505,7 @@ export function AtlasPage(): React.JSX.Element {
     const id = selectedStroke.id;
     await deleteMapStroke(id, activeBranch?.id);
     setStrokes((prev) => prev.filter((s) => s.id !== id));
-    setUndoStack((prev) => prev.filter((sid) => sid !== id));
+    setUndoHistory((prev) => prev.filter((u) => !(u.kind === 'stroke' && u.id === id)));
     setSelectedStrokeId(null);
   };
 
@@ -941,6 +970,7 @@ export function AtlasPage(): React.JSX.Element {
           onSelectStroke={setSelectedStrokeId}
           onPlacePin={(xNorm, yNorm) => void handlePlacePin(xNorm, yNorm)}
           onCommitStroke={(t, pts) => void handleCommitStroke(t, pts)}
+          onUpdateStrokePoints={(strokeId, pts) => void handleUpdateStrokePoints(strokeId, pts)}
           onDraftCountChange={setDraftVertexCount}
           onZoomChange={setZoomPercent}
         />
@@ -1147,13 +1177,19 @@ export function AtlasPage(): React.JSX.Element {
               );
             })}
 
-            {undoStack.length > 0 && (
+            {canUndo && (
               <>
                 <span className="mx-0.5 h-5 w-px bg-[var(--ww-border)]" />
                 <button
                   type="button"
                   onClick={() => void handleUndo()}
-                  title="Undo Last Stroke (Ctrl + Z)"
+                  title={
+                    isDraftingPoints
+                      ? 'Undo Last Point (Ctrl + Z)'
+                      : undoHistory[undoHistory.length - 1]?.kind === 'pin'
+                        ? 'Undo Last Pin (Ctrl + Z)'
+                        : 'Undo Last Shape (Ctrl + Z)'
+                  }
                   className="flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-text)] cursor-pointer"
                 >
                   <Undo2 className="h-3.5 w-3.5" />
