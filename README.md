@@ -18,12 +18,11 @@ If you're into deep worldbuilding, alternate timelines, and character-driven rol
 ### Atlas (Interactive Maps & Stylus Cartography)
 
 - **Nested maps:** Import your own map images (reused from a shared library without duplicate uploads) or start from a blank canvas, then nest regional or city maps inside world pins with breadcrumb navigation.
-- **Pan, zoom, and stylus drawing:** Draw borders, routes, polygons, freehand notes, and aspect-ratio-accurate travel rulers with mouse, touch, or pen (`Pen only` mode lets fingers pan while your stylus draws).
+- **Pan, zoom, and stylus drawing:** Draw borders, routes, regions (**Corners** or **Freeform** mode with draggable corner handles), freehand notes, and aspect-ratio-accurate travel rulers with mouse, touch, or pen (`Pen only` mode lets fingers pan while your stylus draws, with context-aware Undo and pinch-zoom).
+- **Sketch-to-Map ("Render Sketch"):** Flatten rough canvas sketches and translate visible stroke labels, layer names, and pins into illustrated cartography via NanoGPT image-to-image, saving non-destructively as a new map or base image.
 - **Layers, eras, and Drop In:** Toggle map layers, filter pins and strokes by era or timeline date, and click any pin to jump to its Wiki entry, inspect its Chronicle link, or **Drop In** directly into Play Mode at that exact place and time.
 
 ### Chronicle & Branching (Timelines & Relationships)
-
-- **Sketch-to-Map ("Render Sketch"):** Flatten rough canvas sketches and translate visible stroke labels, layer names, and pins into illustrated cartography via NanoGPT image-to-image, saving non-destructively as a new map or base image.
 - **Eras & parallel tracks:** Organize history into colored Eras and parallel event tracks, then scrub any date to filter the Atlas and see the world as it stood in that moment.
 - **Copy-on-write timeline branches:** Fork `Main Canon` into alternate timelines to explore "what if" scenarios. Branch edits and deletions never touch `Main Canon` until you review the diff and explicitly merge—or archive the branch.
 - **Diplomacy Web, Family Trees & Gap-Spotter:** Map asymmetric `-100..+100` faction and personal feelings, trace bloodlines (`bio`, `half`, `adopted`, `spouse`), and use the Gap-Spotter (plus optional AI *"Collide these"* drafting) to turn unlinked characters into real connections.
