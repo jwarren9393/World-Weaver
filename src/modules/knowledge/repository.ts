@@ -79,6 +79,39 @@ export async function listPerspectivesForEntity(
   return resolved.sort((a, b) => KIND_ORDER[a.perspectiveKind] - KIND_ORDER[b.perspectiveKind]);
 }
 
+export async function listPerspectivesForEvent(
+  worldId: string,
+  branchId: string,
+  subjectEventId: string,
+): Promise<EntityPerspectiveRecord[]> {
+  const lineage = await getBranchLineage(worldId, branchId, (s, b) => dbClient.query(s, b));
+  if (lineage.length === 0) return [];
+  const branchIds = lineage.map((n) => n.id);
+  const placeholders = buildInPlaceholders(branchIds.length);
+
+  const rows = await dbClient.query(
+    `SELECT * FROM entity_perspectives
+     WHERE world_id = ?
+       AND branch_id IN (${placeholders})
+       AND (
+         subject_event_id = ?
+         OR subject_event_id = (SELECT overrides_event_id FROM events WHERE id = ? LIMIT 1)
+         OR subject_event_id IN (SELECT id FROM events WHERE overrides_event_id = ?)
+       )`,
+    [worldId, ...branchIds, subjectEventId, subjectEventId, subjectEventId],
+  );
+
+  const resolved = resolveBranchedRows(rows.map(mapPerspectiveRow), lineage, {
+    getId: (r) => r.id,
+    getBranchId: (r) => r.branchId,
+    getOverridesId: (r) => r.overridesPerspectiveId,
+    isDeleted: (r) => r.isDeleted,
+    getOrderValue: (r) => r.validFromOrder,
+  });
+
+  return resolved.sort((a, b) => KIND_ORDER[a.perspectiveKind] - KIND_ORDER[b.perspectiveKind]);
+}
+
 export async function listPerspectivesForWorld(
   worldId: string,
   branchId: string,

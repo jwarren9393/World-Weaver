@@ -7,24 +7,30 @@ import {
   NotebookPen,
   Plus,
   RefreshCw,
+  RotateCcw,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { dbClient } from '../core/db';
 import {
   createRandomSeed,
   generateNameBatch,
+  generatePersistedSpark,
   generateProfileNameBatch,
-  generateSpark,
   getDefaultProfileIdForPack,
   listCustomNameProfiles,
   NAME_CATEGORIES,
   NAME_CATEGORY_LABELS,
+  ORACLE_PAIR_KIND_LABELS,
+  resetOracleDecksByPrefix,
+  rollPersistedOraclePair,
   sortProfilesBySettingPack,
   SPARK_CATEGORIES,
   SPARK_CATEGORY_LABELS,
   type CustomNameProfileRecord,
   type NameCategory,
   type NameProfileId,
+  type OraclePairKind,
   type SparkCategory,
   type SparkResult,
 } from '../modules/generators';
@@ -45,6 +51,8 @@ export interface NotebookDrawerProps {
   open: boolean;
   onClose: () => void;
   settingPackId?: SettingPackId;
+  worldId?: string | null;
+  branchId?: string | null;
   onPromoteToWiki?: (content: string, options?: PromoteToWikiOptions) => Promise<void>;
   onSendNameToWiki?: (name: string, category: NameCategory) => Promise<void>;
 }
@@ -53,6 +61,8 @@ export function NotebookDrawer({
   open,
   onClose,
   settingPackId = 'neutral',
+  worldId = null,
+  branchId = null,
   onPromoteToWiki,
   onSendNameToWiki,
 }: NotebookDrawerProps): React.JSX.Element | null {
@@ -68,6 +78,8 @@ export function NotebookDrawer({
   });
   const [saveLabel, setSaveLabel] = useState<'Saved' | 'Saving…'>('Saved');
   const [sparkCategory, setSparkCategory] = useState<SparkCategory | 'any'>('any');
+  const [bindToCanon, setBindToCanon] = useState<boolean>(true);
+  const [oracleNotice, setOracleNotice] = useState<string | null>(null);
   const [lastSpark, setLastSpark] = useState<SparkResult | null>(null);
 
   // Name Roller state
@@ -234,17 +246,56 @@ export function NotebookDrawer({
     }, 350);
   };
 
-  const handleRollSpark = () => {
-    const spark = generateSpark(
-      settingPackId,
-      sparkCategory === 'any' ? undefined : sparkCategory,
-    );
+  const handleRollSpark = async () => {
+    const spark = await generatePersistedSpark({
+      packId: settingPackId,
+      category: sparkCategory === 'any' ? undefined : sparkCategory,
+      worldId,
+      branchId,
+      bindToCanon: bindToCanon && Boolean(worldId && branchId),
+    });
     setLastSpark(spark);
     const label = SPARK_CATEGORY_LABELS[spark.category];
     const line = `[${label}] ${spark.body}`;
     const trimmed = text.trimEnd();
     const next = trimmed ? `${trimmed}\n\n${line}` : line;
     handleChange(next);
+    const parts: string[] = [];
+    if (spark.boundToCanon && spark.injectedEntities && spark.injectedEntities.length > 0) {
+      parts.push(`Linked ${spark.injectedEntities.length} canon`);
+    }
+    if (spark.reshuffled) {
+      parts.push('Deck reshuffled');
+    } else if (typeof spark.remainingInDeck === 'number') {
+      parts.push(`${spark.remainingInDeck} left in deck`);
+    }
+    if (parts.length > 0) {
+      setOracleNotice(parts.join(' · '));
+      window.setTimeout(() => setOracleNotice(null), 3000);
+    }
+  };
+
+  const handleRollOraclePair = async (kind: OraclePairKind) => {
+    const pair = await rollPersistedOraclePair(worldId, {
+      packId: settingPackId,
+      kind,
+    });
+    const line = `[${ORACLE_PAIR_KIND_LABELS[pair.kind]}] ${pair.pairText}`;
+    const trimmed = text.trimEnd();
+    const next = trimmed ? `${trimmed}\n\n${line}` : line;
+    handleChange(next);
+    setOracleNotice(
+      pair.reshuffled
+        ? `${ORACLE_PAIR_KIND_LABELS[pair.kind]} reshuffled · ${pair.remaining} left`
+        : `${pair.remaining} pairs left in deck`,
+    );
+    window.setTimeout(() => setOracleNotice(null), 3000);
+  };
+
+  const handleResetOracleDecks = async () => {
+    await resetOracleDecksByPrefix(worldId, `${settingPackId}:`);
+    setOracleNotice(`${activePack.shortLabel} oracle decks reset`);
+    window.setTimeout(() => setOracleNotice(null), 2500);
   };
 
   const handleCopyName = (name: string) => {
@@ -337,29 +388,76 @@ export function NotebookDrawer({
         {tab === 'scratchpad' ? (
           <div className="flex flex-1 flex-col gap-3 p-4">
             {/* Offline Spark Oracle Bar */}
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)]/60 p-2">
-              <select
-                aria-label="Spark category"
-                value={sparkCategory}
-                onChange={(e) => setSparkCategory(e.target.value as SparkCategory | 'any')}
-                className="flex-1 rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-2.5 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
-              >
-                <option value="any">Any Spark ({activePack.shortLabel})</option>
-                {SPARK_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {SPARK_CATEGORY_LABELS[cat]}
-                  </option>
-                ))}
-              </select>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={handleRollSpark}
-                title="Roll an offline genre-matched writing prompt into the scratchpad"
-              >
-                <Dices className="h-3.5 w-3.5 text-[var(--ww-accent)]" /> Roll Spark
-              </Button>
+            <div className="space-y-2 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)]/60 p-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Spark category"
+                  value={sparkCategory}
+                  onChange={(e) => setSparkCategory(e.target.value as SparkCategory | 'any')}
+                  className="flex-1 rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-2.5 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+                >
+                  <option value="any">Any Spark ({activePack.shortLabel})</option>
+                  {SPARK_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {SPARK_CATEGORY_LABELS[cat]}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void handleRollSpark()}
+                  title="Roll an offline shuffle-bag Spark prompt into the scratchpad"
+                >
+                  <Dices className="h-3.5 w-3.5 text-[var(--ww-accent)]" /> Roll Spark
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => void handleResetOracleDecks()}
+                  title="Reset shuffle-bag oracle decks for this setting pack"
+                  aria-label="Reset deck"
+                  className="rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] p-1.5 text-[var(--ww-text-muted)] hover:border-[var(--ww-accent)] hover:text-[var(--ww-text)] cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                <label className="flex items-center gap-1.5 text-[11px] text-[var(--ww-text-muted)] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={bindToCanon}
+                    disabled={!worldId || !branchId}
+                    onChange={(e) => setBindToCanon(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded accent-[var(--ww-accent)]"
+                  />
+                  Bind to World Canon
+                </label>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleRollOraclePair('actionTheme')}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--ww-text)] hover:border-[var(--ww-accent)] cursor-pointer"
+                    title="Roll an Action / Theme oracle pair"
+                  >
+                    <Sparkles className="h-3 w-3 text-[var(--ww-accent)]" /> Action/Theme
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleRollOraclePair('descriptorFocus')}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--ww-text)] hover:border-[var(--ww-accent)] cursor-pointer"
+                    title="Roll a Descriptor / Focus oracle pair"
+                  >
+                    Desc/Focus
+                  </button>
+                </div>
+              </div>
+
+              {oracleNotice && (
+                <p className="px-0.5 text-[11px] text-[var(--ww-accent)]">{oracleNotice}</p>
+              )}
             </div>
 
             {lastSpark && onPromoteToWiki && (

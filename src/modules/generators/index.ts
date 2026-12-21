@@ -61,13 +61,53 @@ export {
 } from './names';
 export {
   expandGrammar,
+  generatePersistedSpark,
   generateSpark,
   SPARK_CATEGORIES,
   SPARK_CATEGORY_LABELS,
+  type ExpandGrammarOptions,
+  type GenerateSparkOptions,
   type GrammarTable,
   type SparkCategory,
   type SparkResult,
 } from './sparks';
+export {
+  createEmptyOracleBagState,
+  drawFromShuffleBag,
+  drawPersistedFromDeck,
+  getDeckRemaining,
+  loadOracleBagState,
+  makeDeckKey,
+  ORACLE_BAG_KV_PREFIX,
+  oracleBagKvKey,
+  parseOracleBagState,
+  resetDeckInState,
+  resetDecksByPrefixInState,
+  resetOracleDeck,
+  resetOracleDecksByPrefix,
+  saveOracleBagState,
+  type DeckState,
+  type OracleBagState,
+  type ShuffleBagDrawResult,
+  type ShuffleBagKvAdapter,
+} from './shuffleBag';
+export {
+  loadBranchCanonEntities,
+  ORACLE_PAIR_DECKS,
+  ORACLE_PAIR_KIND_LABELS,
+  ORACLE_PAIR_KINDS,
+  rollOraclePair,
+  rollPersistedOraclePair,
+  type CanonEntityRef,
+  type OraclePairDeck,
+  type OraclePairKind,
+  type OraclePairResult,
+} from './oracleDecks';
+export {
+  generateCompetingTruthProposals,
+  type CompetingTruthSubject,
+  type GenerateCompetingTruthOptions,
+} from './competingTruth';
 export {
   generateTension,
   type TensionCategory,

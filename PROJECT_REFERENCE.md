@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-21 · **Version:** 0.9.2 · **Active Phase:** Order-2 Markov & Phonetic Conlang Name Engine (`markov.ts`, `nameProfiles.ts`, `customCultureStore.ts`, `NameStylePanel.tsx`, 16 lazy-loaded linguistic profiles) · **Tests:** 146 passing (35 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-21 · **Version:** 0.9.3 · **Active Phase:** Context-Aware Shuffle-Bag Spark Oracle & Competing Truth Generator (`shuffleBag.ts`, `oracleDecks.ts`, `competingTruth.ts`, `oracle_bag_state:<worldId>`) · **Tests:** 154 passing (36 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 

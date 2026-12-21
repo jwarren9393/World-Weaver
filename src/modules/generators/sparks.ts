@@ -1,5 +1,15 @@
 import { normalizeSettingPackId, type SettingPackId } from '../worlds';
+import { generateName, type NameCategory } from './names';
+import { loadBranchCanonEntities, type CanonEntityRef } from './oracleDecks';
 import { createGeneratorRng, pickOne } from './prng';
+import {
+  drawFromShuffleBag,
+  loadOracleBagState,
+  makeDeckKey,
+  saveOracleBagState,
+  type OracleBagState,
+  type ShuffleBagKvAdapter,
+} from './shuffleBag';
 
 export type SparkCategory =
   | 'characterHook'
@@ -27,12 +37,35 @@ export interface SparkResult {
   title: string;
   body: string;
   entityType: 'character' | 'location' | 'concept' | 'item';
+  boundToCanon?: boolean;
+  injectedEntities?: string[];
+  reshuffled?: boolean;
+  remainingInDeck?: number;
+}
+
+export interface GenerateSparkOptions {
+  packId: SettingPackId | string | null | undefined;
+  category?: SparkCategory;
+  seed?: string | number;
+  bindToCanon?: boolean;
+  canonEntities?: readonly CanonEntityRef[];
+  bagState?: OracleBagState;
+  worldId?: string | null;
+  branchId?: string | null;
+  adapter?: ShuffleBagKvAdapter;
 }
 
 export type GrammarTable = Readonly<Record<string, readonly string[]>>;
 
+export interface ExpandGrammarOptions {
+  packId?: SettingPackId;
+  bindToCanon?: boolean;
+  canonEntities?: readonly CanonEntityRef[];
+  injectedEntities?: string[];
+}
+
 // ---------------------------------------------------------------------------
-// Tracery-Style Nested Grammar Expander
+// Tracery-Style Nested Grammar Expander (with optional Canon Wikilink Binding)
 // ---------------------------------------------------------------------------
 
 function applyModifier(text: string, mod: string): string {
@@ -45,7 +78,8 @@ function applyModifier(text: string, mod: string): string {
       const trimmed = text.trim();
       if (!trimmed) return text;
       const lower = trimmed.toLowerCase();
-      // Simple English indefinite article heuristic
+      // Do not prepend article before a wikilink proper noun
+      if (trimmed.startsWith('[[')) return trimmed;
       const anExceptions = /^(honest|hour|heir|honor|honour)/;
       const aExceptions = /^(uni[a-z]+|use[a-z]*|euro|one\b|once\b)/;
       const useAn =
@@ -64,30 +98,109 @@ function applyModifier(text: string, mod: string): string {
   }
 }
 
+function canonSlotToNameCategory(slot: string): NameCategory {
+  switch (slot) {
+    case 'character':
+    case 'persona':
+      return 'person';
+    case 'location':
+      return 'place';
+    case 'faction':
+      return 'faction';
+    case 'item':
+      return 'vesselOrItem';
+    default:
+      return 'person';
+  }
+}
+
+function resolveEntitySlot(
+  slotType: string,
+  rng: () => number,
+  options?: ExpandGrammarOptions,
+  usedNames?: Set<string>,
+): string | null {
+  const normalizedSlot = slotType.toLowerCase();
+  const bind = Boolean(options?.bindToCanon);
+  const pool = options?.canonEntities ?? [];
+
+  if (bind && pool.length > 0) {
+    const matching = pool.filter((e) => {
+      const et = e.entityType.toLowerCase();
+      if (normalizedSlot === 'character') return et === 'character' || et === 'persona';
+      return et === normalizedSlot;
+    });
+    const unused = usedNames
+      ? matching.filter((e) => !usedNames.has(e.name.toLowerCase()))
+      : matching;
+    const candidates = unused.length > 0 ? unused : matching;
+    if (candidates.length > 0) {
+      const picked = pickOne(candidates, rng);
+      usedNames?.add(picked.name.toLowerCase());
+      options?.injectedEntities?.push(picked.name);
+      return `[[${picked.name}]]`;
+    }
+  }
+
+  // Fallback to procedural name generator if caller requested an entity slot without enough rows
+  if (options?.packId) {
+    const name = generateName(
+      options.packId,
+      canonSlotToNameCategory(normalizedSlot),
+      Math.floor(rng() * 1_000_000),
+    );
+    usedNames?.add(name.toLowerCase());
+    return name;
+  }
+
+  return null;
+}
+
 /**
- * Expand a Tracery-style template string containing `#token#` or `#token.mod1.mod2#`
- * placeholders against a grammar table. Guaranteed to terminate and never leave
- * unresolved `#token#` leaks when all referenced keys exist in `grammar`.
+ * Expand a Tracery-style template string containing `#token#`, `#entity:type#`,
+ * or `#token.mod1.mod2#` placeholders against a grammar table.
+ * Guaranteed to terminate and leave zero unresolved `#token#` placeholders.
  */
 export function expandGrammar(
   template: string,
   grammar: GrammarTable,
   rng: () => number = Math.random,
   maxDepth = 16,
+  options?: ExpandGrammarOptions,
+  usedNames: Set<string> = new Set(),
 ): string {
   let current = template;
-  const tokenRegex = /#([a-zA-Z0-9_]+)((?:\.[a-zA-Z0-9_]+)*)#/g;
+  const tokenRegex = /#([a-zA-Z0-9_:]+)((?:\.[a-zA-Z0-9_]+)*)#/g;
 
   for (let depth = 0; depth < maxDepth; depth++) {
     let replacedAny = false;
     const next = current.replace(tokenRegex, (_match, rawKey: string, rawMods: string) => {
-      const choices = grammar[rawKey];
-      if (!choices || choices.length === 0) {
-        return rawKey;
+      let value: string | null = null;
+
+      if (rawKey.startsWith('entity:')) {
+        const slotType = rawKey.slice('entity:'.length);
+        value = resolveEntitySlot(slotType, rng, options, usedNames);
+        if (value === null) {
+          value = slotType;
+        } else {
+          replacedAny = true;
+        }
+      } else {
+        const choices = grammar[rawKey];
+        if (!choices || choices.length === 0) {
+          return rawKey;
+        }
+        replacedAny = true;
+        value = expandGrammar(
+          pickOne(choices, rng),
+          grammar,
+          rng,
+          maxDepth - depth - 1,
+          options,
+          usedNames,
+        );
       }
-      replacedAny = true;
-      // Recursively expand chosen value before applying modifiers
-      let value = expandGrammar(pickOne(choices, rng), grammar, rng, maxDepth - depth - 1);
+
       if (rawMods) {
         const mods = rawMods.split('.').filter(Boolean);
         for (const mod of mods) {
@@ -100,15 +213,18 @@ export function expandGrammar(
     if (!replacedAny) break;
   }
 
-  return current.replace(/\s{2,}/g, ' ').trim();
+  // Final safety scrub: guarantee zero unresolved `#token#` leaks
+  return current
+    .replace(/#([^#]+)#/g, (_m, inner: string) => inner.replace(/^entity:/, '').split('.')[0] ?? '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 // ---------------------------------------------------------------------------
-// Curated Genre-Matched Grammar Decks
+// Curated Genre-Matched Grammar Decks (multiple templates per category for Shuffle-Bag)
 // ---------------------------------------------------------------------------
 
 const FANTASY_GRAMMAR: GrammarTable = {
-  // Character
   charRole: [
     'disgraced cartographer',
     'retired siege engineer',
@@ -137,9 +253,12 @@ const FANTASY_GRAMMAR: GrammarTable = {
   ],
   characterHook: [
     '#charRole.a.capitalize# #charTrait# #charEntanglement#.',
+    '#charRole.a.capitalize# arrives at dusk bearing a torn crest, claiming someone #charEntanglement#.',
+    'Everyone remembers the #charRole# #charTrait#, yet few realize they #charEntanglement#.',
+    'A whispered plea reaches the council from #charRole.a# #charTrait#.',
+    'Once loyal to #confActorA#, #charRole.a# now #charEntanglement#.',
+    'At the crossroads market, #charRole.a# offers proof that a trusted figure #charEntanglement#.',
   ],
-
-  // Location
   locPlace: [
     'salt-crusted watchtower',
     'sunken bell-abbey',
@@ -165,9 +284,11 @@ const FANTASY_GRAMMAR: GrammarTable = {
   ],
   locationHook: [
     '#locPlace.a.capitalize#, #locAtmosphere#, where #locProblem#.',
+    'Travelers avoid the #locPlace#, #locAtmosphere#, ever since #locProblem#.',
+    'Beneath #locPlace.a#, #locProblem# — a secret guarded by #confActorA#.',
+    'Locals whisper that inside the #locPlace#, #locAtmosphere#, #locProblem#.',
+    'A disputed charter names the #locPlace# as neutral ground, even though #locProblem#.',
   ],
-
-  // Conflict
   confActorA: [
     'the River Guild',
     'the northern garrison',
@@ -193,9 +314,10 @@ const FANTASY_GRAMMAR: GrammarTable = {
   conflictHook: [
     'Tensions flare between #confActorA# and #confActorB# after #confSpark#.',
     'Word spreads through the taverns that #confSpark#, forcing #confActorA# to confront #confActorB#.',
+    'An old truce frays overnight when #confSpark#, leaving #confActorA# blaming #confActorB#.',
+    'Behind closed doors, #confActorA# quietly arms against #confActorB# over rumors that #confSpark#.',
+    'A neutral envoy refuses to leave until #confActorA# and #confActorB# answer for how #confSpark#.',
   ],
-
-  // Artifact / Lead
   artItem: [
     'cracked brass astrolabe',
     'wax-sealed treaty draft',
@@ -213,11 +335,14 @@ const FANTASY_GRAMMAR: GrammarTable = {
   ],
   artifactOrLead: [
     '#artItem.a.capitalize# that #artCatch#.',
+    'A peddler quietly auctions #artItem.a# — rumor says it #artCatch#.',
+    'Recovered from the ashes of a tollhouse: #artItem.a# that #artCatch#.',
+    'Both #confActorA# and #confActorB# seek #artItem.a# because it #artCatch#.',
+    'Stitched inside a pilgrim cloak waits #artItem.a# that #artCatch#.',
   ],
 };
 
 const MODERN_GRAMMAR: GrammarTable = {
-  // Character
   charRole: [
     'municipal zoning inspector',
     'night-shift transit dispatcher',
@@ -244,9 +369,11 @@ const MODERN_GRAMMAR: GrammarTable = {
   ],
   characterHook: [
     '#charRole.a.capitalize# #charTrait# #charEntanglement#.',
+    'After hours, #charRole.a# #charTrait# slips word that they #charEntanglement#.',
+    'A colleague vouches for #charRole.a#, not realizing they #charEntanglement#.',
+    'Security logs place #charRole.a# #charTrait# near the scene right after they #charEntanglement#.',
+    'Someone at #confActorA# is paying to silence #charRole.a# who #charEntanglement#.',
   ],
-
-  // Location
   locPlace: [
     'half-renovated ferry terminal',
     'all-night diner under the expressway',
@@ -269,9 +396,11 @@ const MODERN_GRAMMAR: GrammarTable = {
   ],
   locationHook: [
     '#locPlace.a.capitalize#, #locAtmosphere#, where #locProblem#.',
+    'Reporters keep staking out the #locPlace# because #locProblem#.',
+    'An unsigned tip points to the #locPlace#, #locAtmosphere#, where #locProblem#.',
+    'City Hall wants the #locPlace# rezoned quickly before anyone realizes #locProblem#.',
+    'Night-shift crews refuse to enter the #locPlace# ever since #locProblem#.',
   ],
-
-  // Conflict
   confActorA: [
     'the port authority',
     'the dockworkers union',
@@ -296,9 +425,10 @@ const MODERN_GRAMMAR: GrammarTable = {
   conflictHook: [
     'A quiet standoff erupts between #confActorA# and #confActorB# after #confSpark#.',
     'Rumors race through the district that #confSpark#, putting #confActorA# on a collision course with #confActorB#.',
+    'Lawyers for #confActorA# and #confActorB# trade subpoenas overnight once #confSpark#.',
+    'An emergency hearing turns tense after #confSpark#, leaving #confActorA# scrambling to outmaneuver #confActorB#.',
+    'Press lines go silent when #confSpark#, forcing #confActorA# to cut a deal with #confActorB#.',
   ],
-
-  // Artifact / Lead
   artItem: [
     'water-damaged courier satchel',
     'encrypted USB drive taped inside a locker',
@@ -315,11 +445,14 @@ const MODERN_GRAMMAR: GrammarTable = {
   ],
   artifactOrLead: [
     '#artItem.a.capitalize# that #artCatch#.',
+    'Left anonymously at the front desk: #artItem.a# that #artCatch#.',
+    'A retired clerk hands over #artItem.a#, swearing it #artCatch#.',
+    'Both #confActorA# and #confActorB# are racing to bury #artItem.a# that #artCatch#.',
+    'Found behind a loose ceiling tile: #artItem.a# that #artCatch#.',
   ],
 };
 
 const SCIFI_GRAMMAR: GrammarTable = {
-  // Character
   charRole: [
     'rimward salvage pilot',
     'orbital traffic controller',
@@ -345,9 +478,11 @@ const SCIFI_GRAMMAR: GrammarTable = {
   ],
   characterHook: [
     '#charRole.a.capitalize# #charTrait# #charEntanglement#.',
+    'Docking security flags #charRole.a# #charTrait# after word leaks they #charEntanglement#.',
+    'On the outer ring, #charRole.a# quietly admits they #charEntanglement#.',
+    'A frantic burst transmission comes from #charRole.a# #charTrait#.',
+    'Before vanishing off-sensor, #charRole.a# #charTrait# #charEntanglement#.',
   ],
-
-  // Location
   locPlace: [
     'spin-gravity refueling ring',
     'decommissioned listening relay',
@@ -370,9 +505,11 @@ const SCIFI_GRAMMAR: GrammarTable = {
   ],
   locationHook: [
     '#locPlace.a.capitalize#, #locAtmosphere#, where #locProblem#.',
+    'Freighter crews detour around the #locPlace# ever since #locProblem#.',
+    'Customs locked down the #locPlace#, #locAtmosphere#, after #locProblem#.',
+    'Salvagers swear the #locPlace# hides a black-box cache because #locProblem#.',
+    'Emergency beacons pulse from the #locPlace#, #locAtmosphere#, where #locProblem#.',
   ],
-
-  // Conflict
   confActorA: [
     'the Rimward Salvage Collective',
     'the Orbital Transit Authority',
@@ -397,9 +534,10 @@ const SCIFI_GRAMMAR: GrammarTable = {
   conflictHook: [
     'Sector channels light up between #confActorA# and #confActorB# after #confSpark#.',
     'Tension spikes across the lanes as #confSpark#, forcing #confActorA# to answer #confActorB#.',
+    'An undeclared blockade forms once #confSpark#, pitting #confActorA# against #confActorB#.',
+    'Encrypted dispatches blame #confActorA# for how #confSpark#, provoking #confActorB#.',
+    'Trade lanes freeze overnight after #confSpark# catches #confActorA# and #confActorB# unprepared.',
   ],
-
-  // Artifact / Lead
   artItem: [
     'scorched flight-recorder core',
     'encrypted jump-lane cipher',
@@ -416,11 +554,14 @@ const SCIFI_GRAMMAR: GrammarTable = {
   ],
   artifactOrLead: [
     '#artItem.a.capitalize# that #artCatch#.',
+    'Recovered from a drifting hulk: #artItem.a# that #artCatch#.',
+    'A broker on the lower ring offers #artItem.a#, insisting it #artCatch#.',
+    'Both #confActorA# and #confActorB# dispatched interceptors for #artItem.a# that #artCatch#.',
+    'Found welded inside a coolant panel: #artItem.a# that #artCatch#.',
   ],
 };
 
 const NEUTRAL_GRAMMAR: GrammarTable = {
-  // Character
   charRole: [
     'quiet archivist',
     'harbor master',
@@ -446,9 +587,11 @@ const NEUTRAL_GRAMMAR: GrammarTable = {
   ],
   characterHook: [
     '#charRole.a.capitalize# #charTrait# #charEntanglement#.',
+    'Townfolk trust #charRole.a# #charTrait#, unaware they #charEntanglement#.',
+    'A courier delivers a sealed warning concerning #charRole.a# who #charEntanglement#.',
+    'At the edge of the district, #charRole.a# #charTrait# prepares to disappear.',
+    'Both sides try to recruit #charRole.a# once word leaks they #charEntanglement#.',
   ],
-
-  // Location
   locPlace: [
     'fog-bound harbor warehouse',
     'hilltop signal house',
@@ -471,9 +614,11 @@ const NEUTRAL_GRAMMAR: GrammarTable = {
   ],
   locationHook: [
     '#locPlace.a.capitalize#, #locAtmosphere#, where #locProblem#.',
+    'Travelers linger outside the #locPlace# because #locProblem#.',
+    'Beneath the calm of the #locPlace#, #locAtmosphere#, #locProblem#.',
+    'Local authorities quietly monitor the #locPlace# ever since #locProblem#.',
+    'Old records contradict each other about the #locPlace#, where #locProblem#.',
   ],
-
-  // Conflict
   confActorA: [
     'the Harbor Guild',
     'the Northern Survey',
@@ -498,9 +643,10 @@ const NEUTRAL_GRAMMAR: GrammarTable = {
   conflictHook: [
     'An uneasy standoff builds between #confActorA# and #confActorB# after #confSpark#.',
     'Whispers spread quickly that #confSpark#, putting #confActorA# at odds with #confActorB#.',
+    'A quiet pact unravels when #confSpark#, forcing #confActorA# to answer #confActorB#.',
+    'Rumors point toward #confActorA# after #confSpark#, alarming #confActorB#.',
+    'Mediators warn of an open breach between #confActorA# and #confActorB# once #confSpark#.',
   ],
-
-  // Artifact / Lead
   artItem: [
     'sealed brass map-case',
     'annotated ledger with torn pages',
@@ -517,6 +663,38 @@ const NEUTRAL_GRAMMAR: GrammarTable = {
   ],
   artifactOrLead: [
     '#artItem.a.capitalize# that #artCatch#.',
+    'An unmarked parcel arrives containing #artItem.a# that #artCatch#.',
+    'Left behind after a hasty departure: #artItem.a# that #artCatch#.',
+    'Both #confActorA# and #confActorB# want #artItem.a# because it #artCatch#.',
+    'Tucked into an auction lot sits #artItem.a# that #artCatch#.',
+  ],
+};
+
+// Canon-bound templates inject live branch-scoped `[[Entity Name]]` wikilinks.
+const CANON_TEMPLATES_BY_CATEGORY: Readonly<Record<SparkCategory, readonly string[]>> = {
+  characterHook: [
+    '#entity:character# quietly confronts #entity:faction# near #entity:location#, claiming someone #charEntanglement#.',
+    'Word reaches #entity:location# that #entity:character# #charEntanglement#.',
+    '#entity:character# carries a secret ledger linking #entity:faction# to #entity:item#.',
+    'After meeting secretly with #entity:character#, an envoy from #entity:faction# refuses to explain why they #charEntanglement#.',
+  ],
+  locationHook: [
+    'At #entity:location#, #locAtmosphere#, #locProblem# — drawing the attention of #entity:faction#.',
+    '#entity:character# warns travelers to stay clear of #entity:location# until #locProblem#.',
+    'Hidden within #entity:location# lies evidence that #entity:faction# knew #locProblem#.',
+    'Both #entity:faction# and #entity:character# claim jurisdiction over #entity:location#, where #locProblem#.',
+  ],
+  conflictHook: [
+    'Tensions flare between #entity:faction# and #entity:character# at #entity:location# after #confSpark#.',
+    'Rumors spread through #entity:location# that #confSpark#, putting #entity:faction# at odds with #entity:faction#.',
+    '#entity:character# exposes a link between #entity:faction# and #entity:item# just as #confSpark#.',
+    'An uneasy truce near #entity:location# unravels when #confSpark#, dragging #entity:character# into #entity:faction#’s dispute.',
+  ],
+  artifactOrLead: [
+    '#entity:item# resurfaces at #entity:location#, where rumors say it #artCatch#.',
+    '#entity:character# quietly offers #entity:item# to #entity:faction#, warning it #artCatch#.',
+    'Missing from #entity:location#: #entity:item# — and #entity:faction# blames #entity:character#.',
+    'A sealed note found beside #entity:item# at #entity:location# reveals it #artCatch#.',
   ],
 };
 
@@ -543,7 +721,7 @@ function categoryToEntityType(
 }
 
 function buildSparkTitle(body: string, category: SparkCategory): string {
-  const cleaned = body.replace(/[.!?]+$/, '').trim();
+  const cleaned = body.replace(/\[\[|\]\]/g, '').replace(/[.!?]+$/, '').trim();
   const words = cleaned.split(/\s+/).slice(0, 6).join(' ');
   if (words.length >= 8) {
     return words.length < cleaned.length ? `${words}…` : words;
@@ -551,23 +729,108 @@ function buildSparkTitle(body: string, category: SparkCategory): string {
   return SPARK_CATEGORY_LABELS[category];
 }
 
-/** Generate an offline genre-matched Spark prompt using the Tracery-style grammar. */
+function generateSparkCore(
+  options: GenerateSparkOptions,
+): { result: SparkResult; nextBagState?: OracleBagState } {
+  const normalizedPack = normalizeSettingPackId(options.packId);
+  const rng = createGeneratorRng(options.seed);
+  const resolvedCategory: SparkCategory = options.category ?? pickOne(SPARK_CATEGORIES, rng);
+  const grammar = GRAMMAR_BY_PACK[normalizedPack];
+  const canonEntities = options.canonEntities ?? [];
+  const bindToCanon = Boolean(options.bindToCanon && canonEntities.length > 0);
+
+  const templates = bindToCanon
+    ? CANON_TEMPLATES_BY_CATEGORY[resolvedCategory]
+    : (grammar[resolvedCategory] ?? []);
+
+  let selectedTemplate = templates.length > 0 ? pickOne(templates, rng) : `#${resolvedCategory}#`;
+  let nextBagState: OracleBagState | undefined;
+  let reshuffled = false;
+  let remainingInDeck: number | undefined;
+
+  if (options.bagState && templates.length > 0) {
+    const deckKey = makeDeckKey(
+      normalizedPack,
+      bindToCanon ? `canon:${resolvedCategory}` : resolvedCategory,
+    );
+    const draw = drawFromShuffleBag(options.bagState, deckKey, templates.length, options.seed ?? 'spark');
+    selectedTemplate = templates[draw.index]!;
+    nextBagState = draw.nextState;
+    reshuffled = draw.reshuffled;
+    remainingInDeck = draw.remaining;
+  }
+
+  const injectedEntities: string[] = [];
+  const body = expandGrammar(selectedTemplate, grammar, rng, 16, {
+    packId: normalizedPack,
+    bindToCanon,
+    canonEntities,
+    injectedEntities,
+  });
+
+  return {
+    result: {
+      packId: normalizedPack,
+      category: resolvedCategory,
+      title: buildSparkTitle(body, resolvedCategory),
+      body,
+      entityType: categoryToEntityType(resolvedCategory),
+      boundToCanon: bindToCanon,
+      injectedEntities,
+      reshuffled,
+      remainingInDeck,
+    },
+    nextBagState,
+  };
+}
+
+/**
+ * Synchronous offline Spark generator (backward-compatible signature).
+ * Supports both standalone blank-world expansion and optional canon binding.
+ */
 export function generateSpark(
   packId: SettingPackId | string | null | undefined,
   category?: SparkCategory,
   seed?: string | number,
+  extra?: Pick<GenerateSparkOptions, 'bindToCanon' | 'canonEntities' | 'bagState'>,
 ): SparkResult {
-  const normalizedPack = normalizeSettingPackId(packId);
-  const rng = createGeneratorRng(seed);
-  const resolvedCategory: SparkCategory = category ?? pickOne(SPARK_CATEGORIES, rng);
-  const grammar = GRAMMAR_BY_PACK[normalizedPack];
-  const body = expandGrammar(`#${resolvedCategory}#`, grammar, rng);
+  return generateSparkCore({
+    packId,
+    category,
+    seed,
+    bindToCanon: extra?.bindToCanon,
+    canonEntities: extra?.canonEntities,
+    bagState: extra?.bagState,
+  }).result;
+}
 
-  return {
-    packId: normalizedPack,
-    category: resolvedCategory,
-    title: buildSparkTitle(body, resolvedCategory),
-    body,
-    entityType: categoryToEntityType(resolvedCategory),
-  };
+/**
+ * Async shuffle-bag-persisted & optionally live SQLite-bound Spark Oracle.
+ * Persists deck exhaustion indices in `app_kv` under `oracle_bag_state:<worldId>`
+ * and respects the Branch Query Rule when loading canon entities.
+ */
+export async function generatePersistedSpark(
+  options: GenerateSparkOptions,
+): Promise<SparkResult> {
+  const bagState = options.bagState ?? (await loadOracleBagState(options.worldId, options.adapter));
+  const canonEntities =
+    options.bindToCanon && options.canonEntities === undefined
+      ? await loadBranchCanonEntities(options.worldId, options.branchId)
+      : (options.canonEntities ?? []);
+
+  const { result, nextBagState } = generateSparkCore({
+    ...options,
+    bagState,
+    canonEntities,
+  });
+
+  if (nextBagState) {
+    try {
+      await saveOracleBagState(options.worldId, nextBagState, options.adapter);
+    } catch {
+      // Non-fatal in offline/preview contexts without ready DB
+    }
+  }
+
+  return result;
 }

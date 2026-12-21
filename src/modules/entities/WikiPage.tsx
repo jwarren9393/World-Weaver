@@ -25,8 +25,8 @@ import { Badge, Button, Card, ProposalSheet, type ProposalItem } from '../../sha
 import {
   entityTypeToNameCategory,
   generateName,
+  generatePersistedSpark,
   generateProfileNameBatch,
-  generateSpark,
   getDefaultProfileIdForPack,
   NAME_CATEGORY_LABELS,
   NameStylePanel,
@@ -309,7 +309,12 @@ export function WikiPage(): React.JSX.Element {
 
   const handleRollOfflineSpark = async () => {
     if (!activeWorld || !activeBranch) return;
-    const spark = generateSpark(activeSettingPack.id);
+    const spark = await generatePersistedSpark({
+      packId: activeSettingPack.id,
+      worldId: activeWorld.id,
+      branchId: activeBranch.id,
+      bindToCanon: entities.length > 0,
+    });
     const created = await createEntity({
       worldId: activeWorld.id,
       branchId: activeBranch.id,
@@ -322,8 +327,12 @@ export function WikiPage(): React.JSX.Element {
     });
     await refreshEntities();
     selectEntity(created.id);
+    const linkedSuffix =
+      spark.boundToCanon && spark.injectedEntities && spark.injectedEntities.length > 0
+        ? ` (linked ${spark.injectedEntities.length} canon entries)`
+        : '';
     setNotice(
-      `Rolled offline ${activeSettingPack.shortLabel} ${SPARK_CATEGORY_LABELS[spark.category].toLowerCase()}.`,
+      `Rolled offline ${activeSettingPack.shortLabel} ${SPARK_CATEGORY_LABELS[spark.category].toLowerCase()}${linkedSuffix}.`,
     );
     window.setTimeout(() => setNotice(null), 3000);
   };
@@ -1121,6 +1130,9 @@ export function WikiPage(): React.JSX.Element {
                 worldId={activeWorld.id}
                 branchId={activeBranch.id}
                 subjectEntityId={canonicalEntityId ?? selectedEntity.id}
+                subjectEntityName={selectedEntity.name}
+                subjectEntityType={selectedEntity.entityType}
+                settingPackId={activeSettingPack.id}
                 availableHolders={entities.flatMap((e) => {
                   const canonical = e.overridesEntityId ?? e.id;
                   const base = {

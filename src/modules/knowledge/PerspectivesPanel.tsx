@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Eye, Plus, ShieldAlert, Trash2 } from 'lucide-react';
-import { Badge, Button } from '../../shared';
+import { Dices, Eye, Plus, ShieldAlert, Trash2 } from 'lucide-react';
+import { Badge, Button, ProposalSheet, type ProposalItem } from '../../shared';
+import { generateCompetingTruthProposals } from '../generators';
 import {
   createPerspective,
   deletePerspective,
@@ -24,6 +25,9 @@ export interface PerspectivesPanelProps {
   worldId: string;
   branchId: string;
   subjectEntityId: string;
+  subjectEntityName?: string;
+  subjectEntityType?: string;
+  settingPackId?: string;
   availableHolders: HolderOption[];
   onNavigateEntity?: (entityId: string) => void;
 }
@@ -47,12 +51,17 @@ export function PerspectivesPanel({
   worldId,
   branchId,
   subjectEntityId,
+  subjectEntityName,
+  subjectEntityType,
+  settingPackId = 'neutral',
   availableHolders,
   onNavigateEntity,
 }: PerspectivesPanelProps): React.JSX.Element {
   const [items, setItems] = useState<EntityPerspectiveRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
+  const [proposalOpen, setProposalOpen] = useState(false);
+  const [proposalItems, setProposalItems] = useState<ProposalItem[]>([]);
 
   const [kind, setKind] = useState<PerspectiveKind>('objective');
   const [holderId, setHolderId] = useState<string>('');
@@ -100,6 +109,47 @@ export function PerspectivesPanel({
     await load();
   };
 
+  const handleGeneratePerspectives = () => {
+    const proposals = generateCompetingTruthProposals({
+      subject: {
+        id: subjectEntityId,
+        name: subjectEntityName?.trim() || 'this entry',
+        kind: 'entity',
+        entityType: subjectEntityType,
+      },
+      packId: settingPackId,
+      holders: availableHolders.map((h) => ({
+        id: h.id,
+        name: h.name,
+        entityType: h.entityType,
+        summary: '',
+        aliases: [],
+      })),
+      count: 4,
+    });
+    setProposalItems(proposals);
+    setProposalOpen(true);
+  };
+
+  const handleApplyPerspectiveProposals = async (resolved: ProposalItem[]) => {
+    for (const item of resolved) {
+      if (item.status !== 'accepted' && item.status !== 'edited') continue;
+      const pp = item.perspectivePayload;
+      if (!pp || !pp.claimSummary.trim()) continue;
+      await createPerspective({
+        worldId,
+        branchId,
+        subjectEntityId,
+        perspectiveKind: pp.perspectiveKind,
+        holderEntityId: pp.perspectiveKind === 'objective' ? null : (pp.holderEntityId ?? null),
+        claimSummary: pp.claimSummary,
+        claimBody: pp.claimBody,
+        confidence: pp.confidence,
+      });
+    }
+    await load();
+  };
+
   return (
     <section className="space-y-3 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)] p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -109,9 +159,20 @@ export function PerspectivesPanel({
             Competing Truth &amp; Perspectives
           </h3>
         </div>
-        <Button type="button" size="sm" variant="secondary" onClick={() => setAdding((v) => !v)}>
-          <Plus className="h-3.5 w-3.5" /> {adding ? 'Cancel' : 'Add Perspective'}
-        </Button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={handleGeneratePerspectives}
+            title="Auto-generate offline competing perspectives for review (zero AI)"
+          >
+            <Dices className="h-3.5 w-3.5 text-[var(--ww-accent)]" /> Generate Perspectives
+          </Button>
+          <Button type="button" size="sm" variant="secondary" onClick={() => setAdding((v) => !v)}>
+            <Plus className="h-3.5 w-3.5" /> {adding ? 'Cancel' : 'Add Perspective'}
+          </Button>
+        </div>
       </div>
 
       <p className="text-xs text-[var(--ww-text-muted)]">
@@ -260,6 +321,15 @@ export function PerspectivesPanel({
           })}
         </div>
       )}
+
+      <ProposalSheet
+        open={proposalOpen}
+        title="Review Generated Perspectives"
+        subtitle="100% offline competing truths. Edit, accept, or reject any claim before saving."
+        items={proposalItems}
+        onClose={() => setProposalOpen(false)}
+        onApply={handleApplyPerspectiveProposals}
+      />
     </section>
   );
 }

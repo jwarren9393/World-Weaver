@@ -481,6 +481,8 @@ export function AppShell(): React.JSX.Element {
         open={notebookOpen}
         onClose={() => setNotebookOpen(false)}
         settingPackId={activeSettingPack.id}
+        worldId={activeWorld?.id ?? null}
+        branchId={activeBranch?.id ?? null}
         onPromoteToWiki={handlePromoteToWiki}
         onSendNameToWiki={handleSendNameToWiki}
       />

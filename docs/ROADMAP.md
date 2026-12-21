@@ -43,6 +43,7 @@
 - [ ] Map-aware AI Lenses (all via reviewable Proposals)
 
 ## Phase 3 — The Chronicle, Branching & Relations `[CORE PLUMBING]` ✅
+- [x] Offline **Context-Aware Shuffle-Bag Spark Oracle** (`oracle_bag_state:<worldId>`, canon-bound `[[wikilink]]` injection, `Action/Theme` & `Descriptor/Focus` oracle pairs, **Reset Deck**) and **Auto-Generated Competing Truth Perspectives** routed through `ProposalSheet` on both Wiki entities and Chronicle events (v0.9.3)
 - [x] Eras & parallel event tracks
 - [x] Timeline Branching (fork from `Main Canon`, diff, merge back into `Main Canon`, archive)
 - [x] Two-Way Chronicle sync (Timeline scrubbing filters Atlas; pin click filters Chronicle)

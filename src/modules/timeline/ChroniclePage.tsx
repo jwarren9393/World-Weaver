@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Compass,
+  Eye,
   GitBranch,
   GitFork,
   Layers,
@@ -12,9 +13,11 @@ import {
 } from 'lucide-react';
 import { listMaps, type MapRecord } from '../atlas';
 import { listEntities, type EntityRecord } from '../entities';
+import { generateCompetingTruthProposals } from '../generators';
+import { createPerspective } from '../knowledge';
 import { RelationsView } from '../relations';
 import { useWorld } from '../worlds';
-import { Badge, Button, Card } from '../../shared';
+import { Badge, Button, Card, ProposalSheet, type ProposalItem } from '../../shared';
 import { BranchManagerModal } from './BranchManagerModal';
 import { EraModal } from './EraModal';
 import { EventModal } from './EventModal';
@@ -64,6 +67,9 @@ export function ChroniclePage(): React.JSX.Element {
   const [editingEra, setEditingEra] = useState<EraRecord | null>(null);
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<EventRecord | null>(null);
+  const [truthProposalOpen, setTruthProposalOpen] = useState(false);
+  const [truthProposalItems, setTruthProposalItems] = useState<ProposalItem[]>([]);
+  const [truthNotice, setTruthNotice] = useState<string | null>(null);
 
   const filterMapId = searchParams.get('map');
   const filterPinId = searchParams.get('pin');
@@ -577,6 +583,34 @@ export function ChroniclePage(): React.JSX.Element {
                               <button
                                 type="button"
                                 onClick={() => {
+                                  const items = generateCompetingTruthProposals({
+                                    subject: {
+                                      id: ev.overridesEventId ?? ev.id,
+                                      name: ev.title,
+                                      kind: 'event',
+                                      summary: ev.summary,
+                                    },
+                                    packId: activeSettingPack.id,
+                                    holders: entities.map((e) => ({
+                                      id: e.overridesEntityId ?? e.id,
+                                      name: e.name,
+                                      entityType: e.entityType,
+                                      summary: e.summary,
+                                      aliases: e.aliases,
+                                    })),
+                                    count: 4,
+                                  });
+                                  setTruthProposalItems(items);
+                                  setTruthProposalOpen(true);
+                                }}
+                                title="Generate offline competing perspectives for this event"
+                                className="rounded-lg p-1.5 text-[var(--ww-text-muted)] hover:bg-[var(--ww-surface-elevated)] hover:text-[var(--ww-accent)] cursor-pointer"
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
                                   setEditingEvent(ev);
                                   setEventModalOpen(true);
                                 }}
@@ -652,6 +686,45 @@ export function ChroniclePage(): React.JSX.Element {
         onSave={handleSaveEvent}
         onDelete={handleDeleteEvent}
       />
+
+      <ProposalSheet
+        open={truthProposalOpen}
+        title="Review Event Perspectives"
+        subtitle="100% offline competing truths for this timeline event. Edit, accept, or reject before saving."
+        items={truthProposalItems}
+        onClose={() => setTruthProposalOpen(false)}
+        onApply={async (resolved) => {
+          let savedCount = 0;
+          for (const item of resolved) {
+            if (item.status !== 'accepted' && item.status !== 'edited') continue;
+            const pp = item.perspectivePayload;
+            if (!pp || !pp.claimSummary.trim()) continue;
+            await createPerspective({
+              worldId: activeWorld.id,
+              branchId: activeBranch.id,
+              subjectEntityId: null,
+              subjectEventId: pp.subjectEventId ?? item.targetEventId ?? null,
+              perspectiveKind: pp.perspectiveKind,
+              holderEntityId:
+                pp.perspectiveKind === 'objective' ? null : (pp.holderEntityId ?? null),
+              claimSummary: pp.claimSummary,
+              claimBody: pp.claimBody,
+              confidence: pp.confidence,
+            });
+            savedCount += 1;
+          }
+          if (savedCount > 0) {
+            setTruthNotice(`Saved ${savedCount} competing truth perspective${savedCount === 1 ? '' : 's'}.`);
+            window.setTimeout(() => setTruthNotice(null), 3000);
+          }
+        }}
+      />
+
+      {truthNotice && (
+        <div className="fixed bottom-20 right-5 z-40 rounded-xl border border-[var(--ww-accent)]/40 bg-[var(--ww-surface-elevated)] px-3.5 py-2 text-xs text-[var(--ww-text)] shadow-lg lg:bottom-5">
+          {truthNotice}
+        </div>
+      )}
     </div>
   );
 }

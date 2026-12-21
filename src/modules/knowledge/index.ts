@@ -4,6 +4,7 @@ export {
   createPerspective,
   deletePerspective,
   listPerspectivesForEntity,
+  listPerspectivesForEvent,
   listPerspectivesForWorld,
   updatePerspective,
 } from './repository';
