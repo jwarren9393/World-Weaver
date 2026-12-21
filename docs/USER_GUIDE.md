@@ -1,8 +1,9 @@
 # World Weaver — Complete User Guide & Tutorial
 
-> **Work in Progress:** World Weaver is actively under development. Its core tools—interactive maps (including AI base map generation and Sketch-to-Map), timelines and branching, the Wiki, competing perspectives, AI Wands, Drop-In Play, and optional Cloud Sync—are up and running today, while a few planned features (such as portable `.ww-backup` export files and map-aware AI lenses) are still on the roadmap and screens continue to be refined.
+> **Version:** 0.7.2 · **Last updated:** 2026-12-20  
+> **Work in Progress:** World Weaver is actively under development. Its core tools—interactive maps (including From-Scratch AI base map generation and Sketch-to-Map), timelines and branching, the Wiki, competing perspectives, AI Wands, Drop-In Play, and optional Cloud Sync—are up and running today. A few planned features (such as portable `.ww-backup` export files and map-aware AI lenses) are still on the roadmap and screens continue to be refined.
 
-> **A plain-English handbook for building living worlds, sketching and illustrating interactive maps, branching timelines, and playing inside your own lore.**  
+> **A plain-English handbook for building living worlds, generating and illustrating interactive maps, branching timelines, and playing inside your own lore.**  
 > **Platform:** Offline-First Web App & Installable App (Desktop, Tablet & Phone) · **AI Backends:** Bring-Your-Own Key (NanoGPT, OpenRouter, OpenAI, Google Gemini, or Custom)
 
 ---
@@ -15,7 +16,7 @@
 5. [The Wiki: Building Your World Bible](#5-the-wiki-building-your-world-bible)
 6. [Universal AI Wands & The Proposal Sheet](#6-universal-ai-wands--the-proposal-sheet)
 7. [Competing Truth & Perspectives](#7-competing-truth--perspectives)
-8. [The Atlas: Maps, Stylus Drawing & Sketch-to-Map](#8-the-atlas-maps-stylus-drawing--sketch-to-map)
+8. [The Atlas: Maps, Stylus Drawing & AI Map Generation](#8-the-atlas-maps-stylus-drawing--ai-map-generation)
 9. [The Chronicle: Timelines, Branching & Relationships](#9-the-chronicle-timelines-branching--relationships)
 10. [Play Mode: Drop-In Roleplay & Living Memory](#10-play-mode-drop-in-roleplay--living-memory)
 11. [Settings, Storage Safety, Cloud Sync & Installing the App](#11-settings-storage-safety-cloud-sync--installing-the-app)
@@ -38,7 +39,7 @@ World Weaver is designed purely for **narrative, lore, maps, timelines, and char
 - RPG stat sheets, dice rollers, hit points, inventories, and game economies
 - Long-form book or chapter manuscript editors
 
-You do not need an account, and there is no World Weaver server storing your stories. Your worlds live directly on your device, and you bring your own API key from **NanoGPT**, **OpenRouter**, **OpenAI**, **Google Gemini**, or any **OpenAI-compatible server** (such as Ollama or LM Studio) if you want to use AI writing features. Image generation (Wiki Art and Sketch-to-Map) works independently with **NanoGPT**, **OpenRouter** (paid credits required), or can be turned **Off**. You can also use the entire app completely offline without any AI key at all.
+You do not need an account, and there is no World Weaver server storing your stories. Your worlds live directly on your device, and you bring your own API key from **NanoGPT**, **OpenRouter**, **OpenAI**, **Google Gemini**, or any **OpenAI-compatible server** (such as Ollama or LM Studio) if you want to use AI writing features. Image generation (Wiki Art, From-Scratch Base Maps, and Sketch-to-Map) works independently with **NanoGPT**, **OpenRouter** (paid credits required), or can be turned **Off**. You can also use the entire app completely offline without any AI key at all.
 
 > **The Golden Rule of World Weaver:** Your canon is always protected. AI never silently rewrites your Wiki, maps, or timeline behind your back. Every AI-generated entry, edit, or post-scene lore extraction opens in a **Proposal Sheet** where you can **Accept**, **Edit**, or **Reject** each item individually before anything is saved. (The only background AI action is Play Mode's optional **Living Memory** summary fold, which only summarizes your active play chat and can be turned off anytime.)
 
@@ -50,7 +51,7 @@ World Weaver keeps your screen uncluttered by separating your work into **five f
 
 | Mode | Icon / Name | What You Do Here |
 | :--- | :--- | :--- |
-| **Atlas** | Compass / **Atlas** | Create, upload, or sketch maps, nest child maps inside pins, draw borders/routes/rulers, filter by era or date, render sketches into illustrated maps, and **Drop In** to Play Mode. |
+| **Atlas** | Compass / **Atlas** | Create, upload, generate from scratch, or sketch maps; nest child maps inside pins; draw borders/routes/rulers; filter by era or date; render sketches into illustrated maps; and **Drop In** to Play Mode. |
 | **Chronicle** | Scroll / **Chronicle** | Build **Eras** and parallel-track **Events**, scrub through dates, fork and merge **"What-If" Branches**, and view **Diplomacy Webs**, **Family Trees**, and **Gap-Spotter**. |
 | **Wiki** | Book / **Wiki** | Create and link **Characters**, **Player Personas**, **Locations**, **Factions**, **Items**, **Species**, **Religions**, **Concepts**, and **Stubs**, record **Competing Perspectives**, generate portraits, and import/export character cards. |
 | **Play** | Feather / **Play** | Step into live roleplay scenes anchored to a map, pin, date, and timeline branch, with **Scene Moods**, **Living Memory**, branching story paths, and **Canon Proposals**. |
@@ -91,6 +92,8 @@ Press `Ctrl/Cmd + /` (or tap **Notebook** in the top bar) to pull out a quick sc
 
 ## 3. First-Time Setup (5-Minute Quick Start)
 
+> **Before You Start — No Account Required:** You do **not** need a Cloudflare account, GitHub account, or developer tools to use or install World Weaver. Opening the app URL loads World Weaver privately in your own browser; your worlds, maps, lore, and API keys stay strictly on your device—nobody else can see them. Optional **Cloud Sync** (Cloudflare R2) is only for moving data across your own devices later. **Avoid Incognito / Private mode** if you want to keep what you build, because closing a private window or clearing browser site data erases local worlds (portable `.ww-backup` export files are still on the roadmap).
+
 You can sketch maps, write Wiki entries, build timelines, and map relationships completely offline with no API key. Taking five minutes to configure your look, AI provider, and first world unlocks everything.
 
 ### Step 1: Pick Your Look (Settings → Appearance & Literary Skins)
@@ -105,7 +108,7 @@ You can sketch maps, write Wiki entries, build timelines, and map relationships 
 3. Paste your API key for the chosen provider and click **Save Key** (use the eye icon to peek or **Clear** to remove it). Each provider's key is stored separately in your browser's local storage and is never written into your world database, synced to the cloud, or saved in backups.
 4. When using **NanoGPT**, choose your **Billing Mode** (**Pay-as-you-go** or **Subscription**), optionally leave **Use local dev proxy** off unless developing locally, and click **Check Balance & Usage** to verify your balance or remaining allowance.
 5. Under **Default Text Model**, you can type or paste any **Model ID** directly (helpful if a provider's model list is unavailable from the browser), or click **Refresh Models** to search and pick from the provider's list. This model powers AI Wands, Play Mode, Living Memory, and Gap-Spotter's *Collide these*.
-6. Under **Image Provider & Catalog**, choose your image backend independently of your text provider: **NanoGPT** (Pay-as-you-go or Subscription), **OpenRouter** (uses paid credits — no free-tier image models), or **Off (Disabled)**. If your image provider differs from your text provider, a separate API key box appears right there; otherwise it reuses the key you saved above. Type a model ID directly or click **Browse Image Models** — **Generate Base Map (From Scratch)** can use any model in the list, while **Render Sketch (Img2Img)** uses models tagged **Img2Img**.
+6. Under **Image Provider & Catalog**, choose your image backend independently of your text provider: **NanoGPT** (Pay-as-you-go or Subscription), **OpenRouter** (uses paid credits — no free-tier image models), or **Off (Disabled)**. If your image provider differs from your text provider, a separate API key box appears right there; otherwise it reuses the key you saved above. Type a model ID directly or click **Browse Image Models** — **Generate Base Map (From Scratch)** can use any model in the list, while **Render Sketch** uses models tagged **Img2Img** (*image-to-image*, which turns an existing sketch into finished art).
 
 ### Step 3: Create Your First World
 Every map, Wiki entry, timeline, and Play session belongs to a **World**. You can create your first world right on the **Atlas** welcome screen (just type a name and click **Create World & Start Mapping**), or click **New World** / **+** in the top bar (or in Wiki/Play empty states).
@@ -221,15 +224,15 @@ When you launch a **Play Mode** scene, World Weaver enforces strict visibility r
 
 ---
 
-## 8. The Atlas: Maps, Stylus Drawing & Sketch-to-Map
+## 8. The Atlas: Maps, Stylus Drawing & AI Map Generation
 
-The **Atlas** turns uploaded map art or blank sketch canvases into interactive, multi-layered worlds tuned for mouse/keyboard, touchscreens, and tablet styluses.
+The **Atlas** turns uploaded map art, AI-generated base maps, or blank sketch canvases into interactive, multi-layered worlds tuned for mouse/keyboard, touchscreens, and tablet styluses.
 
 ### Creating, Nesting & Configuring Maps
 Click **+** next to the map dropdown in the Atlas header (or **Create First Map** on an empty world, or the **Gear icon** for **Map Settings** on the current map):
 - **Map Title & Parent Map:** Name your map and optionally pick a **Parent Map** to nest it inside a larger world or continent map (cycle protection prevents circular links).
 - **Full Map Width (for Ruler):** Enter how wide the full map is and choose a unit (`km`, `mi`, `leagues`, `days`, `m`, or `ft`). The **Ruler** tool uses this scale—adjusted accurately for your map's aspect ratio—to calculate travel distances.
-- **Base Cartography (4 choices):** Choose **Upload** (pick a `PNG`, `JPG`, `WebP`, or `SVG` image from your device, stored locally in OPFS with a thumbnail), **Library** (reuse any map image already stored in this world without uploading duplicates), **Blank** (start with a clean cartographic grid in **Landscape 1600×1000**, **Square 2000×2000**, or **Portrait 1200×1600**), or **Generate** (jump straight into the AI Base Map Generator to create an unlabeled map from a description).
+- **Base Cartography (4 choices):** Choose **Upload** (pick a `PNG`, `JPG`, `WebP`, or `SVG` image from your device, stored privately in your browser's local file storage with a thumbnail), **Library** (reuse any map image already stored in this world without uploading duplicates), **Blank** (start with a clean cartographic grid in **Landscape 1600×1000**, **Square 2000×2000**, or **Portrait 1200×1600**), or **Generate** (jump straight into the AI Base Map Generator to create an unlabeled map from a description).
 
 ### Nesting, Breadcrumbs & Pin Popovers
 - Use the **Pin** tool in the bottom dock and click/tap anywhere on the map to drop a pin. Atlas automatically switches back to **Browse** and opens the **Map Pin** popover.
@@ -343,6 +346,7 @@ Before every AI turn, World Weaver automatically assembles a compact, spoiler-sa
 - **Mood Switcher:** Change the **Scene Mood** dropdown in the scene header anytime as a scene shifts from calm to tense.
 - **Reply Roles:** Above the message box, pick **Character** (plus a specific cast speaker if in a group scene), **Narrator** (vivid third-person staging, environment, and reactions), or **Director** (concise out-of-character scene beats and pacing options).
 - **Send & Continue:** Press `Enter` (or click **Send**) to post your action and stream a reply, or click **Continue** to let the AI generate the next beat without adding a user message. Click **Stop** anytime to cancel mid-stream.
+
 ### Message Actions (Hover or Tap a Message)
 - **Swipe:** Generate an alternate take and use the `< 1/2 >` arrows on the message to flip between takes.
 - **Rewrite:** Type a short instruction (for example, *"shorter, colder tone"*) to generate a directed alternate take.
@@ -361,10 +365,10 @@ Open **Context & Memory** in the Play header to inspect the right-hand drawer (s
 ## 11. Settings, Storage Safety, Cloud Sync & Installing the App
 
 ### Local-First Storage & Safety Protections
-Your worlds are stored directly on your device in a real local SQLite database inside private browser storage (`opfs-sahpool`), while map images, portraits, and thumbnails are saved once by content hash so duplicates never waste space.
+Your worlds are stored directly on your device in a real local database inside your browser's private file storage (no external account or server required), while map images, portraits, and thumbnails are saved once by content hash so duplicates never waste space.
 - Under **Settings → Storage & Database Safety**, you can inspect your database status, **Browser Persistent Storage** status (click **Request** if not yet `persisted` so the browser treats your data as protected), **Auto-Wipe Protection** (World Weaver never wipes or falls back to a temporary empty database if a startup hiccup happens), and stored media file count.
 - **Multi-Tab Lock:** To stop two browser tabs from corrupting your database at the same time, only one tab can edit at once. A second tab displays **Open in another tab** and unlocks as soon as you close the first tab and click **Retry**.
-- **Important Reminder:** Because data lives in your browser's site storage on your device (and portable `.ww-backup` export files are still a work in progress), clearing your browser's site data for World Weaver will erase local worlds—set up **Cloud Sync** first if you plan to clear browser storage or switch devices.
+- **Important Reminder:** Avoid **Incognito / Private mode** if you want to keep what you build. Because data lives in your browser's site storage on your device (and portable `.ww-backup` export files are still on the roadmap), clearing your browser's site data for World Weaver will erase local worlds—set up optional **Cloud Sync** first if you plan to clear browser storage or switch devices.
 
 ### Optional Two-Lane Cloud Sync (Cloudflare R2)
 If you want to move worlds between your desktop, tablet, and phone, you can connect your own self-hosted Cloudflare R2 sync worker under **Settings → Cloud Sync (Cloudflare R2)**:
@@ -377,7 +381,7 @@ If you want to move worlds between your desktop, tablet, and phone, you can conn
 7. **What Never Syncs:** Your AI provider API keys, Sync Token, encryption passphrase, and per-device UI/reading font sizes stay strictly on each device (use **Clear Credentials** to wipe the sync token and passphrase from a shared device).
 
 ### Installing & Updating the App (PWA)
-Open World Weaver in Chrome, Edge, or Safari and choose **Install App** (desktop) or **Add to Home Screen** (phone/tablet). Once installed, the app shell loads offline and launches in fullscreen display mode. (If you installed a home-screen shortcut from an earlier version, removing and re-adding it lets Android pick up fullscreen launch.) When a new update is published, a quiet banner invites you to **Reload** when ready.
+Anyone with the World Weaver link can open it right away—**no Cloudflare account, GitHub account, or developer tools needed**—and install it like a regular app. Open World Weaver in Chrome, Edge, or Safari and choose **Install App** (desktop) or **Add to Home Screen** (phone/tablet). Once installed, the app shell loads offline and launches in fullscreen display mode. (If you installed a home-screen shortcut from an earlier version, removing and re-adding it lets Android pick up fullscreen launch.) When a new update is published, a quiet banner invites you to **Reload** when ready.
 
 ---
 
