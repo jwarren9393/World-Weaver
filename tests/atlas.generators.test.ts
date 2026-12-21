@@ -56,8 +56,63 @@ import {
   SECTOR_STYLES,
   SECTOR_TEMPLATES,
   terrainRecipeKvKey,
+  type CityLayout,
+  type CityPoint,
+  type CityPolygon,
 } from '../src/modules/atlas';
 import { getSettingPack } from '../src/modules/worlds';
+
+function pointInPoly(x: number, y: number, poly: CityPolygon): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i]!.x;
+    const yi = poly[i]!.y;
+    const xj = poly[j]!.x;
+    const yj = poly[j]!.y;
+    const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function distToSeg(px: number, py: number, a: CityPoint, b: CityPoint): number {
+  const vx = b.x - a.x;
+  const vy = b.y - a.y;
+  const wx = px - a.x;
+  const wy = py - a.y;
+  const c1 = vx * wx + vy * wy;
+  if (c1 <= 0) return Math.hypot(px - a.x, py - a.y);
+  const c2 = vx * vx + vy * vy;
+  if (c2 <= c1) return Math.hypot(px - b.x, py - b.y);
+  const t = c1 / c2;
+  return Math.hypot(px - (a.x + t * vx), py - (a.y + t * vy));
+}
+
+function isInOpenOcean(x: number, y: number, layout: CityLayout): boolean {
+  return layout.waterPolygons.some((poly) => pointInPoly(x, y, poly));
+}
+
+function isInAnyWater(x: number, y: number, layout: CityLayout): boolean {
+  if (isInOpenOcean(x, y, layout)) return true;
+  const aspect = layout.width / Math.max(1, layout.height);
+  const sx = aspect >= 1 ? aspect : 1;
+  const sy = aspect >= 1 ? 1 : 1 / Math.max(0.25, aspect);
+  const px = x * sx;
+  const py = y * sy;
+  for (const river of layout.riverPaths) {
+    for (let i = 0; i < river.points.length - 1; i++) {
+      const a = river.points[i]!;
+      const b = river.points[i + 1]!;
+      if (
+        distToSeg(px, py, { x: a.x * sx, y: a.y * sy }, { x: b.x * sx, y: b.y * sy }) <=
+        river.halfWidth
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 function isGraphConnected(nodeCount: number, edges: Array<{ from: number; to: number }>): boolean {
   if (nodeCount <= 1) return true;
@@ -152,6 +207,98 @@ describe('Procedural Modern City & Sci-Fi Star-Sector Generators', () => {
 
         if (tpl.id === 'river-city' || tpl.id === 'island-city') {
           expect(layout.bridges.length).toBeGreaterThan(0);
+        }
+
+        // Every bridge must be anchored on land at BOTH endpoints and span actual water
+        for (const b of layout.bridges) {
+          expect(b.isBridge).toBe(true);
+          expect(isInAnyWater(b.x0, b.y0, layout)).toBe(false);
+          expect(isInAnyWater(b.x1, b.y1, layout)).toBe(false);
+          const mx = (b.x0 + b.x1) * 0.5;
+          const my = (b.y0 + b.y1) * 0.5;
+          expect(isInAnyWater(mx, my, layout)).toBe(true);
+        }
+      }
+    });
+
+    it('produces zero water and zero bridges when waterfront is 0 across all templates', () => {
+      for (const tpl of CITY_TEMPLATES) {
+        const layout = generateCityLayout(
+          createDefaultCityRecipe({
+            seed: `dry-${tpl.id}`,
+            template: tpl.id,
+            sliders: {
+              density: 60,
+              gridRegularity: 65,
+              waterfront: 0,
+              greenSpace: 35,
+              highways: 60,
+            },
+          }),
+        );
+        expect(layout.waterPolygons).toHaveLength(0);
+        expect(layout.riverPaths).toHaveLength(0);
+        expect(layout.bridges).toHaveLength(0);
+      }
+    });
+
+    it('keeps highway segments out of open ocean water in coastal-city and respects highways slider', () => {
+      const noHw = generateCityLayout(
+        createDefaultCityRecipe({
+          seed: 'coast-no-hw',
+          template: 'coastal-city',
+          sliders: {
+            density: 60,
+            gridRegularity: 55,
+            waterfront: 85,
+            greenSpace: 30,
+            highways: 0,
+          },
+        }),
+      );
+      expect(noHw.roads.filter((r) => r.kind === 'highway')).toHaveLength(0);
+
+      for (const seed of ['coast-1', 'coast-2', 'coast-3', 'coast-4']) {
+        const layout = generateCityLayout(
+          createDefaultCityRecipe({
+            seed,
+            template: 'coastal-city',
+            sliders: {
+              density: 60,
+              gridRegularity: 50,
+              waterfront: 85,
+              greenSpace: 35,
+              highways: 95,
+            },
+          }),
+        );
+        const hwSegs = layout.roads.filter((r) => r.kind === 'highway');
+        expect(hwSegs.length).toBeGreaterThan(0);
+        for (const s of hwSegs) {
+          const mx = (s.x0 + s.x1) * 0.5;
+          const my = (s.y0 + s.y1) * 0.5;
+          expect(isInOpenOcean(mx, my, layout)).toBe(false);
+        }
+      }
+    });
+
+    it('holds determinism and finite bounds across all 4 templates x 3 styles', () => {
+      for (const tpl of CITY_TEMPLATES) {
+        for (const st of CITY_STYLES) {
+          const recipe = createDefaultCityRecipe({
+            seed: `matrix-${tpl.id}-${st.id}`,
+            template: tpl.id,
+            style: st.id,
+          });
+          const a = generateCityLayout(recipe);
+          const b = generateCityLayout(recipe);
+          expect(a).toEqual(b);
+          for (const r of a.roads) {
+            expect(Number.isFinite(r.x0)).toBe(true);
+            expect(Number.isFinite(r.y0)).toBe(true);
+            expect(Number.isFinite(r.x1)).toBe(true);
+            expect(Number.isFinite(r.y1)).toBe(true);
+          }
         }
       }
     });

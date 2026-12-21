@@ -215,6 +215,16 @@ function polygonCenter(poly: CityPolygon): CityPoint {
   return { x: sx / n, y: sy / n };
 }
 
+function polygonArea(poly: CityPolygon): number {
+  let sum = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]!;
+    const b = poly[(i + 1) % poly.length]!;
+    sum += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(sum) * 0.5;
+}
+
 function shrinkPolygon(poly: CityPolygon, factor: number): CityPolygon {
   const c = polygonCenter(poly);
   return poly.map((p) => ({
@@ -223,10 +233,72 @@ function shrinkPolygon(poly: CityPolygon, factor: number): CityPolygon {
   }));
 }
 
+/**
+ * Sutherland-Hodgman convex polygon clipping against the half-plane:
+ * (p - origin) · normal <= 0
+ */
+function clipPolygonHalfPlane(
+  poly: CityPolygon,
+  originX: number,
+  originY: number,
+  normalX: number,
+  normalY: number,
+): CityPolygon {
+  if (poly.length === 0) return [];
+  const out: CityPoint[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const curr = poly[i]!;
+    const prev = poly[(i + poly.length - 1) % poly.length]!;
+    const dCurr = (curr.x - originX) * normalX + (curr.y - originY) * normalY;
+    const dPrev = (prev.x - originX) * normalX + (prev.y - originY) * normalY;
+    const currIn = dCurr <= 1e-9;
+    const prevIn = dPrev <= 1e-9;
+
+    if (currIn !== prevIn) {
+      const t = dPrev / (dPrev - dCurr + 1e-12);
+      out.push({
+        x: prev.x + t * (curr.x - prev.x),
+        y: prev.y + t * (curr.y - prev.y),
+      });
+    }
+    if (currIn) {
+      out.push(curr);
+    }
+  }
+  return out;
+}
+
+/**
+ * Clip a single segment [a, b] against the half-plane (p - origin) · normal <= 0.
+ */
+function clipSegmentHalfPlane(
+  a: CityPoint,
+  b: CityPoint,
+  originX: number,
+  originY: number,
+  normalX: number,
+  normalY: number,
+): [CityPoint, CityPoint] | null {
+  const dA = (a.x - originX) * normalX + (a.y - originY) * normalY;
+  const dB = (b.x - originX) * normalX + (b.y - originY) * normalY;
+  if (dA > 0 && dB > 0) return null;
+  if (dA <= 0 && dB <= 0) return [a, b];
+  const t = dA / (dA - dB + 1e-12);
+  const hit: CityPoint = {
+    x: a.x + t * (b.x - a.x),
+    y: a.y + t * (b.y - a.y),
+  };
+  return dA <= 0 ? [a, hit] : [hit, b];
+}
+
 interface WaterMaskSampler {
+  hasWater: boolean;
   isWater(x: number, y: number): boolean;
+  isOpenOcean(x: number, y: number): boolean;
   waterPolygons: CityPolygon[];
   riverPaths: CityRiverPath[];
+  scaleX: number;
+  scaleY: number;
 }
 
 function buildWaterModel(
@@ -239,144 +311,178 @@ function buildWaterModel(
   const rng = createMulberry32(hashSeedString(`${seed}:city-water-rng`));
   const wf = clamp01(waterfrontSlider / 100);
 
+  // Aspect-normalized coordinates matching min(w, h) pixel rendering
+  const scaleX = aspect >= 1 ? aspect : 1;
+  const scaleY = aspect >= 1 ? 1 : 1 / Math.max(0.25, aspect);
+
   const waterPolygons: CityPolygon[] = [];
   const riverPaths: CityRiverPath[] = [];
+
+  // waterfront === 0 always produces zero water across all templates
+  if (wf <= 0.001) {
+    return {
+      hasWater: false,
+      isWater: () => false,
+      isOpenOcean: () => false,
+      waterPolygons,
+      riverPaths,
+      scaleX,
+      scaleY,
+    };
+  }
 
   if (template === 'coastal-city') {
     // Curving bay along bottom or right edge depending on seed
     const edgeSide = rng() < 0.5 ? 'bottom' : 'right';
-    const baseDepth = 0.16 + wf * 0.24;
+    const baseDepth = 0.1 + wf * 0.28;
     const pts: CityPoint[] = [];
-    const samples = 48;
+    const samples = 56;
 
     if (edgeSide === 'bottom') {
-      pts.push({ x: -0.02, y: 1.04 });
+      pts.push({ x: -0.04, y: 1.06 });
       for (let i = 0; i <= samples; i++) {
         const u = i / samples;
-        const bayCurve = Math.sin(u * Math.PI) * (0.04 + wf * 0.08);
-        const wave = noise.fbm(u * 2.8, 1.7, 3) * (0.05 + wf * 0.04);
-        const y = clamp(1 - baseDepth - bayCurve + wave, 0.36, 0.94);
-        pts.push({ x: u, y });
+        const bayCurve = Math.sin(u * Math.PI) * (0.03 + wf * 0.08);
+        const wave = noise.fbm(u * 2.6, 1.7, 3) * (0.035 + wf * 0.045);
+        const y = clamp(1 - baseDepth - bayCurve + wave, 0.42, 0.96);
+        pts.push({ x: -0.04 + u * 1.08, y });
       }
-      pts.push({ x: 1.02, y: 1.04 });
+      pts.push({ x: 1.04, y: 1.06 });
     } else {
-      pts.push({ x: 1.04, y: -0.02 });
+      pts.push({ x: 1.06, y: -0.04 });
       for (let i = 0; i <= samples; i++) {
         const v = i / samples;
-        const bayCurve = Math.sin(v * Math.PI) * (0.04 + wf * 0.07);
-        const wave = noise.fbm(1.9, v * 2.8, 3) * (0.045 + wf * 0.035);
-        const x = clamp(1 - baseDepth - bayCurve + wave, 0.38, 0.94);
-        pts.push({ x, y: v });
+        const bayCurve = Math.sin(v * Math.PI) * (0.03 + wf * 0.07);
+        const wave = noise.fbm(1.9, v * 2.6, 3) * (0.032 + wf * 0.04);
+        const x = clamp(1 - baseDepth - bayCurve + wave, 0.44, 0.96);
+        pts.push({ x, y: -0.04 + v * 1.08 });
       }
-      pts.push({ x: 1.04, y: 1.02 });
+      pts.push({ x: 1.06, y: 1.04 });
     }
     waterPolygons.push(pts);
   } else if (template === 'river-city') {
     const horizontal = rng() < 0.55;
-    const halfWidth = 0.022 + wf * 0.048;
+    const halfWidth = 0.012 + wf * 0.044;
     const points: CityPoint[] = [];
-    const steps = 42;
+    const steps = 48;
     const phase = rng() * Math.PI * 2;
-    const amp = 0.07 + rng() * 0.08;
-    const freq = 1.6 + rng() * 1.1;
+    const amp = 0.065 + rng() * 0.075;
+    const freq = 1.45 + rng() * 1.05;
 
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       if (horizontal) {
-        const x = -0.04 + t * 1.08;
-        const n = noise.fbm(t * 2.4, 3.1, 2) * 0.05;
-        const y = clamp(0.5 + Math.sin(t * Math.PI * freq + phase) * amp + n, 0.22, 0.78);
+        const x = -0.06 + t * 1.12;
+        const n = noise.fbm(t * 2.4, 3.1, 2) * 0.045;
+        const y = clamp(0.5 + Math.sin(t * Math.PI * freq + phase) * amp + n, 0.24, 0.76);
         points.push({ x, y });
       } else {
-        const y = -0.04 + t * 1.08;
-        const n = noise.fbm(3.7, t * 2.4, 2) * 0.05;
-        const x = clamp(0.5 + Math.sin(t * Math.PI * freq + phase) * amp + n, 0.22, 0.78);
+        const y = -0.06 + t * 1.12;
+        const n = noise.fbm(3.7, t * 2.4, 2) * 0.045;
+        const x = clamp(0.5 + Math.sin(t * Math.PI * freq + phase) * amp + n, 0.24, 0.76);
         points.push({ x, y });
       }
     }
     riverPaths.push({ points, halfWidth });
 
-    // Optional small tributary when waterfront is prominent
-    if (wf > 0.55) {
+    // Optional smaller tributary when waterfront is prominent
+    if (wf > 0.52) {
       const tribPts: CityPoint[] = [];
-      const joinIdx = Math.floor(points.length * (0.3 + rng() * 0.4));
+      const joinIdx = Math.floor(points.length * (0.28 + rng() * 0.44));
       const join = points[joinIdx]!;
       const dir = rng() < 0.5 ? -1 : 1;
-      for (let i = 0; i <= 18; i++) {
-        const t = i / 18;
+      for (let i = 0; i <= 20; i++) {
+        const t = i / 20;
         if (horizontal) {
-          const y = join.y + dir * t * 0.6;
-          const x = join.x + Math.sin(t * 2.6 + phase) * 0.06 + (rng() - 0.5) * 0.002;
+          const y = join.y + dir * t * 0.65;
+          const x = join.x + Math.sin(t * 2.4 + phase) * 0.055;
           tribPts.push({ x, y });
         } else {
-          const x = join.x + dir * t * 0.6;
-          const y = join.y + Math.sin(t * 2.6 + phase) * 0.06 + (rng() - 0.5) * 0.002;
+          const x = join.x + dir * t * 0.65;
+          const y = join.y + Math.sin(t * 2.4 + phase) * 0.055;
           tribPts.push({ x, y });
         }
       }
-      riverPaths.push({ points: tribPts, halfWidth: halfWidth * 0.58 });
+      riverPaths.push({ points: tribPts, halfWidth: halfWidth * 0.56 });
     }
   } else if (template === 'island-city') {
-    // Broad surrounding harbor with 2 curving channels dividing central & outer island districts
-    const chWidth = 0.032 + wf * 0.042;
+    // Broad curving channels dividing central & outer island districts
+    const chWidth = 0.015 + wf * 0.036;
     const phaseA = rng() * Math.PI * 2;
     const phaseB = rng() * Math.PI * 2;
 
     const chanA: CityPoint[] = [];
     const chanB: CityPoint[] = [];
-    const steps = 40;
+    const steps = 46;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       chanA.push({
-        x: clamp(0.35 + Math.sin(t * Math.PI * 1.4 + phaseA) * 0.09 + noise.fbm(t * 2.2, 0.5, 2) * 0.035, 0.16, 0.52),
-        y: -0.04 + t * 1.08,
+        x: clamp(
+          0.35 + Math.sin(t * Math.PI * 1.35 + phaseA) * 0.08 + noise.fbm(t * 2.1, 0.5, 2) * 0.03,
+          0.18,
+          0.52,
+        ),
+        y: -0.06 + t * 1.12,
       });
       chanB.push({
-        x: -0.04 + t * 1.08,
-        y: clamp(0.62 + Math.cos(t * Math.PI * 1.2 + phaseB) * 0.08 + noise.fbm(0.8, t * 2.2, 2) * 0.035, 0.42, 0.84),
+        x: -0.06 + t * 1.12,
+        y: clamp(
+          0.6 + Math.cos(t * Math.PI * 1.2 + phaseB) * 0.075 + noise.fbm(0.8, t * 2.1, 2) * 0.03,
+          0.42,
+          0.82,
+        ),
       });
     }
     riverPaths.push({ points: chanA, halfWidth: chWidth });
-    riverPaths.push({ points: chanB, halfWidth: chWidth * 0.88 });
+    riverPaths.push({ points: chanB, halfWidth: chWidth * 0.86 });
 
-    // Subtle outer harbor bay edge along the top-right corner
-    const bayR = 0.18 + wf * 0.14;
-    const bayPts: CityPoint[] = [{ x: 1.04, y: -0.04 }];
-    for (let i = 0; i <= 18; i++) {
-      const ang = (Math.PI * 0.5) + (i / 18) * (Math.PI * 0.5);
-      const rMod = bayR + noise.fbm(Math.cos(ang) * 2.5, Math.sin(ang) * 2.5, 2) * 0.04;
-      bayPts.push({
-        x: clamp(1.0 + Math.cos(ang) * rMod * (1 / Math.max(0.7, aspect)), 0.55, 1.05),
-        y: clamp(Math.sin(ang) * rMod, -0.02, 0.45),
-      });
+    // Outer harbor bay edge along the top-right corner when waterfront is noticeable
+    if (wf > 0.14) {
+      const bayR = 0.12 + wf * 0.16;
+      const bayPts: CityPoint[] = [{ x: 1.05, y: -0.05 }];
+      for (let i = 0; i <= 22; i++) {
+        const ang = Math.PI * 0.5 + (i / 22) * (Math.PI * 0.5);
+        const rMod = bayR + noise.fbm(Math.cos(ang) * 2.5, Math.sin(ang) * 2.5, 2) * 0.035;
+        bayPts.push({
+          x: clamp(1.0 + Math.cos(ang) * rMod * (1 / Math.max(0.7, aspect)), 0.58, 1.05),
+          y: clamp(Math.sin(ang) * rMod, -0.03, 0.42),
+        });
+      }
+      waterPolygons.push(bayPts);
     }
-    waterPolygons.push(bayPts);
   } else if (template === 'grid-metro' && wf > 0.65) {
     // Small inland canal when user cranks Waterfront up in Grid Metro
-    const halfWidth = 0.012 + (wf - 0.65) * 0.04;
+    const halfWidth = 0.01 + (wf - 0.65) * 0.038;
     const points: CityPoint[] = [];
     const offset = 0.25 + rng() * 0.5;
-    for (let i = 0; i <= 24; i++) {
-      const t = i / 24;
+    for (let i = 0; i <= 28; i++) {
+      const t = i / 28;
       points.push({
         x: clamp(offset + Math.sin(t * Math.PI * 1.3) * 0.035, 0.15, 0.85),
-        y: -0.04 + t * 1.08,
+        y: -0.06 + t * 1.12,
       });
     }
     riverPaths.push({ points, halfWidth });
   }
 
-  const isWater = (x: number, y: number): boolean => {
+  const isOpenOcean = (x: number, y: number): boolean => {
     for (const poly of waterPolygons) {
       if (pointInPolygon(x, y, poly)) return true;
     }
+    return false;
+  };
+
+  const isWater = (x: number, y: number): boolean => {
+    if (isOpenOcean(x, y)) return true;
+    const px = x * scaleX;
+    const py = y * scaleY;
     for (const river of riverPaths) {
       const pts = river.points;
       const hw = river.halfWidth;
       for (let i = 0; i < pts.length - 1; i++) {
         const a = pts[i]!;
         const b = pts[i + 1]!;
-        if (distPointToSegment(x, y, a.x, a.y, b.x, b.y) <= hw) {
+        if (distPointToSegment(px, py, a.x * scaleX, a.y * scaleY, b.x * scaleX, b.y * scaleY) <= hw) {
           return true;
         }
       }
@@ -384,62 +490,510 @@ function buildWaterModel(
     return false;
   };
 
-  return { isWater, waterPolygons, riverPaths };
+  return {
+    hasWater: waterPolygons.length > 0 || riverPaths.length > 0,
+    isWater,
+    isOpenOcean,
+    waterPolygons,
+    riverPaths,
+    scaleX,
+    scaleY,
+  };
 }
 
-function buildBuildingsInsideBlock(
+interface District {
+  cx: number;
+  cy: number;
+  angle: number;
+  blockScale: number;
+  densityBias: number;
+}
+
+function generateDistricts(
+  count: number,
+  regularity: number,
+  rng: () => number,
+): District[] {
+  const districts: District[] = [];
+  // Place first district near the urban core
+  const coreX = 0.42 + rng() * 0.16;
+  const coreY = 0.42 + rng() * 0.16;
+  const baseAngle = (rng() - 0.5) * (1 - regularity) * 0.42;
+
+  districts.push({
+    cx: coreX,
+    cy: coreY,
+    angle: baseAngle,
+    blockScale: 0.78 + rng() * 0.12, // tighter historic core
+    densityBias: 0.12,
+  });
+
+  const ringCount = Math.max(2, count - 1);
+  const startTheta = rng() * Math.PI * 2;
+  for (let i = 0; i < ringCount; i++) {
+    const theta = startTheta + (i / ringCount) * Math.PI * 2 + (rng() - 0.5) * 0.55;
+    const rad = 0.28 + rng() * 0.16;
+    const cx = clamp(coreX + Math.cos(theta) * rad, 0.14, 0.86);
+    const cy = clamp(coreY + Math.sin(theta) * rad, 0.14, 0.86);
+
+    // At low regularity: strong distinct European/historic district angles (up to ~38 deg)
+    // At high regularity: crisp North American grid with subtle breaks (0..9 deg)
+    const maxDelta = regularity >= 0.7
+      ? 0.04 + (1 - regularity) * 0.35
+      : 0.18 + (1 - regularity) * 0.52;
+    const angleDelta = (i === 0 && regularity >= 0.75 && rng() < 0.45)
+      ? 0
+      : (rng() - 0.5) * 2 * maxDelta;
+
+    districts.push({
+      cx,
+      cy,
+      angle: baseAngle + angleDelta,
+      blockScale: 0.92 + rng() * 0.38, // wider suburban/industrial blocks toward edges
+      densityBias: -0.06 + rng() * 0.14,
+    });
+  }
+
+  return districts;
+}
+
+function buildDistrictVoronoiCell(districtIdx: number, districts: District[]): CityPolygon {
+  // Start with a slightly oversized map bounding box
+  let cell: CityPolygon = [
+    { x: -0.08, y: -0.08 },
+    { x: 1.08, y: -0.08 },
+    { x: 1.08, y: 1.08 },
+    { x: -0.08, y: 1.08 },
+  ];
+  const d = districts[districtIdx]!;
+  for (let j = 0; j < districts.length; j++) {
+    if (j === districtIdx) continue;
+    const o = districts[j]!;
+    const mx = (d.cx + o.cx) * 0.5;
+    const my = (d.cy + o.cy) * 0.5;
+    const nx = o.cx - d.cx;
+    const ny = o.cy - d.cy;
+    cell = clipPolygonHalfPlane(cell, mx, my, nx, ny);
+    if (cell.length < 3) break;
+  }
+  return cell;
+}
+
+function buildBuildingsInsidePolygon(
   poly: CityPolygon,
   density: number,
   rng: () => number,
+  highwaySegments: CityRoadSegment[],
 ): CityPolygon[] {
-  if (poly.length < 4) return [];
+  if (poly.length < 3) return [];
+  const area = polygonArea(poly);
+  if (area < 0.00018) return [];
+
+  const isNearHighway = (p: CityPoint, clearance: number): boolean => {
+    for (const h of highwaySegments) {
+      if (distPointToSegment(p.x, p.y, h.x0, h.y0, h.x1, h.y1) < clearance) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const hwClearance = 0.011;
   const buildings: CityPolygon[] = [];
-  const p0 = poly[0]!;
-  const p1 = poly[1]!;
-  const p2 = poly[2]!;
-  const p3 = poly[3]!;
 
-  // Subdivide quad into a few crisp building footprints with clean setbacks
-  const bilerp = (u: number, v: number): CityPoint => ({
-    x:
-      p0.x * (1 - u) * (1 - v) +
-      p1.x * u * (1 - v) +
-      p2.x * u * v +
-      p3.x * (1 - u) * v,
-    y:
-      p0.y * (1 - u) * (1 - v) +
-      p1.y * u * (1 - v) +
-      p2.y * u * v +
-      p3.y * (1 - u) * v,
-  });
+  if (poly.length === 4) {
+    const p0 = poly[0]!;
+    const p1 = poly[1]!;
+    const p2 = poly[2]!;
+    const p3 = poly[3]!;
+    const bilerp = (u: number, v: number): CityPoint => ({
+      x:
+        p0.x * (1 - u) * (1 - v) +
+        p1.x * u * (1 - v) +
+        p2.x * u * v +
+        p3.x * (1 - u) * v,
+      y:
+        p0.y * (1 - u) * (1 - v) +
+        p1.y * u * (1 - v) +
+        p2.y * u * v +
+        p3.y * (1 - u) * v,
+    });
 
-  const blockW = Math.hypot(p1.x - p0.x, p1.y - p0.y);
-  const blockH = Math.hypot(p3.x - p0.x, p3.y - p0.y);
-  if (blockW < 0.012 || blockH < 0.012) {
-    if (rng() < 0.72) {
-      buildings.push(shrinkPolygon(poly, 0.72));
+    const blockW = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+    const blockH = Math.hypot(p3.x - p0.x, p3.y - p0.y);
+    if (blockW < 0.012 || blockH < 0.012) {
+      const b = shrinkPolygon(poly, 0.7);
+      const c = polygonCenter(b);
+      if (rng() < 0.65 && !isNearHighway(c, hwClearance)) {
+        buildings.push(b);
+      }
+      return buildings;
+    }
+
+    const cols = density > 0.62 ? (blockW > 0.055 ? 3 : 2) : blockW > 0.065 ? 2 : 1;
+    const rows = density > 0.62 ? (blockH > 0.055 ? 3 : 2) : blockH > 0.065 ? 2 : 1;
+    const margin = 0.09 + (1 - density) * 0.08;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (rng() < 0.14 + (1 - density) * 0.2) continue;
+        const u0 = c / cols + margin / cols;
+        const u1 = (c + 1) / cols - margin / cols;
+        const v0 = r / rows + margin / rows;
+        const v1 = (r + 1) / rows - margin / rows;
+        if (u1 - u0 < 0.045 || v1 - v0 < 0.045) continue;
+        const lot: CityPolygon = [bilerp(u0, v0), bilerp(u1, v0), bilerp(u1, v1), bilerp(u0, v1)];
+        const center = polygonCenter(lot);
+        if (isNearHighway(center, hwClearance)) continue;
+        if (lot.some((pt) => isNearHighway(pt, hwClearance * 0.55))) continue;
+        buildings.push(lot);
+      }
     }
     return buildings;
   }
 
-  const cols = density > 0.65 ? (blockW > 0.05 ? 3 : 2) : blockW > 0.06 ? 2 : 1;
-  const rows = density > 0.65 ? (blockH > 0.05 ? 3 : 2) : blockH > 0.06 ? 2 : 1;
-  const margin = 0.08 + (1 - density) * 0.08;
+  // Non-quad clipped edge block: inset cleanly if clear of highways
+  const inset = shrinkPolygon(poly, 0.68);
+  const c = polygonCenter(inset);
+  if (rng() < 0.55 + density * 0.25 && !isNearHighway(c, hwClearance) && !inset.some((pt) => isNearHighway(pt, hwClearance * 0.55))) {
+    buildings.push(inset);
+  }
+  return buildings;
+}
 
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      // Skip occasional lot for visual breathing room
-      if (rng() < 0.14 + (1 - density) * 0.18) continue;
-      const u0 = c / cols + margin / cols;
-      const u1 = (c + 1) / cols - margin / cols;
-      const v0 = r / rows + margin / rows;
-      const v1 = (r + 1) / rows - margin / rows;
-      if (u1 - u0 < 0.05 || v1 - v0 < 0.05) continue;
-      buildings.push([bilerp(u0, v0), bilerp(u1, v0), bilerp(u1, v1), bilerp(u0, v1)]);
+interface BridgeCandidate {
+  seg: CityRoadSegment;
+  midpoint: CityPoint;
+  spanLength: number;
+  priority: number; // higher = more important (highway > arterial)
+}
+
+function refineWaterBoundary(
+  a: CityPoint,
+  b: CityPoint,
+  tLand: number,
+  tWater: number,
+  water: WaterMaskSampler,
+): { landT: number; waterT: number } {
+  let lo = tLand;
+  let hi = tWater;
+  for (let i = 0; i < 6; i++) {
+    const mid = (lo + hi) * 0.5;
+    const x = a.x + (b.x - a.x) * mid;
+    const y = a.y + (b.y - a.y) * mid;
+    if (water.isWater(x, y)) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  return { landT: lo, waterT: hi };
+}
+
+function splitSegmentByWater(
+  p0: CityPoint,
+  p1: CityPoint,
+  kind: 'highway' | 'arterial' | 'street',
+  water: WaterMaskSampler,
+  landOut: CityRoadSegment[],
+  bridgeCandidatesOut: BridgeCandidate[],
+): void {
+  if (!water.hasWater) {
+    landOut.push({ x0: p0.x, y0: p0.y, x1: p1.x, y1: p1.y, kind, isBridge: false });
+    return;
+  }
+
+  const segLen = Math.hypot((p1.x - p0.x) * water.scaleX, (p1.y - p0.y) * water.scaleY);
+  if (segLen < 1e-4) return;
+
+  const samples = Math.max(10, Math.ceil(segLen / 0.0045));
+  const states: boolean[] = [];
+  for (let i = 0; i <= samples; i++) {
+    const t = i / samples;
+    states.push(water.isWater(p0.x + (p1.x - p0.x) * t, p0.y + (p1.y - p0.y) * t));
+  }
+
+  // Group contiguous runs of land / water
+  let runStart = 0;
+  while (runStart <= samples) {
+    const isW = states[runStart]!;
+    let runEnd = runStart;
+    while (runEnd + 1 <= samples && states[runEnd + 1] === isW) {
+      runEnd++;
+    }
+
+    if (!isW) {
+      // Land run: refine both edges to snap cleanly to the shoreline
+      let tStart = runStart / samples;
+      let tEnd = runEnd / samples;
+      if (runStart > 0) {
+        const refined = refineWaterBoundary(p0, p1, runStart / samples, (runStart - 1) / samples, water);
+        tStart = refined.landT;
+      }
+      if (runEnd < samples) {
+        const refined = refineWaterBoundary(p0, p1, runEnd / samples, (runEnd + 1) / samples, water);
+        tEnd = refined.landT;
+      }
+      const x0 = p0.x + (p1.x - p0.x) * tStart;
+      const y0 = p0.y + (p1.y - p0.y) * tStart;
+      const x1 = p0.x + (p1.x - p0.x) * tEnd;
+      const y1 = p0.y + (p1.y - p0.y) * tEnd;
+      if (Math.hypot((x1 - x0) * water.scaleX, (y1 - y0) * water.scaleY) >= 0.003) {
+        landOut.push({ x0, y0, x1, y1, kind, isBridge: false });
+      }
+    } else if (kind !== 'street') {
+      // Water run on arterial/highway: valid bridge ONLY if BOTH sides touch confirmed land
+      const hasLandBefore = runStart > 0 && states[runStart - 1] === false;
+      const hasLandAfter = runEnd < samples && states[runEnd + 1] === false;
+      if (hasLandBefore && hasLandAfter) {
+        const leftRefined = refineWaterBoundary(
+          p0,
+          p1,
+          (runStart - 1) / samples,
+          runStart / samples,
+          water,
+        );
+        const rightRefined = refineWaterBoundary(
+          p0,
+          p1,
+          (runEnd + 1) / samples,
+          runEnd / samples,
+          water,
+        );
+
+        // Anchor bridge endpoints strictly onto confirmed land (tiny abutment setback)
+        const x0 = p0.x + (p1.x - p0.x) * leftRefined.landT;
+        const y0 = p0.y + (p1.y - p0.y) * leftRefined.landT;
+        const x1 = p0.x + (p1.x - p0.x) * rightRefined.landT;
+        const y1 = p0.y + (p1.y - p0.y) * rightRefined.landT;
+        const mx = (x0 + x1) * 0.5;
+        const my = (y0 + y1) * 0.5;
+        const spanLength = Math.hypot((x1 - x0) * water.scaleX, (y1 - y0) * water.scaleY);
+        const maxSpan = kind === 'highway' ? 0.25 : 0.2;
+
+        const crossesOpenOcean = water.isOpenOcean(mx, my);
+        if (
+          !crossesOpenOcean &&
+          spanLength >= 0.012 &&
+          spanLength <= maxSpan &&
+          !water.isWater(x0, y0) &&
+          !water.isWater(x1, y1) &&
+          water.isWater(mx, my)
+        ) {
+          bridgeCandidatesOut.push({
+            seg: { x0, y0, x1, y1, kind, isBridge: true },
+            midpoint: { x: mx, y: my },
+            spanLength,
+            priority: kind === 'highway' ? 2 : 1,
+          });
+        }
+      }
+    }
+
+    runStart = runEnd + 1;
+  }
+}
+
+function selectWellSpacedBridges(
+  candidates: BridgeCandidate[],
+  maxBridges: number,
+  minSpacing: number,
+): CityRoadSegment[] {
+  if (candidates.length === 0 || maxBridges <= 0) return [];
+  // Prioritize highways first, then cleaner/shorter crossings
+  const sorted = [...candidates].sort((a, b) => {
+    if (b.priority !== a.priority) return b.priority - a.priority;
+    return a.spanLength - b.spanLength;
+  });
+
+  const chosen: BridgeCandidate[] = [];
+  for (const cand of sorted) {
+    if (chosen.length >= maxBridges) break;
+    // Keep bridge midpoints within visible map bounds
+    if (
+      cand.midpoint.x < 0.04 ||
+      cand.midpoint.x > 0.96 ||
+      cand.midpoint.y < 0.04 ||
+      cand.midpoint.y > 0.96
+    ) {
+      continue;
+    }
+    const tooClose = chosen.some(
+      (c) => Math.hypot(c.midpoint.x - cand.midpoint.x, c.midpoint.y - cand.midpoint.y) < minSpacing,
+    );
+    if (!tooClose) {
+      chosen.push(cand);
+    }
+  }
+  return chosen.map((c) => c.seg);
+}
+
+/**
+ * Push a candidate point inland away from open ocean polygons until it rests on dry land
+ * with a coastal setback, or return null if no safe land point is found.
+ */
+function nudgeOutOfOpenOcean(
+  pt: CityPoint,
+  targetLand: CityPoint,
+  water: WaterMaskSampler,
+  setbackSteps = 0.025,
+): CityPoint | null {
+  if (!water.isOpenOcean(pt.x, pt.y)) return pt;
+  const maxSteps = 28;
+  for (let i = 1; i <= maxSteps; i++) {
+    const t = i / maxSteps;
+    const x = pt.x + (targetLand.x - pt.x) * t;
+    const y = pt.y + (targetLand.y - pt.y) * t;
+    if (!water.isOpenOcean(x, y)) {
+      // Nudge slightly further inland for a clean coastal boulevard setback
+      const fx = x + (targetLand.x - pt.x) * setbackSteps;
+      const fy = y + (targetLand.y - pt.y) * setbackSteps;
+      if (!water.isOpenOcean(fx, fy)) {
+        return { x: fx, y: fy };
+      }
+      return { x, y };
+    }
+  }
+  return null;
+}
+
+function findSafeLandCentroid(water: WaterMaskSampler): CityPoint {
+  let sx = 0;
+  let sy = 0;
+  let count = 0;
+  for (let gy = 0.12; gy <= 0.88; gy += 0.08) {
+    for (let gx = 0.12; gx <= 0.88; gx += 0.08) {
+      if (!water.isOpenOcean(gx, gy) && !water.isWater(gx, gy)) {
+        sx += gx;
+        sy += gy;
+        count++;
+      }
+    }
+  }
+  if (count === 0) return { x: 0.5, y: 0.5 };
+  return { x: sx / count, y: sy / count };
+}
+
+function buildOrganicHighways(
+  highwaysSlider01: number,
+  regularity: number,
+  water: WaterMaskSampler,
+  warpNoise: ReturnType<typeof createSimplexNoise2D>,
+  rng: () => number,
+): CityPoint[][] {
+  if (highwaysSlider01 < 0.08) return [];
+
+  const polylines: CityPoint[][] = [];
+  const landCenter = findSafeLandCentroid(water);
+
+  // Number of cross-town expressways scales smoothly across 0..100:
+  // 15–40: 1–2 corridors
+  // 45–75: 2 corridors + partial/organic land-hugging beltway
+  // 80–100: 3 corridors + full organic beltway loop
+  const corridorCount =
+    highwaysSlider01 >= 0.78 ? 3 : highwaysSlider01 >= 0.28 ? 2 : 1;
+
+  for (let i = 0; i < corridorCount; i++) {
+    const vertical = i === 1 || (i === 0 && rng() < 0.45);
+    const diag = i === 2;
+    const anchorBase =
+      i === 0
+        ? clamp(landCenter.y + (rng() - 0.5) * 0.24, 0.22, 0.78)
+        : clamp(landCenter.x + (rng() - 0.5) * 0.26, 0.22, 0.78);
+    const segments = 22;
+    const curveAmp = 0.025 + (1 - regularity) * 0.045;
+    const phase = rng() * Math.PI * 2;
+
+    const rawPts: CityPoint[] = [];
+    for (let s = 0; s <= segments; s++) {
+      const t = -0.04 + (s / segments) * 1.08;
+      const n = warpNoise.fbm(t * 2.2 + i * 3.1, phase, 2) * curveAmp;
+      const wave = Math.sin(t * Math.PI * 1.25 + phase) * (curveAmp * 0.7);
+      let p: CityPoint;
+      if (diag) {
+        const dOff = (rng() < 0.5 ? 1 : -1) * 0.0;
+        p = {
+          x: t,
+          y: clamp(0.18 + t * 0.64 + wave + n + dOff, -0.06, 1.06),
+        };
+      } else if (vertical) {
+        p = { x: anchorBase + wave + n, y: t };
+      } else {
+        p = { x: t, y: anchorBase + wave + n };
+      }
+
+      // Coastal safety: nudge away from open ocean water rather than looping through the sea
+      if (water.isOpenOcean(p.x, p.y)) {
+        const nudged = nudgeOutOfOpenOcean(p, landCenter, water, 0.04);
+        if (nudged) {
+          rawPts.push(nudged);
+        }
+      } else {
+        rawPts.push(p);
+      }
+    }
+
+    if (rawPts.length >= 2) {
+      polylines.push(rawPts);
     }
   }
 
-  return buildings;
+  // Organic land-hugging beltway / waterfront arterial when highways >= 0.42
+  if (highwaysSlider01 >= 0.42) {
+    const isFullLoop = highwaysSlider01 >= 0.76;
+    const baseRadX = 0.24 + highwaysSlider01 * 0.13;
+    const baseRadY = 0.22 + highwaysSlider01 * 0.12;
+    const steps = 36;
+    const startAngle = rng() * Math.PI * 2;
+    const arcSpan = isFullLoop ? Math.PI * 2 : Math.PI * (1.15 + highwaysSlider01 * 0.45);
+    const loopPts: CityPoint[] = [];
+
+    for (let s = 0; s <= steps; s++) {
+      if (isFullLoop && s === steps) {
+        // Close back onto the first point cleanly
+        if (loopPts.length > 0) loopPts.push({ ...loopPts[0]! });
+        break;
+      }
+      const u = s / steps;
+      const ang = startAngle + u * arcSpan;
+      const nMod = 1 + warpNoise.fbm(Math.cos(ang) * 1.8 + 2.3, Math.sin(ang) * 1.8 - 1.1, 2) * 0.22;
+      const rawPt: CityPoint = {
+        x: clamp(landCenter.x + Math.cos(ang) * baseRadX * nMod, -0.02, 1.02),
+        y: clamp(landCenter.y + Math.sin(ang) * baseRadY * nMod, -0.02, 1.02),
+      };
+
+      const safePt = nudgeOutOfOpenOcean(rawPt, landCenter, water, 0.045);
+      if (safePt) {
+        loopPts.push(safePt);
+      }
+    }
+
+    if (loopPts.length >= 3) {
+      polylines.push(loopPts);
+    }
+  }
+
+  return polylines;
+}
+
+function isBlockDryAndClear(
+  poly: CityPolygon,
+  water: WaterMaskSampler,
+): boolean {
+  if (poly.length < 3) return false;
+  const center = polygonCenter(poly);
+  if (center.x < -0.06 || center.x > 1.06 || center.y < -0.06 || center.y > 1.06) {
+    return false;
+  }
+  if (!water.hasWater) return true;
+  if (water.isWater(center.x, center.y)) return false;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]!;
+    const b = poly[(i + 1) % poly.length]!;
+    if (water.isWater(a.x, a.y)) return false;
+    if (water.isWater((a.x + b.x) * 0.5, (a.y + b.y) * 0.5)) return false;
+  }
+  return true;
 }
 
 export function generateCityLayout(recipe: CityRecipe): CityLayout {
@@ -452,208 +1006,227 @@ export function generateCityLayout(recipe: CityRecipe): CityLayout {
   const regularity = clamp01(recipe.sliders.gridRegularity / 100);
   const waterfront = clamp(recipe.sliders.waterfront, 0, 100);
   const greenSpace = clamp01(recipe.sliders.greenSpace / 100);
-  const highways = clamp01(recipe.sliders.highways / 100);
+  const highwaysSlider = clamp01(recipe.sliders.highways / 100);
 
   const water = buildWaterModel(recipe.template, waterfront, recipe.seed, aspect);
 
-  // Determine grid subdivisions from density slider (bounded to keep rendering ultra fast)
-  const baseCols = Math.round(9 + density * 15);
-  const baseRows = Math.max(7, Math.round((baseCols / Math.max(0.7, aspect)) * 0.96));
+  // Build 3–6 organic districts / neighborhoods
+  const districtCount = clamp(Math.round(3 + (1 - regularity) * 2 + (density > 0.55 ? 1 : 0)), 3, 6);
+  const districts = generateDistricts(districtCount, regularity, rng);
 
-  // Optional slight global grid rotation when regularity is lower
-  const maxRot = (1 - regularity) * 0.22;
-  const globalAngle = (rng() - 0.5) * 2 * maxRot;
-  const cosA = Math.cos(globalAngle);
-  const sinA = Math.sin(globalAngle);
+  // Build organic highway polylines first so buildings can clip cleanly around them
+  const highwayPolylines = buildOrganicHighways(highwaysSlider, regularity, water, warpNoise, rng);
 
-  // Irregular spacing weights for street lines
-  const colPositions: number[] = [];
-  const rowPositions: number[] = [];
-  let accX = 0;
-  let accY = 0;
-  const colWeights: number[] = [];
-  const rowWeights: number[] = [];
-  for (let i = 0; i < baseCols; i++) {
-    const jitter = (1 - regularity) * 0.45 * (rng() - 0.5);
-    colWeights.push(Math.max(0.55, 1 + jitter));
-  }
-  for (let i = 0; i < baseRows; i++) {
-    const jitter = (1 - regularity) * 0.45 * (rng() - 0.5);
-    rowWeights.push(Math.max(0.55, 1 + jitter));
-  }
-  const sumW = colWeights.reduce((a, b) => a + b, 0);
-  const sumH = rowWeights.reduce((a, b) => a + b, 0);
+  const roads: CityRoadSegment[] = [];
+  const bridgeCandidates: BridgeCandidate[] = [];
+  const highwaySegmentsForClipping: CityRoadSegment[] = [];
 
-  colPositions.push(-0.08);
-  for (let i = 0; i < baseCols; i++) {
-    accX += colWeights[i]! / sumW;
-    colPositions.push(-0.08 + accX * 1.16);
-  }
-  rowPositions.push(-0.08);
-  for (let i = 0; i < baseRows; i++) {
-    accY += rowWeights[i]! / sumH;
-    rowPositions.push(-0.08 + accY * 1.16);
-  }
-
-  // Generate warped lattice vertices
-  const cols = colPositions.length;
-  const rows = rowPositions.length;
-  const warpAmp = (1 - regularity) * 0.042;
-  const grid: CityPoint[][] = [];
-
-  for (let r = 0; r < rows; r++) {
-    const rowPts: CityPoint[] = [];
-    const rawY = rowPositions[r]!;
-    for (let c = 0; c < cols; c++) {
-      const rawX = colPositions[c]!;
-      // Rotate around center
-      const dx = rawX - 0.5;
-      const dy = rawY - 0.5;
-      const rx = 0.5 + dx * cosA - dy * sinA;
-      const ry = 0.5 + dx * sinA + dy * cosA;
-      const wx = warpNoise.fbm(rx * 2.8, ry * 2.8, 2) * warpAmp;
-      const wy = warpNoise.fbm(rx * 2.8 + 4.1, ry * 2.8 - 1.7, 2) * warpAmp;
-      rowPts.push({ x: rx + wx, y: ry + wy });
+  for (const poly of highwayPolylines) {
+    for (let s = 0; s < poly.length - 1; s++) {
+      const a = poly[s]!;
+      const b = poly[s + 1]!;
+      // Final safety check: skip any highway edge whose midpoint is in open ocean
+      const mx = (a.x + b.x) * 0.5;
+      const my = (a.y + b.y) * 0.5;
+      if (water.isOpenOcean(mx, my)) continue;
+      const before = roads.length;
+      splitSegmentByWater(a, b, 'highway', water, roads, bridgeCandidates);
+      for (let k = before; k < roads.length; k++) {
+        highwaySegmentsForClipping.push(roads[k]!);
+      }
     }
-    grid.push(rowPts);
   }
 
-  // Choose arterial grid indices
-  const arterialStepCol = Math.max(2, Math.round(5 - highways * 2.2));
-  const arterialStepRow = Math.max(2, Math.round(5 - highways * 2.2));
-  const isArterialCol = (c: number) => c > 0 && c < cols - 1 && c % arterialStepCol === 0;
-  const isArterialRow = (r: number) => r > 0 && r < rows - 1 && r % arterialStepRow === 0;
-
-  // Choose a central park anchor for larger green space
-  const parkCenterX = 0.3 + rng() * 0.4;
-  const parkCenterY = 0.3 + rng() * 0.4;
-  const bigParkRadius = greenSpace > 0.18 ? 0.04 + greenSpace * 0.11 : 0;
+  // Park anchor (nudged out of open water)
+  const landCenter = findSafeLandCentroid(water);
+  const parkCenterX = clamp(landCenter.x + (rng() - 0.5) * 0.34, 0.18, 0.82);
+  const parkCenterY = clamp(landCenter.y + (rng() - 0.5) * 0.34, 0.18, 0.82);
+  const bigParkRadius = greenSpace > 0.18 ? 0.045 + greenSpace * 0.1 : 0;
 
   const blocks: CityBlock[] = [];
   const parks: CityPolygon[] = [];
-  const roads: CityRoadSegment[] = [];
-  const bridges: CityRoadSegment[] = [];
+  const warpAmp = (1 - regularity) * 0.016;
 
-  const classifyRoadEdge = (
-    p0: CityPoint,
-    p1: CityPoint,
-    kind: 'highway' | 'arterial' | 'street',
-  ) => {
-    const midX = (p0.x + p1.x) * 0.5;
-    const midY = (p0.y + p1.y) * 0.5;
-    const w0 = water.isWater(p0.x, p0.y);
-    const w1 = water.isWater(p1.x, p1.y);
-    const wMid = water.isWater(midX, midY);
-
-    // Skip local streets wholly submerged in water
-    if (kind === 'street' && w0 && w1 && wMid) return;
-    // Allow bridges primarily on arterials/highways, and occasional local bridges if crossing cleanly
-    const isCrossing = wMid || (w0 !== w1);
-    if (kind === 'street' && isCrossing && rng() > 0.25 + waterfront / 300) {
-      return;
-    }
-
-    const seg: CityRoadSegment = {
-      x0: p0.x,
-      y0: p0.y,
-      x1: p1.x,
-      y1: p1.y,
-      kind,
-      isBridge: isCrossing,
-    };
-    roads.push(seg);
-    if (isCrossing) {
-      bridges.push(seg);
-    }
-  };
-
-  // Horizontal & vertical grid roads
-  for (let r = 0; r < rows; r++) {
-    const kind: 'arterial' | 'street' = isArterialRow(r) ? 'arterial' : 'street';
-    for (let c = 0; c < cols - 1; c++) {
-      classifyRoadEdge(grid[r]![c]!, grid[r]![c + 1]!, kind);
-    }
-  }
-  for (let c = 0; c < cols; c++) {
-    const kind: 'arterial' | 'street' = isArterialCol(c) ? 'arterial' : 'street';
-    for (let r = 0; r < rows - 1; r++) {
-      classifyRoadEdge(grid[r]![c]!, grid[r + 1]![c]!, kind);
-    }
-  }
-
-  // Blocks & parks
-  for (let r = 0; r < rows - 1; r++) {
-    for (let c = 0; c < cols - 1; c++) {
-      const poly: CityPolygon = [
-        grid[r]![c]!,
-        grid[r]![c + 1]!,
-        grid[r + 1]![c + 1]!,
-        grid[r + 1]![c]!,
-      ];
-      const center = polygonCenter(poly);
-      // Skip blocks outside visible bounds
-      if (center.x < -0.1 || center.x > 1.1 || center.y < -0.1 || center.y > 1.1) {
-        continue;
-      }
-      // Skip submerged blocks
-      if (water.isWater(center.x, center.y)) continue;
-
-      const insetPoly = shrinkPolygon(poly, 0.86);
-      const distPark = Math.hypot(center.x - parkCenterX, center.y - parkCenterY);
-      const noisePark = warpNoise.fbm(center.x * 5.2, center.y * 5.2, 2);
-      const isCentralPark = distPark < bigParkRadius && greenSpace > 0.2;
-      const isPocketPark =
-        !isCentralPark &&
-        (rng() < greenSpace * 0.34 || noisePark > 0.72 - greenSpace * 0.36);
-
-      const isPark = isCentralPark || isPocketPark;
-      if (isPark) {
-        parks.push(insetPoly);
-        blocks.push({ polygon: insetPoly, isPark: true, buildings: [] });
-      } else {
-        const buildings = buildBuildingsInsideBlock(insetPoly, density, rng);
-        blocks.push({ polygon: insetPoly, isPark: false, buildings });
-      }
-    }
-  }
-
-  // Major highways / ring roads
-  if (highways > 0.12) {
-    const hwCount = highways > 0.68 ? 2 : 1;
-    for (let i = 0; i < hwCount; i++) {
-      const vertical = i === 1 || (i === 0 && rng() < 0.45);
-      const anchor = i === 0 ? 0.32 + rng() * 0.36 : 0.28 + rng() * 0.44;
-      const segments = 14;
-      const pts: CityPoint[] = [];
-      for (let s = 0; s <= segments; s++) {
-        const t = -0.05 + (s / segments) * 1.1;
-        const curve = Math.sin(t * Math.PI * 1.4 + i * 2.1) * (0.04 + (1 - regularity) * 0.05);
-        if (vertical) {
-          pts.push({ x: anchor + curve, y: t });
-        } else {
-          pts.push({ x: t, y: anchor + curve });
+  // Track emitted district boundary arterials
+  const addDistrictSeamBoulevards = () => {
+    for (let i = 0; i < districts.length; i++) {
+      const cell = buildDistrictVoronoiCell(i, districts);
+      for (let k = 0; k < cell.length; k++) {
+        const a = cell[k]!;
+        const b = cell[(k + 1) % cell.length]!;
+        // Only emit internal seams (skip outer frame edges)
+        const onFrame =
+          (a.x < -0.07 && b.x < -0.07) ||
+          (a.x > 1.07 && b.x > 1.07) ||
+          (a.y < -0.07 && b.y < -0.07) ||
+          (a.y > 1.07 && b.y > 1.07);
+        if (onFrame) continue;
+        // Deduplicate shared edges by emitting only when a <= b lexicographically
+        if (a.x < b.x - 1e-6 || (Math.abs(a.x - b.x) <= 1e-6 && a.y < b.y)) {
+          splitSegmentByWater(a, b, 'arterial', water, roads, bridgeCandidates);
         }
       }
-      for (let s = 0; s < pts.length - 1; s++) {
-        classifyRoadEdge(pts[s]!, pts[s + 1]!, 'highway');
+    }
+  };
+  addDistrictSeamBoulevards();
+
+  // Optional diagonal boulevard in North American high-regularity mode for character
+  if (regularity >= 0.72 && rng() < 0.65) {
+    const dStart: CityPoint = { x: rng() * 0.35, y: 0.02 };
+    const dEnd: CityPoint = { x: 0.65 + rng() * 0.35, y: 0.98 };
+    splitSegmentByWater(dStart, dEnd, 'arterial', water, roads, bridgeCandidates);
+  }
+
+  // Generate oriented street lattices inside each district's Voronoi cell
+  const baseBlockStep = 0.082 - density * 0.036; // ~0.046..0.082
+
+  for (let dIdx = 0; dIdx < districts.length; dIdx++) {
+    const dist = districts[dIdx]!;
+    const cell = buildDistrictVoronoiCell(dIdx, districts);
+    if (cell.length < 3) continue;
+
+    const cosA = Math.cos(dist.angle);
+    const sinA = Math.sin(dist.angle);
+    const stepX = Math.max(0.034, baseBlockStep * dist.blockScale);
+    const stepY = Math.max(0.034, baseBlockStep * dist.blockScale * (0.86 + rng() * 0.24));
+    const localDensity = clamp01(density + dist.densityBias);
+
+    // Compute cell extent in district-local coordinates
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (const p of cell) {
+      const dx = p.x - dist.cx;
+      const dy = p.y - dist.cy;
+      const u = dx * cosA + dy * sinA;
+      const v = -dx * sinA + dy * cosA;
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+
+    const toWorld = (u: number, v: number): CityPoint => {
+      const wx = dist.cx + u * cosA - v * sinA;
+      const wy = dist.cy + u * sinA + v * cosA;
+      if (warpAmp < 1e-4) return { x: wx, y: wy };
+      return {
+        x: wx + warpNoise.fbm(wx * 3.1, wy * 3.1, 2) * warpAmp,
+        y: wy + warpNoise.fbm(wx * 3.1 + 4.3, wy * 3.1 - 1.9, 2) * warpAmp,
+      };
+    };
+
+    const uLines: number[] = [];
+    for (let u = Math.floor(minU / stepX) * stepX; u <= maxU + stepX; u += stepX) {
+      uLines.push(u);
+    }
+    const vLines: number[] = [];
+    for (let v = Math.floor(minV / stepY) * stepY; v <= maxV + stepY; v += stepY) {
+      vLines.push(v);
+    }
+
+    // Clip a segment to the district Voronoi cell
+    const clipToCell = (a: CityPoint, b: CityPoint): [CityPoint, CityPoint] | null => {
+      let p0 = a;
+      let p1 = b;
+      for (let j = 0; j < districts.length; j++) {
+        if (j === dIdx) continue;
+        const o = districts[j]!;
+        const res = clipSegmentHalfPlane(
+          p0,
+          p1,
+          (dist.cx + o.cx) * 0.5,
+          (dist.cy + o.cy) * 0.5,
+          o.cx - dist.cx,
+          o.cy - dist.cy,
+        );
+        if (!res) return null;
+        p0 = res[0];
+        p1 = res[1];
+      }
+      return [p0, p1];
+    };
+
+    // Emit district streets clipped cleanly to Voronoi boundary & water
+    const artEvery = Math.max(2, Math.round(4 - highwaysSlider * 1.4));
+    for (let r = 0; r < vLines.length; r++) {
+      const kind: 'arterial' | 'street' = r % artEvery === 0 ? 'arterial' : 'street';
+      const v = vLines[r]!;
+      for (let c = 0; c < uLines.length - 1; c++) {
+        const clipped = clipToCell(toWorld(uLines[c]!, v), toWorld(uLines[c + 1]!, v));
+        if (!clipped) continue;
+        splitSegmentByWater(clipped[0], clipped[1], kind, water, roads, bridgeCandidates);
+      }
+    }
+    for (let c = 0; c < uLines.length; c++) {
+      const kind: 'arterial' | 'street' = c % artEvery === 0 ? 'arterial' : 'street';
+      const u = uLines[c]!;
+      for (let r = 0; r < vLines.length - 1; r++) {
+        const clipped = clipToCell(toWorld(u, vLines[r]!), toWorld(u, vLines[r + 1]!));
+        if (!clipped) continue;
+        splitSegmentByWater(clipped[0], clipped[1], kind, water, roads, bridgeCandidates);
       }
     }
 
-    // Ring road when highways slider is high
-    if (highways >= 0.45) {
-      const cx = 0.5 + (rng() - 0.5) * 0.08;
-      const cy = 0.5 + (rng() - 0.5) * 0.08;
-      const rx = 0.24 + highways * 0.14;
-      const ry = 0.24 + highways * 0.14;
-      const ringSteps = 28;
-      for (let s = 0; s < ringSteps; s++) {
-        const a0 = (s / ringSteps) * Math.PI * 2;
-        const a1 = ((s + 1) / ringSteps) * Math.PI * 2;
-        const p0 = { x: cx + Math.cos(a0) * rx, y: cy + Math.sin(a0) * ry };
-        const p1 = { x: cx + Math.cos(a1) * rx, y: cy + Math.sin(a1) * ry };
-        classifyRoadEdge(p0, p1, 'highway');
+    // Emit blocks clipped cleanly to district cell & dry land
+    for (let r = 0; r < vLines.length - 1; r++) {
+      for (let c = 0; c < uLines.length - 1; c++) {
+        const rawQuad: CityPolygon = [
+          toWorld(uLines[c]!, vLines[r]!),
+          toWorld(uLines[c + 1]!, vLines[r]!),
+          toWorld(uLines[c + 1]!, vLines[r + 1]!),
+          toWorld(uLines[c]!, vLines[r + 1]!),
+        ];
+
+        // Clip block against every neighboring district bisector
+        let poly = rawQuad;
+        for (let j = 0; j < districts.length; j++) {
+          if (j === dIdx) continue;
+          const o = districts[j]!;
+          poly = clipPolygonHalfPlane(
+            poly,
+            (dist.cx + o.cx) * 0.5,
+            (dist.cy + o.cy) * 0.5,
+            o.cx - dist.cx,
+            o.cy - dist.cy,
+          );
+          if (poly.length < 3) break;
+        }
+        if (poly.length < 3) continue;
+
+        const insetPoly = shrinkPolygon(poly, 0.84);
+        if (!isBlockDryAndClear(insetPoly, water)) continue;
+
+        const center = polygonCenter(insetPoly);
+        const distPark = Math.hypot(center.x - parkCenterX, center.y - parkCenterY);
+        const noisePark = warpNoise.fbm(center.x * 5.2, center.y * 5.2, 2);
+        const isCentralPark = distPark < bigParkRadius && greenSpace > 0.2;
+        const isPocketPark =
+          !isCentralPark &&
+          (rng() < greenSpace * 0.34 || noisePark > 0.72 - greenSpace * 0.36);
+
+        if (isCentralPark || isPocketPark) {
+          parks.push(insetPoly);
+          blocks.push({ polygon: insetPoly, isPark: true, buildings: [] });
+        } else {
+          const buildings = buildBuildingsInsidePolygon(
+            insetPoly,
+            localDensity,
+            rng,
+            highwaySegmentsForClipping,
+          );
+          blocks.push({ polygon: insetPoly, isPark: false, buildings });
+        }
       }
     }
+  }
+
+  // Promote 3–7 well-spaced bank-to-bank crossings (slightly higher cap on island-city)
+  const maxBridges = recipe.template === 'island-city' ? 8 : 6;
+  const bridges = selectWellSpacedBridges(bridgeCandidates, maxBridges, 0.085);
+  for (const b of bridges) {
+    roads.push(b);
   }
 
   return {
@@ -684,6 +1257,7 @@ interface CityPalette {
   highwayCasing: string;
   highwayFill: string;
   bridgeDeck: string;
+  bridgeAbutment: string;
   gridTick?: string;
 }
 
@@ -695,7 +1269,7 @@ function getCityPalette(style: CityStyleId): CityPalette {
         park: '#1e3529',
         parkBorder: '#264736',
         water: '#0c1626',
-        waterEdge: '#1c2f4a',
+        waterEdge: '#243c5e',
         building: '#222733',
         buildingStroke: '#2b3242',
         streetCasing: '#12151b',
@@ -705,6 +1279,7 @@ function getCityPalette(style: CityStyleId): CityPalette {
         highwayCasing: '#291e0f',
         highwayFill: '#d99a3b',
         bridgeDeck: '#4f5a70',
+        bridgeAbutment: '#8592aa',
       };
     case 'blueprint-urban':
       return {
@@ -712,7 +1287,7 @@ function getCityPalette(style: CityStyleId): CityPalette {
         park: '#0f2b3a',
         parkBorder: '#1f536e',
         water: '#060f1d',
-        waterEdge: '#1a4968',
+        waterEdge: '#266994',
         building: '#0f2238',
         buildingStroke: '#1e466b',
         streetCasing: '#071221',
@@ -722,6 +1297,7 @@ function getCityPalette(style: CityStyleId): CityPalette {
         highwayCasing: '#0c2740',
         highwayFill: '#38bdf8',
         bridgeDeck: '#7dd3fc',
+        bridgeAbutment: '#bae6fd',
         gridTick: 'rgba(56, 189, 248, 0.22)',
       };
     case 'clean-roadmap':
@@ -731,7 +1307,7 @@ function getCityPalette(style: CityStyleId): CityPalette {
         park: '#cde2be',
         parkBorder: '#b2cca1',
         water: '#9ec5de',
-        waterEdge: '#7aa7c7',
+        waterEdge: '#6e9cbd',
         building: '#e3dcd0',
         buildingStroke: '#d4ccbe',
         streetCasing: '#d3ccc0',
@@ -740,7 +1316,8 @@ function getCityPalette(style: CityStyleId): CityPalette {
         arterialFill: '#fffdf7',
         highwayCasing: '#b6893b',
         highwayFill: '#f4c668',
-        bridgeDeck: '#e6dfd3',
+        bridgeDeck: '#e9e2d6',
+        bridgeAbutment: '#8e8679',
       };
   }
 }
@@ -760,6 +1337,20 @@ function drawPolygon(
   ctx.closePath();
 }
 
+function traceRiverPath(
+  ctx: CanvasRenderingContext2D,
+  river: CityRiverPath,
+  w: number,
+  h: number,
+): void {
+  if (river.points.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(river.points[0]!.x * w, river.points[0]!.y * h);
+  for (let i = 1; i < river.points.length; i++) {
+    ctx.lineTo(river.points[i]!.x * w, river.points[i]!.y * h);
+  }
+}
+
 export function renderCityToCanvas(
   canvas: HTMLCanvasElement,
   layout: CityLayout,
@@ -771,10 +1362,12 @@ export function renderCityToCanvas(
 
   const w = canvas.width;
   const h = canvas.height;
-  const unit = Math.min(w, h) / 640;
+  const minDim = Math.min(w, h);
+  const unit = minDim / 640;
   const palette = getCityPalette(style);
 
   ctx.save();
+
   // 1. Base ground
   ctx.fillStyle = palette.ground;
   ctx.fillRect(0, 0, w, h);
@@ -802,34 +1395,39 @@ export function renderCityToCanvas(
     }
   }
 
-  // 4. Water polygons (coastal bays, harbor edges)
-  for (const waterPoly of layout.waterPolygons) {
-    drawPolygon(ctx, waterPoly, w, h);
-    ctx.fillStyle = palette.water;
-    ctx.fill();
-    ctx.strokeStyle = palette.waterEdge;
-    ctx.lineWidth = Math.max(1, 2.2 * unit);
-    ctx.stroke();
-  }
+  // 4. Unified seam-free water mask (shoreline outline ONLY on water-to-land boundaries)
+  if (layout.waterPolygons.length > 0 || layout.riverPaths.length > 0) {
+    const bankPx = Math.max(1.2, 2.2 * unit);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
 
-  // 5. Rivers & harbor channels
-  const minDim = Math.min(w, h);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (const river of layout.riverPaths) {
-    if (river.points.length < 2) continue;
-    ctx.beginPath();
-    ctx.moveTo(river.points[0]!.x * w, river.points[0]!.y * h);
-    for (let i = 1; i < river.points.length; i++) {
-      ctx.lineTo(river.points[i]!.x * w, river.points[i]!.y * h);
+    // Pass A: expanded bank/shoreline silhouette for ALL water bodies combined
+    ctx.fillStyle = palette.waterEdge;
+    ctx.strokeStyle = palette.waterEdge;
+    for (const waterPoly of layout.waterPolygons) {
+      drawPolygon(ctx, waterPoly, w, h);
+      ctx.fill();
+      ctx.lineWidth = bankPx * 2;
+      ctx.stroke();
     }
-    ctx.strokeStyle = palette.waterEdge;
-    ctx.lineWidth = river.halfWidth * 2 * minDim + Math.max(1.5, 3.2 * unit);
-    ctx.stroke();
+    for (const river of layout.riverPaths) {
+      traceRiverPath(ctx, river, w, h);
+      ctx.lineWidth = river.halfWidth * 2 * minDim + bankPx * 2;
+      ctx.stroke();
+    }
 
+    // Pass B: interior water fill covering ALL internal water-to-water intersections cleanly
+    ctx.fillStyle = palette.water;
     ctx.strokeStyle = palette.water;
-    ctx.lineWidth = river.halfWidth * 2 * minDim;
-    ctx.stroke();
+    for (const waterPoly of layout.waterPolygons) {
+      drawPolygon(ctx, waterPoly, w, h);
+      ctx.fill();
+    }
+    for (const river of layout.riverPaths) {
+      traceRiverPath(ctx, river, w, h);
+      ctx.lineWidth = river.halfWidth * 2 * minDim;
+      ctx.stroke();
+    }
   }
 
   // Helper to stroke road layers with casing
@@ -841,6 +1439,8 @@ export function renderCityToCanvas(
     casingExtra: number,
   ) => {
     if (segments.length === 0) return;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.beginPath();
     for (const s of segments) {
       ctx.moveTo(s.x0 * w, s.y0 * h);
@@ -855,30 +1455,66 @@ export function renderCityToCanvas(
     ctx.stroke();
   };
 
-  const streets = layout.roads.filter((r) => r.kind === 'street');
-  const arterials = layout.roads.filter((r) => r.kind === 'arterial');
-  const highways = layout.roads.filter((r) => r.kind === 'highway');
+  const streets = layout.roads.filter((r) => r.kind === 'street' && !r.isBridge);
+  const arterials = layout.roads.filter((r) => r.kind === 'arterial' && !r.isBridge);
+  const highways = layout.roads.filter((r) => r.kind === 'highway' && !r.isBridge);
 
-  // 6. Road hierarchy (streets -> arterials -> highways)
-  strokeLayer(streets, palette.streetCasing, palette.streetFill, Math.max(1.0, 2.1 * unit), Math.max(0.6, 1.2 * unit));
-  strokeLayer(arterials, palette.arterialCasing, palette.arterialFill, Math.max(1.6, 4.2 * unit), Math.max(0.9, 1.8 * unit));
+  const streetW = Math.max(1.0, 2.0 * unit);
+  const arterialW = Math.max(1.6, 3.9 * unit);
+  const highwayW = Math.max(2.2, 5.6 * unit);
 
-  // Highlight bridge decks cleanly over water
+  // 5. Land road hierarchy (streets -> arterials -> highways)
+  strokeLayer(streets, palette.streetCasing, palette.streetFill, streetW, Math.max(0.6, 1.1 * unit));
+  strokeLayer(arterials, palette.arterialCasing, palette.arterialFill, arterialW, Math.max(0.9, 1.7 * unit));
+  strokeLayer(highways, palette.highwayCasing, palette.highwayFill, highwayW, Math.max(1.2, 2.4 * unit));
+
+  // 6. Bank-to-bank bridges with crisp angle-aligned decks & abutments
   if (layout.bridges.length > 0) {
-    ctx.beginPath();
+    ctx.lineCap = 'butt';
     for (const b of layout.bridges) {
-      ctx.moveTo(b.x0 * w, b.y0 * h);
-      ctx.lineTo(b.x1 * w, b.y1 * h);
-    }
-    ctx.strokeStyle = palette.waterEdge;
-    ctx.lineWidth = Math.max(2.8, 7.6 * unit);
-    ctx.stroke();
-    ctx.strokeStyle = palette.bridgeDeck;
-    ctx.lineWidth = Math.max(2.0, 5.2 * unit);
-    ctx.stroke();
-  }
+      const x0 = b.x0 * w;
+      const y0 = b.y0 * h;
+      const x1 = b.x1 * w;
+      const y1 = b.y1 * h;
+      const angle = Math.atan2(y1 - y0, x1 - x0);
+      const isHw = b.kind === 'highway';
+      const deckW = isHw ? highwayW + 2.2 * unit : arterialW + 1.8 * unit;
+      const railingW = deckW + Math.max(1.4, 2.4 * unit);
 
-  strokeLayer(highways, palette.highwayCasing, palette.highwayFill, Math.max(2.2, 6.0 * unit), Math.max(1.2, 2.4 * unit));
+      // Bridge railing / outer shadow
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.strokeStyle = palette.bridgeAbutment;
+      ctx.lineWidth = railingW;
+      ctx.stroke();
+
+      // Bridge deck base
+      ctx.strokeStyle = palette.bridgeDeck;
+      ctx.lineWidth = deckW;
+      ctx.stroke();
+
+      // Center roadway fill matching the approach road
+      ctx.strokeStyle = isHw ? palette.highwayFill : palette.arterialFill;
+      ctx.lineWidth = isHw ? highwayW * 0.85 : arterialW * 0.85;
+      ctx.stroke();
+
+      // Crisp perpendicular abutments anchored at both banks
+      const abutLen = railingW * 0.62;
+      const abutThick = Math.max(1.5, 2.4 * unit);
+      ctx.fillStyle = palette.bridgeAbutment;
+      for (const [ax, ay] of [
+        [x0, y0],
+        [x1, y1],
+      ] as const) {
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(angle);
+        ctx.fillRect(-abutThick * 0.5, -abutLen, abutThick, abutLen * 2);
+        ctx.restore();
+      }
+    }
+  }
 
   // 7. Subtle architectural border ticks in Blueprint style (no baked text!)
   if (palette.gridTick) {
