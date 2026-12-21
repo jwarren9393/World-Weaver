@@ -859,7 +859,7 @@ export function generateTerrainVectorData(
   rankedRivers.forEach((entry, rank) => {
     const simplified = simplifyPolyline(
       entry.river.points.map((p) => [p.x, p.y] as VectorPoint),
-      20,
+      28,
     );
     if (simplified.length < 2) return;
     features.push({
@@ -867,7 +867,7 @@ export function generateTerrainVectorData(
       name: names.pickRiverName(),
       kind: 'river',
       points: simplified,
-      width: rank < 3 ? 2.2 : 1.4,
+      width: rank < 3 ? 2.1 : 1.35,
       tier: rank < 3 ? 1 : 2,
     });
   });

@@ -55,12 +55,32 @@ export interface CityRiverPath {
   halfWidth: number; // normalized width relative to min dimension
 }
 
+export interface CityDistrictInfo {
+  id: string;
+  index: number;
+  cx: number;
+  cy: number;
+  angle: number;
+  blockScale: number;
+  polygon: CityPolygon; // clipped to [0, 1] x [0, 1]
+  isCore: boolean;
+}
+
+export interface CityHighwayPath {
+  id: string;
+  points: CityPoint[]; // smooth Catmull-Rom spline points
+  isLoop: boolean; // closed beltway loop
+  isCShape: boolean; // coastal C-shaped beltway snapped to corridor junctions
+}
+
 export interface CityLayout {
   width: number;
   height: number;
   template: CityTemplateId;
   waterPolygons: CityPolygon[];
   riverPaths: CityRiverPath[];
+  districts: CityDistrictInfo[];
+  highwayPolylines: CityHighwayPath[];
   blocks: CityBlock[];
   parks: CityPolygon[];
   roads: CityRoadSegment[];
@@ -668,6 +688,137 @@ interface BridgeCandidate {
   priority: number; // higher = more important (highway > arterial)
 }
 
+/**
+ * Smooth uniform Catmull-Rom spline sampling (zero per-vertex zigzag noise).
+ */
+function sampleCatmullRom(
+  controlPts: readonly CityPoint[],
+  samplesPerSeg = 6,
+  closed = false,
+): CityPoint[] {
+  const n = controlPts.length;
+  if (n < 2) return [...controlPts];
+  if (n === 2) return [controlPts[0]!, controlPts[1]!];
+
+  const out: CityPoint[] = [];
+  const segCount = closed ? n : n - 1;
+
+  for (let i = 0; i < segCount; i++) {
+    const p0 = closed ? controlPts[(i - 1 + n) % n]! : controlPts[Math.max(0, i - 1)]!;
+    const p1 = controlPts[i]!;
+    const p2 = closed ? controlPts[(i + 1) % n]! : controlPts[Math.min(n - 1, i + 1)]!;
+    const p3 = closed ? controlPts[(i + 2) % n]! : controlPts[Math.min(n - 1, i + 2)]!;
+
+    const steps = i === segCount - 1 && !closed ? samplesPerSeg : samplesPerSeg;
+    for (let s = 0; s < steps; s++) {
+      const t = s / samplesPerSeg;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const x =
+        0.5 *
+        (2 * p1.x +
+          (-p0.x + p2.x) * t +
+          (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+          (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
+      const y =
+        0.5 *
+        (2 * p1.y +
+          (-p0.y + p2.y) * t +
+          (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+          (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
+      out.push({ x, y });
+    }
+  }
+
+  if (closed && out.length > 0) {
+    out.push({ x: out[0]!.x, y: out[0]!.y });
+  } else {
+    const last = controlPts[n - 1]!;
+    out.push({ x: last.x, y: last.y });
+  }
+  return out;
+}
+
+/**
+ * Segment-segment intersection test returning parameter t along [a, b] and point, or null.
+ */
+function intersectSegments(
+  a: CityPoint,
+  b: CityPoint,
+  c: CityPoint,
+  d: CityPoint,
+): { t: number; u: number; point: CityPoint } | null {
+  const rX = b.x - a.x;
+  const rY = b.y - a.y;
+  const sX = d.x - c.x;
+  const sY = d.y - c.y;
+  const denom = rX * sY - rY * sX;
+  if (Math.abs(denom) < 1e-9) return null;
+  const qpx = c.x - a.x;
+  const qpy = c.y - a.y;
+  const t = (qpx * sY - qpy * sX) / denom;
+  const u = (qpx * rY - qpy * rX) / denom;
+  if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+    return {
+      t,
+      u,
+      point: { x: a.x + t * rX, y: a.y + t * rY },
+    };
+  }
+  return null;
+}
+
+/**
+ * Compute crossing angle (in degrees, 0..90) between segment [a, b] and nearest river path tangent.
+ * Returns 90 if there are no river paths nearby (e.g. open channel polygon).
+ */
+function computeWaterCrossingAngleDeg(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  water: WaterMaskSampler,
+): number {
+  const mx = (x0 + x1) * 0.5;
+  const my = (y0 + y1) * 0.5;
+  const dx = (x1 - x0) * water.scaleX;
+  const dy = (y1 - y0) * water.scaleY;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return 0;
+  const rx = dx / len;
+  const ry = dy / len;
+
+  let bestDist = Infinity;
+  let bestAngle = 90;
+  for (const river of water.riverPaths) {
+    const pts = river.points;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i]!;
+      const b = pts[i + 1]!;
+      const d = distPointToSegment(
+        mx * water.scaleX,
+        my * water.scaleY,
+        a.x * water.scaleX,
+        a.y * water.scaleY,
+        b.x * water.scaleX,
+        b.y * water.scaleY,
+      );
+      if (d < bestDist) {
+        bestDist = d;
+        const tx = (b.x - a.x) * water.scaleX;
+        const ty = (b.y - a.y) * water.scaleY;
+        const tLen = Math.hypot(tx, ty);
+        if (tLen > 1e-6) {
+          const cosTheta = Math.abs((rx * tx + ry * ty) / tLen);
+          const angleRad = Math.acos(clamp(cosTheta, 0, 1));
+          bestAngle = (angleRad * 180) / Math.PI;
+        }
+      }
+    }
+  }
+  return bestAngle;
+}
+
 function refineWaterBoundary(
   a: CityPoint,
   b: CityPoint,
@@ -772,8 +923,10 @@ function splitSegmentByWater(
         const maxSpan = kind === 'highway' ? 0.25 : 0.2;
 
         const crossesOpenOcean = water.isOpenOcean(mx, my);
+        const crossingAngleDeg = computeWaterCrossingAngleDeg(x0, y0, x1, y1, water);
         if (
           !crossesOpenOcean &&
+          crossingAngleDeg >= 35 &&
           spanLength >= 0.012 &&
           spanLength <= maxSpan &&
           !water.isWater(x0, y0) &&
@@ -874,106 +1027,305 @@ function findSafeLandCentroid(water: WaterMaskSampler): CityPoint {
   return { x: sx / count, y: sy / count };
 }
 
+/**
+ * Clip a polyline to stay strictly within [0, 1] x [0, 1] while ensuring
+ * endpoints sit squarely on the map boundary if they extend past it.
+ */
+function clipPolylineToUnitSquare(pts: readonly CityPoint[]): CityPoint[] {
+  if (pts.length < 2) return [];
+  const clipped: CityPoint[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    let a = pts[i]!;
+    let b = pts[i + 1]!;
+    const c1 = clipSegmentHalfPlane(a, b, 0, 0, -1, 0);
+    if (!c1) continue;
+    [a, b] = c1;
+    const c2 = clipSegmentHalfPlane(a, b, 1, 0, 1, 0);
+    if (!c2) continue;
+    [a, b] = c2;
+    const c3 = clipSegmentHalfPlane(a, b, 0, 0, 0, -1);
+    if (!c3) continue;
+    [a, b] = c3;
+    const c4 = clipSegmentHalfPlane(a, b, 0, 1, 0, 1);
+    if (!c4) continue;
+    [a, b] = c4;
+
+    if (
+      clipped.length === 0 ||
+      Math.hypot(a.x - clipped[clipped.length - 1]!.x, a.y - clipped[clipped.length - 1]!.y) > 1e-4
+    ) {
+      clipped.push({ x: clamp01(a.x), y: clamp01(a.y) });
+    }
+    if (
+      Math.hypot(b.x - clipped[clipped.length - 1]!.x, b.y - clipped[clipped.length - 1]!.y) > 1e-4
+    ) {
+      clipped.push({ x: clamp01(b.x), y: clamp01(b.y) });
+    }
+  }
+  return clipped;
+}
+
+/**
+ * Find the earliest and latest intersections between a beltway polyline and existing
+ * highway corridors, trimming the beltway cleanly so both ends terminate at real junctions.
+ */
+function trimBeltwayToJunctions(
+  beltway: readonly CityPoint[],
+  corridors: readonly CityHighwayPath[],
+): CityPoint[] | null {
+  if (beltway.length < 4 || corridors.length === 0) return null;
+  const hits: Array<{ segIdx: number; t: number; point: CityPoint }> = [];
+
+  for (let i = 0; i < beltway.length - 1; i++) {
+    const a = beltway[i]!;
+    const b = beltway[i + 1]!;
+    for (const corr of corridors) {
+      const cpts = corr.points;
+      for (let j = 0; j < cpts.length - 1; j++) {
+        const hit = intersectSegments(a, b, cpts[j]!, cpts[j + 1]!);
+        if (hit) {
+          hits.push({ segIdx: i, t: hit.t, point: hit.point });
+        }
+      }
+    }
+  }
+
+  if (hits.length < 2) return null;
+  hits.sort((x, y) => x.segIdx + x.t - (y.segIdx + y.t));
+  const first = hits[0]!;
+  const last = hits[hits.length - 1]!;
+  if (last.segIdx + last.t - (first.segIdx + first.t) < 2) return null;
+
+  const trimmed: CityPoint[] = [first.point];
+  for (let i = first.segIdx + 1; i <= last.segIdx; i++) {
+    const pt = beltway[i]!;
+    if (Math.hypot(pt.x - trimmed[trimmed.length - 1]!.x, pt.y - trimmed[trimmed.length - 1]!.y) > 1e-4) {
+      trimmed.push(pt);
+    }
+  }
+  if (
+    Math.hypot(
+      last.point.x - trimmed[trimmed.length - 1]!.x,
+      last.point.y - trimmed[trimmed.length - 1]!.y,
+    ) > 1e-4
+  ) {
+    trimmed.push(last.point);
+  }
+  return trimmed.length >= 3 ? trimmed : null;
+}
+
 function buildOrganicHighways(
+  template: CityTemplateId,
   highwaysSlider01: number,
   regularity: number,
   water: WaterMaskSampler,
-  warpNoise: ReturnType<typeof createSimplexNoise2D>,
   rng: () => number,
-): CityPoint[][] {
+): CityHighwayPath[] {
   if (highwaysSlider01 < 0.08) return [];
 
-  const polylines: CityPoint[][] = [];
+  const paths: CityHighwayPath[] = [];
   const landCenter = findSafeLandCentroid(water);
+  const isCoastal = template === 'coastal-city' && water.waterPolygons.length > 0;
 
   // Number of cross-town expressways scales smoothly across 0..100:
-  // 15–40: 1–2 corridors
-  // 45–75: 2 corridors + partial/organic land-hugging beltway
-  // 80–100: 3 corridors + full organic beltway loop
+  // 8–27%: 1 edge-to-edge corridor
+  // 28–77%: 2 edge-to-edge corridors (+ optional beltway at >= 42%)
+  // 78–100%: 3 edge-to-edge corridors + beltway
   const corridorCount =
     highwaysSlider01 >= 0.78 ? 3 : highwaysSlider01 >= 0.28 ? 2 : 1;
 
   for (let i = 0; i < corridorCount; i++) {
-    const vertical = i === 1 || (i === 0 && rng() < 0.45);
+    const vertical = i === 1 || (i === 0 && rng() < 0.45 && !isCoastal);
     const diag = i === 2;
+    const curveAmp = 0.02 + (1 - regularity) * 0.036;
+    const phase = rng() * Math.PI * 2;
     const anchorBase =
       i === 0
-        ? clamp(landCenter.y + (rng() - 0.5) * 0.24, 0.22, 0.78)
-        : clamp(landCenter.x + (rng() - 0.5) * 0.26, 0.22, 0.78);
-    const segments = 22;
-    const curveAmp = 0.025 + (1 - regularity) * 0.045;
-    const phase = rng() * Math.PI * 2;
+        ? clamp(landCenter.y + (rng() - 0.5) * 0.16, 0.24, 0.74)
+        : clamp(landCenter.x + (rng() - 0.5) * 0.18, 0.24, 0.76);
 
-    const rawPts: CityPoint[] = [];
-    for (let s = 0; s <= segments; s++) {
-      const t = -0.04 + (s / segments) * 1.08;
-      const n = warpNoise.fbm(t * 2.2 + i * 3.1, phase, 2) * curveAmp;
-      const wave = Math.sin(t * Math.PI * 1.25 + phase) * (curveAmp * 0.7);
+    // Sparse macro control points -> Catmull-Rom spline (zero per-vertex zigzag)
+    const ctrlPts: CityPoint[] = [];
+    const ctrlCount = 6;
+    for (let s = 0; s <= ctrlCount; s++) {
+      const u = s / ctrlCount;
+      const t = -0.05 + u * 1.1;
+      const bend = Math.sin(u * Math.PI * 1.15 + phase) * curveAmp * Math.sin(u * Math.PI * 0.9 + 0.15);
       let p: CityPoint;
       if (diag) {
-        const dOff = (rng() < 0.5 ? 1 : -1) * 0.0;
         p = {
           x: t,
-          y: clamp(0.18 + t * 0.64 + wave + n + dOff, -0.06, 1.06),
+          y: clamp(0.18 + t * 0.64 + bend, -0.05, 1.05),
         };
       } else if (vertical) {
-        p = { x: anchorBase + wave + n, y: t };
+        p = { x: anchorBase + bend, y: t };
       } else {
-        p = { x: t, y: anchorBase + wave + n };
+        p = { x: t, y: anchorBase + bend };
       }
 
-      // Coastal safety: nudge away from open ocean water rather than looping through the sea
       if (water.isOpenOcean(p.x, p.y)) {
-        const nudged = nudgeOutOfOpenOcean(p, landCenter, water, 0.04);
+        const nudged = nudgeOutOfOpenOcean(p, landCenter, water, 0.06);
         if (nudged) {
-          rawPts.push(nudged);
+          // If it's a start or end control point, project straight out to the nearest land edge
+          if (s === 0 || s === ctrlCount) {
+            ctrlPts.push(nudged);
+          } else {
+            ctrlPts.push(nudged);
+          }
         }
       } else {
-        rawPts.push(p);
+        ctrlPts.push(p);
       }
     }
 
-    if (rawPts.length >= 2) {
-      polylines.push(rawPts);
-    }
-  }
+    if (ctrlPts.length >= 2) {
+      const sampled = sampleCatmullRom(ctrlPts, 7, false);
+      // Ensure coastal-pushed vertices stay cleanly out of open ocean
+      const safeSampled = sampled.map((pt) => {
+        if (!water.isOpenOcean(pt.x, pt.y)) return pt;
+        return nudgeOutOfOpenOcean(pt, landCenter, water, 0.04) ?? pt;
+      });
+      const clipped = clipPolylineToUnitSquare(safeSampled);
+      const isEdgePt = (p: CityPoint) =>
+        p.x <= 0.005 || p.x >= 0.995 || p.y <= 0.005 || p.y >= 0.995;
 
-  // Organic land-hugging beltway / waterfront arterial when highways >= 0.42
-  if (highwaysSlider01 >= 0.42) {
-    const isFullLoop = highwaysSlider01 >= 0.76;
-    const baseRadX = 0.24 + highwaysSlider01 * 0.13;
-    const baseRadY = 0.22 + highwaysSlider01 * 0.12;
-    const steps = 36;
-    const startAngle = rng() * Math.PI * 2;
-    const arcSpan = isFullLoop ? Math.PI * 2 : Math.PI * (1.15 + highwaysSlider01 * 0.45);
-    const loopPts: CityPoint[] = [];
+      const projectToDryEdge = (p: CityPoint): CityPoint | null => {
+        if (isEdgePt(p)) return p;
+        const candidates: Array<{ pt: CityPoint; dist: number }> = [
+          { pt: { x: 0, y: p.y }, dist: p.x },
+          { pt: { x: 1, y: p.y }, dist: 1 - p.x },
+          { pt: { x: p.x, y: 0 }, dist: p.y },
+          { pt: { x: p.x, y: 1 }, dist: 1 - p.y },
+        ].sort((a, b) => a.dist - b.dist);
 
-    for (let s = 0; s <= steps; s++) {
-      if (isFullLoop && s === steps) {
-        // Close back onto the first point cleanly
-        if (loopPts.length > 0) loopPts.push({ ...loopPts[0]! });
-        break;
-      }
-      const u = s / steps;
-      const ang = startAngle + u * arcSpan;
-      const nMod = 1 + warpNoise.fbm(Math.cos(ang) * 1.8 + 2.3, Math.sin(ang) * 1.8 - 1.1, 2) * 0.22;
-      const rawPt: CityPoint = {
-        x: clamp(landCenter.x + Math.cos(ang) * baseRadX * nMod, -0.02, 1.02),
-        y: clamp(landCenter.y + Math.sin(ang) * baseRadY * nMod, -0.02, 1.02),
+        for (const cand of candidates) {
+          // Verify straight ray to the edge never crosses open ocean
+          let hitsOcean = false;
+          for (let s = 1; s <= 10; s++) {
+            const t = s / 10;
+            if (
+              water.isOpenOcean(
+                p.x + (cand.pt.x - p.x) * t,
+                p.y + (cand.pt.y - p.y) * t,
+              )
+            ) {
+              hitsOcean = true;
+              break;
+            }
+          }
+          if (!hitsOcean) return cand.pt;
+        }
+        return null;
       };
 
-      const safePt = nudgeOutOfOpenOcean(rawPt, landCenter, water, 0.045);
-      if (safePt) {
-        loopPts.push(safePt);
-      }
-    }
+      // Force endpoints to snap cleanly onto nearest unobstructed dry edge
+      if (clipped.length >= 2) {
+        const startEdge = projectToDryEdge(clipped[0]!);
+        const endEdge = projectToDryEdge(clipped[clipped.length - 1]!);
+        if (startEdge && endEdge) {
+          if (!isEdgePt(clipped[0]!)) clipped.unshift(startEdge);
+          if (!isEdgePt(clipped[clipped.length - 1]!)) clipped.push(endEdge);
 
-    if (loopPts.length >= 3) {
-      polylines.push(loopPts);
+          const midOceanHits = clipped.filter((p) => water.isOpenOcean(p.x, p.y)).length;
+          if (midOceanHits === 0) {
+            paths.push({
+              id: `hw-corridor-${i + 1}`,
+              points: clipped,
+              isLoop: false,
+              isCShape: false,
+            });
+          }
+        }
+      }
     }
   }
 
-  return polylines;
+  // Smooth beltway loop when highways >= 0.42
+  if (highwaysSlider01 >= 0.42 && paths.length > 0) {
+    const baseRadX = Math.min(0.36, 0.2 + highwaysSlider01 * 0.14);
+    const baseRadY = Math.min(0.34, 0.18 + highwaysSlider01 * 0.13);
+    const ctrlRingCount = 10;
+    const ctrlRing: CityPoint[] = [];
+    const ringPhase = rng() * Math.PI * 2;
+
+    if (isCoastal) {
+      // Determine which side the open ocean sits on (bottom or right) so C-loop hugs land cleanly
+      const oceanBottom = water.isOpenOcean(0.5, 0.94);
+      const centerAngle = oceanBottom ? -Math.PI * 0.5 : Math.PI; // inland apex
+      const arcHalf = Math.PI * 0.68;
+      for (let s = 0; s <= 7; s++) {
+        const u = s / 7;
+        const ang = centerAngle - arcHalf + u * (arcHalf * 2);
+        const mod = 1 + Math.sin(ang * 2 + ringPhase) * 0.06;
+        const rawPt: CityPoint = {
+          x: clamp(landCenter.x + Math.cos(ang) * baseRadX * mod, 0.04, 0.96),
+          y: clamp(landCenter.y + Math.sin(ang) * baseRadY * mod, 0.04, 0.96),
+        };
+        const safePt = nudgeOutOfOpenOcean(rawPt, landCenter, water, 0.06);
+        if (safePt && !water.isOpenOcean(safePt.x, safePt.y)) {
+          ctrlRing.push(safePt);
+        }
+      }
+
+      if (ctrlRing.length >= 3) {
+        const smoothC = sampleCatmullRom(ctrlRing, 6, false).map((pt) =>
+          water.isOpenOcean(pt.x, pt.y)
+            ? nudgeOutOfOpenOcean(pt, landCenter, water, 0.05) ?? pt
+            : pt,
+        );
+        const trimmed = trimBeltwayToJunctions(
+          smoothC.filter((p) => !water.isOpenOcean(p.x, p.y)),
+          paths,
+        );
+        if (trimmed && trimmed.length >= 3) {
+          paths.push({
+            id: 'hw-beltway-1',
+            points: trimmed,
+            isLoop: false,
+            isCShape: true,
+          });
+        }
+      }
+    } else {
+      // Closed smooth Catmull-Rom beltway loop on inland / river / island templates
+      for (let s = 0; s < ctrlRingCount; s++) {
+        const ang = (s / ctrlRingCount) * Math.PI * 2;
+        const mod = 1 + Math.sin(ang * 2 + ringPhase) * 0.07;
+        const rawPt: CityPoint = {
+          x: clamp(landCenter.x + Math.cos(ang) * baseRadX * mod, 0.05, 0.95),
+          y: clamp(landCenter.y + Math.sin(ang) * baseRadY * mod, 0.05, 0.95),
+        };
+        const safePt = nudgeOutOfOpenOcean(rawPt, landCenter, water, 0.05);
+        if (safePt) ctrlRing.push(safePt);
+      }
+
+      if (ctrlRing.length >= 4) {
+        const closedLoop = sampleCatmullRom(ctrlRing, 5, true);
+        const anyOcean = closedLoop.some((p) => water.isOpenOcean(p.x, p.y));
+        if (!anyOcean) {
+          paths.push({
+            id: 'hw-beltway-1',
+            points: closedLoop,
+            isLoop: true,
+            isCShape: false,
+          });
+        } else {
+          const dryPts = closedLoop.filter((p) => !water.isOpenOcean(p.x, p.y));
+          const trimmed = trimBeltwayToJunctions(dryPts, paths);
+          if (trimmed && trimmed.length >= 3) {
+            paths.push({
+              id: 'hw-beltway-1',
+              points: trimmed,
+              isLoop: false,
+              isCShape: true,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return paths;
 }
 
 function isBlockDryAndClear(
@@ -1014,14 +1366,21 @@ export function generateCityLayout(recipe: CityRecipe): CityLayout {
   const districtCount = clamp(Math.round(3 + (1 - regularity) * 2 + (density > 0.55 ? 1 : 0)), 3, 6);
   const districts = generateDistricts(districtCount, regularity, rng);
 
-  // Build organic highway polylines first so buildings can clip cleanly around them
-  const highwayPolylines = buildOrganicHighways(highwaysSlider, regularity, water, warpNoise, rng);
+  // Build smooth Catmull-Rom highway polylines first so buildings can clip cleanly around them
+  const highwayPolylines = buildOrganicHighways(
+    recipe.template,
+    highwaysSlider,
+    regularity,
+    water,
+    rng,
+  );
 
   const roads: CityRoadSegment[] = [];
   const bridgeCandidates: BridgeCandidate[] = [];
   const highwaySegmentsForClipping: CityRoadSegment[] = [];
 
-  for (const poly of highwayPolylines) {
+  for (const hwPath of highwayPolylines) {
+    const poly = hwPath.points;
     for (let s = 0; s < poly.length - 1; s++) {
       const a = poly[s]!;
       const b = poly[s + 1]!;
@@ -1222,6 +1581,35 @@ export function generateCityLayout(recipe: CityRecipe): CityLayout {
     }
   }
 
+  // Guarantee sparse edge-to-edge arterials even when density is very low (0..15)
+  if (density < 0.2) {
+    const spareY = clamp(landCenter.y + (rng() - 0.5) * 0.18, 0.25, 0.75);
+    const spareX = clamp(landCenter.x + (rng() - 0.5) * 0.18, 0.25, 0.75);
+    splitSegmentByWater({ x: 0, y: spareY }, { x: 1, y: spareY }, 'arterial', water, roads, bridgeCandidates);
+    splitSegmentByWater({ x: spareX, y: 0 }, { x: spareX, y: 1 }, 'arterial', water, roads, bridgeCandidates);
+  }
+
+  // Build district metadata clipped cleanly to [0, 1] x [0, 1] for live vector overlay
+  const districtInfos: CityDistrictInfo[] = districts.map((d, index) => {
+    let clipped = buildDistrictVoronoiCell(index, districts);
+    clipped = clipPolygonHalfPlane(clipped, 0, 0, -1, 0);
+    clipped = clipPolygonHalfPlane(clipped, 1, 0, 1, 0);
+    clipped = clipPolygonHalfPlane(clipped, 0, 0, 0, -1);
+    clipped = clipPolygonHalfPlane(clipped, 0, 1, 0, 1);
+    const safePoly = clipped.map((p) => ({ x: clamp01(p.x), y: clamp01(p.y) }));
+    const center = safePoly.length >= 3 ? polygonCenter(safePoly) : { x: clamp01(d.cx), y: clamp01(d.cy) };
+    return {
+      id: `cdist-${index + 1}`,
+      index,
+      cx: clamp01(center.x),
+      cy: clamp01(center.y),
+      angle: d.angle,
+      blockScale: d.blockScale,
+      polygon: safePoly,
+      isCore: index === 0,
+    };
+  });
+
   // Promote 3–7 well-spaced bank-to-bank crossings (slightly higher cap on island-city)
   const maxBridges = recipe.template === 'island-city' ? 8 : 6;
   const bridges = selectWellSpacedBridges(bridgeCandidates, maxBridges, 0.085);
@@ -1235,6 +1623,8 @@ export function generateCityLayout(recipe: CityRecipe): CityLayout {
     template: recipe.template,
     waterPolygons: water.waterPolygons,
     riverPaths: water.riverPaths,
+    districts: districtInfos,
+    highwayPolylines,
     blocks,
     parks,
     roads,
@@ -1351,15 +1741,26 @@ function traceRiverPath(
   }
 }
 
+export interface RenderCityOptions {
+  /**
+   * When true (Slice 2 default), renders ONLY the ground fill, parks, building footprints,
+   * and unified seam-free water mask so highways, arterials, streets & bridges render live
+   * as crisp zoom-independent SVG vectors.
+   */
+  backdropOnly?: boolean;
+}
+
 export function renderCityToCanvas(
   canvas: HTMLCanvasElement,
   layout: CityLayout,
   style: CityStyleId,
   _seed: string,
+  options?: RenderCityOptions,
 ): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
+  const backdropOnly = options?.backdropOnly ?? false;
   const w = canvas.width;
   const h = canvas.height;
   const minDim = Math.min(w, h);
@@ -1395,123 +1796,153 @@ export function renderCityToCanvas(
     }
   }
 
-  // 4. Unified seam-free water mask (shoreline outline ONLY on water-to-land boundaries)
+  // 4. Unified seam-free water mask (single shoreline outline on true water-to-land edges ONLY)
   if (layout.waterPolygons.length > 0 || layout.riverPaths.length > 0) {
     const bankPx = Math.max(1.2, 2.2 * unit);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+    const waterCanvas = document.createElement('canvas');
+    waterCanvas.width = w;
+    waterCanvas.height = h;
+    const wCtx = waterCanvas.getContext('2d');
 
-    // Pass A: expanded bank/shoreline silhouette for ALL water bodies combined
-    ctx.fillStyle = palette.waterEdge;
-    ctx.strokeStyle = palette.waterEdge;
-    for (const waterPoly of layout.waterPolygons) {
-      drawPolygon(ctx, waterPoly, w, h);
-      ctx.fill();
-      ctx.lineWidth = bankPx * 2;
-      ctx.stroke();
-    }
-    for (const river of layout.riverPaths) {
-      traceRiverPath(ctx, river, w, h);
-      ctx.lineWidth = river.halfWidth * 2 * minDim + bankPx * 2;
-      ctx.stroke();
-    }
+    if (wCtx) {
+      wCtx.lineCap = 'round';
+      wCtx.lineJoin = 'round';
+      wCtx.fillStyle = '#ffffff';
+      wCtx.strokeStyle = '#ffffff';
+      for (const waterPoly of layout.waterPolygons) {
+        drawPolygon(wCtx, waterPoly, w, h);
+        wCtx.fill();
+      }
+      for (const river of layout.riverPaths) {
+        traceRiverPath(wCtx, river, w, h);
+        wCtx.lineWidth = river.halfWidth * 2 * minDim;
+        wCtx.stroke();
+      }
 
-    // Pass B: interior water fill covering ALL internal water-to-water intersections cleanly
-    ctx.fillStyle = palette.water;
-    ctx.strokeStyle = palette.water;
-    for (const waterPoly of layout.waterPolygons) {
-      drawPolygon(ctx, waterPoly, w, h);
-      ctx.fill();
-    }
-    for (const river of layout.riverPaths) {
-      traceRiverPath(ctx, river, w, h);
-      ctx.lineWidth = river.halfWidth * 2 * minDim;
-      ctx.stroke();
+      // Single silhouette shoreline halo via offset tinted mask (zero internal river-intersection seams)
+      const edgeCanvas = document.createElement('canvas');
+      edgeCanvas.width = w;
+      edgeCanvas.height = h;
+      const eCtx = edgeCanvas.getContext('2d');
+      if (eCtx) {
+        const offsets = 12;
+        for (let i = 0; i < offsets; i++) {
+          const ang = (i / offsets) * Math.PI * 2;
+          eCtx.drawImage(
+            waterCanvas,
+            Math.cos(ang) * bankPx,
+            Math.sin(ang) * bankPx,
+          );
+        }
+        eCtx.globalCompositeOperation = 'source-in';
+        eCtx.fillStyle = palette.waterEdge;
+        eCtx.fillRect(0, 0, w, h);
+        ctx.drawImage(edgeCanvas, 0, 0);
+      }
+
+      // Interior unified water fill
+      wCtx.globalCompositeOperation = 'source-in';
+      wCtx.fillStyle = palette.water;
+      wCtx.fillRect(0, 0, w, h);
+      ctx.drawImage(waterCanvas, 0, 0);
+    } else {
+      // Fallback if 2D offscreen context unavailable
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.fillStyle = palette.water;
+      ctx.strokeStyle = palette.water;
+      for (const waterPoly of layout.waterPolygons) {
+        drawPolygon(ctx, waterPoly, w, h);
+        ctx.fill();
+      }
+      for (const river of layout.riverPaths) {
+        traceRiverPath(ctx, river, w, h);
+        ctx.lineWidth = river.halfWidth * 2 * minDim;
+        ctx.stroke();
+      }
     }
   }
 
-  // Helper to stroke road layers with casing
-  const strokeLayer = (
-    segments: CityRoadSegment[],
-    casingColor: string,
-    fillColor: string,
-    fillWidth: number,
-    casingExtra: number,
-  ) => {
-    if (segments.length === 0) return;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    for (const s of segments) {
-      ctx.moveTo(s.x0 * w, s.y0 * h);
-      ctx.lineTo(s.x1 * w, s.y1 * h);
-    }
-    ctx.strokeStyle = casingColor;
-    ctx.lineWidth = fillWidth + casingExtra;
-    ctx.stroke();
-
-    ctx.strokeStyle = fillColor;
-    ctx.lineWidth = fillWidth;
-    ctx.stroke();
-  };
-
-  const streets = layout.roads.filter((r) => r.kind === 'street' && !r.isBridge);
-  const arterials = layout.roads.filter((r) => r.kind === 'arterial' && !r.isBridge);
-  const highways = layout.roads.filter((r) => r.kind === 'highway' && !r.isBridge);
-
-  const streetW = Math.max(1.0, 2.0 * unit);
-  const arterialW = Math.max(1.6, 3.9 * unit);
-  const highwayW = Math.max(2.2, 5.6 * unit);
-
-  // 5. Land road hierarchy (streets -> arterials -> highways)
-  strokeLayer(streets, palette.streetCasing, palette.streetFill, streetW, Math.max(0.6, 1.1 * unit));
-  strokeLayer(arterials, palette.arterialCasing, palette.arterialFill, arterialW, Math.max(0.9, 1.7 * unit));
-  strokeLayer(highways, palette.highwayCasing, palette.highwayFill, highwayW, Math.max(1.2, 2.4 * unit));
-
-  // 6. Bank-to-bank bridges with crisp angle-aligned decks & abutments
-  if (layout.bridges.length > 0) {
-    ctx.lineCap = 'butt';
-    for (const b of layout.bridges) {
-      const x0 = b.x0 * w;
-      const y0 = b.y0 * h;
-      const x1 = b.x1 * w;
-      const y1 = b.y1 * h;
-      const angle = Math.atan2(y1 - y0, x1 - x0);
-      const isHw = b.kind === 'highway';
-      const deckW = isHw ? highwayW + 2.2 * unit : arterialW + 1.8 * unit;
-      const railingW = deckW + Math.max(1.4, 2.4 * unit);
-
-      // Bridge railing / outer shadow
+  if (!backdropOnly) {
+    // Helper to stroke road layers with casing
+    const strokeLayer = (
+      segments: CityRoadSegment[],
+      casingColor: string,
+      fillColor: string,
+      fillWidth: number,
+      casingExtra: number,
+    ) => {
+      if (segments.length === 0) return;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.strokeStyle = palette.bridgeAbutment;
-      ctx.lineWidth = railingW;
+      for (const s of segments) {
+        ctx.moveTo(s.x0 * w, s.y0 * h);
+        ctx.lineTo(s.x1 * w, s.y1 * h);
+      }
+      ctx.strokeStyle = casingColor;
+      ctx.lineWidth = fillWidth + casingExtra;
       ctx.stroke();
 
-      // Bridge deck base
-      ctx.strokeStyle = palette.bridgeDeck;
-      ctx.lineWidth = deckW;
+      ctx.strokeStyle = fillColor;
+      ctx.lineWidth = fillWidth;
       ctx.stroke();
+    };
 
-      // Center roadway fill matching the approach road
-      ctx.strokeStyle = isHw ? palette.highwayFill : palette.arterialFill;
-      ctx.lineWidth = isHw ? highwayW * 0.85 : arterialW * 0.85;
-      ctx.stroke();
+    const streets = layout.roads.filter((r) => r.kind === 'street' && !r.isBridge);
+    const arterials = layout.roads.filter((r) => r.kind === 'arterial' && !r.isBridge);
+    const highways = layout.roads.filter((r) => r.kind === 'highway' && !r.isBridge);
 
-      // Crisp perpendicular abutments anchored at both banks
-      const abutLen = railingW * 0.62;
-      const abutThick = Math.max(1.5, 2.4 * unit);
-      ctx.fillStyle = palette.bridgeAbutment;
-      for (const [ax, ay] of [
-        [x0, y0],
-        [x1, y1],
-      ] as const) {
-        ctx.save();
-        ctx.translate(ax, ay);
-        ctx.rotate(angle);
-        ctx.fillRect(-abutThick * 0.5, -abutLen, abutThick, abutLen * 2);
-        ctx.restore();
+    const streetW = Math.max(1.0, 2.0 * unit);
+    const arterialW = Math.max(1.6, 3.9 * unit);
+    const highwayW = Math.max(2.2, 5.6 * unit);
+
+    // 5. Land road hierarchy (streets -> arterials -> highways)
+    strokeLayer(streets, palette.streetCasing, palette.streetFill, streetW, Math.max(0.6, 1.1 * unit));
+    strokeLayer(arterials, palette.arterialCasing, palette.arterialFill, arterialW, Math.max(0.9, 1.7 * unit));
+    strokeLayer(highways, palette.highwayCasing, palette.highwayFill, highwayW, Math.max(1.2, 2.4 * unit));
+
+    // 6. Bank-to-bank bridges with crisp angle-aligned decks & abutments
+    if (layout.bridges.length > 0) {
+      ctx.lineCap = 'butt';
+      for (const b of layout.bridges) {
+        const x0 = b.x0 * w;
+        const y0 = b.y0 * h;
+        const x1 = b.x1 * w;
+        const y1 = b.y1 * h;
+        const angle = Math.atan2(y1 - y0, x1 - x0);
+        const isHw = b.kind === 'highway';
+        const deckW = isHw ? highwayW + 2.2 * unit : arterialW + 1.8 * unit;
+        const railingW = deckW + Math.max(1.4, 2.4 * unit);
+
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.strokeStyle = palette.bridgeAbutment;
+        ctx.lineWidth = railingW;
+        ctx.stroke();
+
+        ctx.strokeStyle = palette.bridgeDeck;
+        ctx.lineWidth = deckW;
+        ctx.stroke();
+
+        ctx.strokeStyle = isHw ? palette.highwayFill : palette.arterialFill;
+        ctx.lineWidth = isHw ? highwayW * 0.85 : arterialW * 0.85;
+        ctx.stroke();
+
+        const abutLen = railingW * 0.62;
+        const abutThick = Math.max(1.5, 2.4 * unit);
+        ctx.fillStyle = palette.bridgeAbutment;
+        for (const [ax, ay] of [
+          [x0, y0],
+          [x1, y1],
+        ] as const) {
+          ctx.save();
+          ctx.translate(ax, ay);
+          ctx.rotate(angle);
+          ctx.fillRect(-abutThick * 0.5, -abutLen, abutThick, abutLen * 2);
+          ctx.restore();
+        }
       }
     }
   }
@@ -1544,14 +1975,15 @@ export function renderCityToCanvas(
 
 export async function bakeCityToBlob(
   recipe: CityRecipe,
-): Promise<{ blob: Blob; width: number; height: number }> {
+  options?: RenderCityOptions,
+): Promise<{ blob: Blob; width: number; height: number; layout: CityLayout }> {
   const orient = getOrientationMeta(recipe.orientation);
   const layout = generateCityLayout(recipe);
 
   const canvas = document.createElement('canvas');
   canvas.width = orient.bakeWidth;
   canvas.height = orient.bakeHeight;
-  renderCityToCanvas(canvas, layout, recipe.style, recipe.seed);
+  renderCityToCanvas(canvas, layout, recipe.style, recipe.seed, options);
 
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
@@ -1567,5 +1999,6 @@ export async function bakeCityToBlob(
     blob,
     width: orient.bakeWidth,
     height: orient.bakeHeight,
+    layout,
   };
 }

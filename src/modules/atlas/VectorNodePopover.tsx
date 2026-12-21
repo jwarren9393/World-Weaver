@@ -49,6 +49,12 @@ const NODE_KIND_OPTIONS: ReadonlyArray<{ value: VectorNodeKind; label: string }>
   { value: 'port', label: 'Port' },
   { value: 'peak', label: 'Peak' },
   { value: 'ruin', label: 'Ruins' },
+  { value: 'station', label: 'Transit Station' },
+  { value: 'hospital', label: 'Hospital' },
+  { value: 'dock', label: 'Docks / Wharf' },
+  { value: 'plaza', label: 'Plaza' },
+  { value: 'civic', label: 'Civic Hub' },
+  { value: 'landmark', label: 'Landmark' },
 ];
 
 function formatKindTitle(
@@ -71,6 +77,18 @@ function formatKindTitle(
         return 'Mountain Peak';
       case 'ruin':
         return 'Ancient Ruins';
+      case 'station':
+        return 'Transit Station';
+      case 'hospital':
+        return 'Hospital';
+      case 'dock':
+        return 'Docks / Wharf';
+      case 'plaza':
+        return 'Plaza / Square';
+      case 'civic':
+        return 'Civic Hub';
+      case 'landmark':
+        return 'Landmark';
     }
   }
   if (region) {
@@ -87,6 +105,8 @@ function formatKindTitle(
         return 'Woodland';
       case 'valley':
         return 'Valley';
+      case 'district':
+        return 'City District';
     }
   }
   return 'Map Place';

@@ -31,6 +31,10 @@ import {
   generateTerrainVectorData,
   preloadTerrainVectorPacks,
 } from './terrainVectorGen';
+import {
+  generateCityVectorData,
+  preloadCityVectorPacks,
+} from './cityVectorGen';
 import type { MapVectorData } from './vectorData';
 import {
   applySculptBrush,
@@ -1159,7 +1163,18 @@ export function TerrainStudioModal({
           generatorKind: 'city',
           sliders: { ...cityRecipe.sliders },
         };
-        baked = await bakeCityToBlob(finalRecipe);
+        if (includeVectorOverlay) {
+          await preloadCityVectorPacks(defaultNameProfileId);
+        }
+        const cityBaked = await bakeCityToBlob(finalRecipe, {
+          backdropOnly: includeVectorOverlay,
+        });
+        baked = { blob: cityBaked.blob, width: cityBaked.width, height: cityBaked.height };
+        if (includeVectorOverlay) {
+          generatedVectorData = generateCityVectorData(cityBaked.layout, finalRecipe, {
+            profileId: defaultNameProfileId,
+          });
+        }
         promptLabel = `procedural:city:${finalRecipe.template}:${finalRecipe.style}:seed=${finalRecipe.seed}`;
       } else if (generatorKind === 'sector') {
         finalRecipe = {
@@ -1231,7 +1246,9 @@ export function TerrainStudioModal({
           finalWidth,
           finalHeight,
           finalRecipe,
-          generatorKind === 'terrain' ? generatedVectorData : undefined,
+          generatorKind === 'terrain' || generatorKind === 'city'
+            ? generatedVectorData
+            : undefined,
         );
       } else {
         const fallbackTitle =
@@ -1247,7 +1264,9 @@ export function TerrainStudioModal({
             : null;
         await onCreateNewMap(stored.asset.id, finalTitle, finalWidth, finalHeight, finalRecipe, {
           parentMapId: sessionParentMapId ?? terrainParent ?? activeMap?.parentMapId ?? null,
-          ...(generatorKind === 'terrain' ? { vectorData: generatedVectorData } : {}),
+          ...(generatorKind === 'terrain' || generatorKind === 'city'
+            ? { vectorData: generatedVectorData }
+            : {}),
           ...(generatorKind === 'terrain' && isCroppedRegion
             ? { regionBounds: normalizeRegionBounds(recipe.regionBounds) }
             : {}),
@@ -2025,6 +2044,24 @@ export function TerrainStudioModal({
                       })}
                     </div>
                   </div>
+
+                  {/* Interactive Vector City Layer Toggle */}
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-2.5 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={includeVectorOverlay}
+                      onChange={(e) => setIncludeVectorOverlay(e.target.checked)}
+                      className="mt-0.5 h-3.5 w-3.5 accent-[var(--ww-accent)]"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium text-[var(--ww-text)]">
+                        Include Vector Districts, Streets &amp; Landmarks
+                      </span>
+                      <span className="mt-0.5 block text-[10px] leading-snug text-[var(--ww-text-muted)]">
+                        Saves a clean backdrop image with live zoom-crisp highways, bridges, named streets, districts &amp; clickable landmarks.
+                      </span>
+                    </span>
+                  </label>
                 </>
               ) : generatorKind === 'sector' ? (
                 <>

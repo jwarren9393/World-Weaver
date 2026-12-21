@@ -923,22 +923,62 @@ function traceRivers(
         riverOccupancy[pt.y * width + pt.x] = 1;
       }
 
-      // Subtle perpendicular meander jitter before Chaikin smoothing
-      const jittered = rawPts.map((pt, idx) => {
-        if (idx === 0 || idx === rawPts.length - 1) return { x: pt.x + 0.5, y: pt.y + 0.5 };
-        const mx = tieNoise.noise2D(pt.x * 0.22 + 5.1, pt.y * 0.22 - 3.4) * 0.22;
-        const my = tieNoise.noise2D(pt.x * 0.22 - 7.3, pt.y * 0.22 + 8.8) * 0.22;
-        return { x: pt.x + 0.5 + mx, y: pt.y + 0.5 + my };
+      // Gentle organic perpendicular meandering in flat lowlands (zero hairpin loops)
+      const smoothBase = chaikinSmoothPoints(
+        rawPts.map((pt) => ({ x: pt.x + 0.5, y: pt.y + 0.5 })),
+        2,
+      );
+      const meanderPhase = rng() * Math.PI * 2;
+      const meandered = smoothBase.map((pt, idx) => {
+        if (idx === 0 || idx === smoothBase.length - 1) return pt;
+        const progress = idx / Math.max(1, smoothBase.length - 1);
+        const prev = smoothBase[idx - 1]!;
+        const next = smoothBase[idx + 1]!;
+        const tx = next.x - prev.x;
+        const ty = next.y - prev.y;
+        const tLen = Math.hypot(tx, ty);
+        if (tLen < 1e-4) return pt;
+
+        // Perpendicular unit vector
+        const nx = -ty / tLen;
+        const ny = tx / tLen;
+
+        // Dampen meander near source & mouth, amplify gently across flat lowlands
+        const gx = Math.max(0, Math.min(width - 1, Math.round(pt.x)));
+        const gy = Math.max(0, Math.min(height - 1, Math.round(pt.y)));
+        const elev = elevation[gy * width + gx] ?? seaLevelNorm;
+        const landRel = clamp01((elev - seaLevelNorm) / Math.max(0.08, 1 - seaLevelNorm));
+        const flatness = clamp01(1 - landRel * 1.45);
+        const endFade = Math.sin(progress * Math.PI);
+        const amp = (0.35 + flatness * 1.25) * endFade;
+
+        const wave = Math.sin(progress * Math.PI * 3.5 + meanderPhase) * 0.55;
+        const nVal = tieNoise.noise2D(pt.x * 0.14 + 5.1, pt.y * 0.14 - 3.4) * 0.45;
+        const offset = (wave + nVal) * amp;
+        return {
+          x: Math.max(0.5, Math.min(width - 0.5, pt.x + nx * offset)),
+          y: Math.max(0.5, Math.min(height - 0.5, pt.y + ny * offset)),
+        };
       });
 
-      const smoothPts = chaikinSmoothPoints(jittered, 2);
+      const rawSmoothPts = chaikinSmoothPoints(meandered, 2);
+      // Deduplicate consecutive near-identical points (e.g. near clamped map edges)
+      const smoothPts: Array<{ x: number; y: number }> = [];
+      for (const pt of rawSmoothPts) {
+        const prev = smoothPts[smoothPts.length - 1];
+        if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.05) {
+          smoothPts.push(pt);
+        }
+      }
       const total = smoothPts.length;
       const points: RiverPoint[] = smoothPts.map((pt, idx) => {
         const progress = idx / Math.max(1, total - 1);
+        // Smooth eased taper: narrow headwaters -> wider river mouth/delta
+        const eased = Math.pow(progress, 1.32);
         return {
           x: clamp01(pt.x / width),
           y: clamp01(pt.y / height),
-          width: 0.45 + progress * 1.45,
+          width: 0.36 + eased * 1.98,
         };
       });
       rivers.push({ points });

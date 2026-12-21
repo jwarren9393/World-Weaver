@@ -282,6 +282,57 @@ describe('Procedural Modern City & Sci-Fi Star-Sector Generators', () => {
       }
     });
 
+    it('produces zero dangling mid-map highway dead ends and preserves sparse arterials at low density', () => {
+      const isOnEdge = (p: CityPoint) =>
+        p.x <= 0.015 || p.x >= 0.985 || p.y <= 0.015 || p.y >= 0.985;
+
+      const distPtToPolyline = (p: CityPoint, pts: CityPoint[]): number => {
+        let best = Infinity;
+        for (let i = 0; i < pts.length - 1; i++) {
+          best = Math.min(best, distToSeg(p.x, p.y, pts[i]!, pts[i + 1]!));
+        }
+        return best;
+      };
+
+      for (const tpl of CITY_TEMPLATES) {
+        const layout = generateCityLayout(
+          createDefaultCityRecipe({
+            seed: `hw-junction-${tpl.id}`,
+            template: tpl.id,
+            sliders: {
+              density: 10,
+              gridRegularity: 60,
+              waterfront: 65,
+              greenSpace: 30,
+              highways: 85,
+            },
+          }),
+        );
+
+        // Low density still keeps sparse arterials so map is never just a floating highway
+        expect(layout.roads.filter((r) => r.kind === 'arterial').length).toBeGreaterThanOrEqual(2);
+
+        // Every highway endpoint must be a closed loop, touch a map edge, OR snap to another highway
+        for (let i = 0; i < layout.highwayPolylines.length; i++) {
+          const hw = layout.highwayPolylines[i]!;
+          expect(hw.points.length).toBeGreaterThanOrEqual(2);
+          if (hw.isLoop) {
+            const first = hw.points[0]!;
+            const last = hw.points[hw.points.length - 1]!;
+            expect(Math.hypot(first.x - last.x, first.y - last.y)).toBeLessThan(0.01);
+            continue;
+          }
+          for (const end of [hw.points[0]!, hw.points[hw.points.length - 1]!]) {
+            const onEdge = isOnEdge(end);
+            const onOtherHw = layout.highwayPolylines.some(
+              (other, j) => j !== i && distPtToPolyline(end, other.points) < 0.02,
+            );
+            expect(onEdge || onOtherHw, `${tpl.id}:${hw.id} has dangling endpoint (${end.x}, ${end.y})`).toBe(true);
+          }
+        }
+      }
+    });
+
     it('holds determinism and finite bounds across all 4 templates x 3 styles', () => {
       for (const tpl of CITY_TEMPLATES) {
         for (const st of CITY_STYLES) {

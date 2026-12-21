@@ -10,9 +10,17 @@ export type VectorRegionKind =
   | 'sea'
   | 'range'
   | 'woods'
-  | 'valley';
+  | 'valley'
+  | 'district';
 
-export type VectorFeatureKind = 'river' | 'road' | 'border';
+export type VectorFeatureKind =
+  | 'river'
+  | 'road'
+  | 'border'
+  | 'highway'
+  | 'arterial'
+  | 'street'
+  | 'bridge';
 
 export type VectorNodeKind =
   | 'capital'
@@ -21,7 +29,18 @@ export type VectorNodeKind =
   | 'village'
   | 'port'
   | 'peak'
-  | 'ruin';
+  | 'ruin'
+  | 'station'
+  | 'hospital'
+  | 'dock'
+  | 'plaza'
+  | 'civic'
+  | 'landmark';
+
+export type VectorStyleHint =
+  | 'clean-roadmap'
+  | 'dark-metro'
+  | 'blueprint-urban';
 
 /** Normalized map coordinate pair [x, y] in [0, 1]. */
 export type VectorPoint = [number, number];
@@ -67,6 +86,7 @@ export interface MapVectorData {
   version: 1;
   generatorKind: VectorGeneratorKind;
   seed: string;
+  styleHint?: VectorStyleHint;
   regions: VectorRegion[];
   features: VectorFeature[];
   nodes: VectorNode[];
@@ -125,9 +145,18 @@ const VALID_REGION_KINDS = new Set<string>([
   'range',
   'woods',
   'valley',
+  'district',
 ]);
 
-const VALID_FEATURE_KINDS = new Set<string>(['river', 'road', 'border']);
+const VALID_FEATURE_KINDS = new Set<string>([
+  'river',
+  'road',
+  'border',
+  'highway',
+  'arterial',
+  'street',
+  'bridge',
+]);
 
 const VALID_NODE_KINDS = new Set<string>([
   'capital',
@@ -137,6 +166,18 @@ const VALID_NODE_KINDS = new Set<string>([
   'port',
   'peak',
   'ruin',
+  'station',
+  'hospital',
+  'dock',
+  'plaza',
+  'civic',
+  'landmark',
+]);
+
+const VALID_STYLE_HINTS = new Set<string>([
+  'clean-roadmap',
+  'dark-metro',
+  'blueprint-urban',
 ]);
 
 function clamp01(value: number): number {
@@ -284,10 +325,16 @@ export function parseMapVectorData(raw: unknown): MapVectorData | null {
     }
   }
 
+  const styleHintRaw = typeof obj['styleHint'] === 'string' ? obj['styleHint'] : '';
+  const styleHint = VALID_STYLE_HINTS.has(styleHintRaw)
+    ? (styleHintRaw as VectorStyleHint)
+    : undefined;
+
   return {
     version: 1,
     generatorKind,
     seed,
+    ...(styleHint ? { styleHint } : {}),
     regions,
     features,
     nodes,

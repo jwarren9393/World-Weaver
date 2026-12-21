@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-21 · **Version:** 0.9.9 · **Active Phase:** Interactive Vector Atlas Overhaul Slice 1 Polish (`vectorData.ts`, `terrainVectorGen.ts`, `VectorOverlayLayer.tsx`, `VectorNodePopover.tsx`, `AtlasCanvas.tsx`, `AtlasPage.tsx`: Add Place, Connect Road + automatic road cleanup on delete, 20-step Undo stack + toast, inline Summary/Notes pre-filling Promote to Wiki) · **Tests:** 184 passing (39 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-21 · **Version:** 0.10.0 · **Active Phase:** Interactive Vector Atlas Overhaul Slice 2 (`City Grid` rebuilt on live SVG `MapVectorData` overlay & LOD via `cityVectorGen.ts`, clean backdrop-only PNG split, unified offscreen water mask, smooth Catmull-Rom highways with zero dangling dead ends, `>= 35°` real bridges, curved `<textPath>` Terrain river names & organic lowland meandering) · **Tests:** 187 passing (39 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 

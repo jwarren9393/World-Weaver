@@ -47,6 +47,11 @@ import {
 } from '../src/modules/atlas/proceduralTerrain';
 import { createMap, deleteMap } from '../src/modules/atlas/repository';
 import { generateTerrainVectorData } from '../src/modules/atlas/terrainVectorGen';
+import { generateCityVectorData } from '../src/modules/atlas/cityVectorGen';
+import {
+  createDefaultCityRecipe,
+  generateCityLayout,
+} from '../src/modules/atlas/proceduralCity';
 import {
   addVectorNode,
   connectVectorNodesWithRoad,
@@ -386,5 +391,106 @@ describe('atlas interactive vector overlay (Slice 1)', () => {
 
     const withoutRoad = removeVectorFeature(loaded!, roads[0]!.feature.id);
     expect(withoutRoad.features.length).toBe(0);
+  });
+
+  it('generates named tapering Terrain rivers with non-empty names', () => {
+    const recipe = createDefaultTerrainRecipe({
+      seed: 'river-polish-505',
+      template: 'continents',
+      orientation: 'landscape',
+      sliders: { seaLevel: 44, roughness: 52, mountains: 58, moisture: 60, rivers: 75 },
+    });
+    const field = generateTerrainField(recipe);
+    expect(field.rivers.length).toBeGreaterThan(0);
+
+    for (const r of field.rivers) {
+      expect(r.points.length).toBeGreaterThanOrEqual(4);
+      const firstW = r.points[0]!.width;
+      const lastW = r.points[r.points.length - 1]!.width;
+      expect(lastW).toBeGreaterThan(firstW);
+    }
+
+    const vec = generateTerrainVectorData(field, recipe);
+    const riverFeatures = vec.features.filter((f) => f.kind === 'river');
+    expect(riverFeatures.length).toBeGreaterThan(0);
+    for (const rf of riverFeatures) {
+      expect(rf.name.trim().length).toBeGreaterThan(0);
+      expect(rf.points.length).toBeGreaterThanOrEqual(2);
+      expect(rf.tier === 1 || rf.tier === 2).toBe(true);
+    }
+  });
+
+  it('generates deterministic, in-bounds, uniquely named City Grid MapVectorData', async () => {
+    const recipe = createDefaultCityRecipe({
+      seed: 'city-vec-808',
+      template: 'river-city',
+      style: 'dark-metro',
+      sliders: {
+        density: 62,
+        gridRegularity: 58,
+        waterfront: 60,
+        greenSpace: 38,
+        highways: 70,
+      },
+    });
+    const layout = generateCityLayout(recipe);
+    const vecA = generateCityVectorData(layout, recipe);
+    const vecB = generateCityVectorData(layout, recipe);
+
+    expect(vecA).toEqual(vecB);
+    expect(vecA.version).toBe(1);
+    expect(vecA.generatorKind).toBe('city');
+    expect(vecA.styleHint).toBe('dark-metro');
+
+    // Named districts (3..6), zero empty or duplicate names
+    expect(vecA.regions.length).toBeGreaterThanOrEqual(3);
+    expect(vecA.regions.length).toBeLessThanOrEqual(6);
+    const seenRegions = new Set<string>();
+    for (const reg of vecA.regions) {
+      expect(reg.kind).toBe('district');
+      expect(reg.name.trim().length).toBeGreaterThan(0);
+      const k = reg.name.trim().toLowerCase();
+      expect(seenRegions.has(k), `Duplicate district name: ${reg.name}`).toBe(false);
+      seenRegions.add(k);
+    }
+
+    // Named landmarks, zero empty or duplicate names, all coordinates in [0, 1]
+    expect(vecA.nodes.length).toBeGreaterThanOrEqual(3);
+    const seenNodes = new Set<string>();
+    for (const node of vecA.nodes) {
+      expect(node.name.trim().length).toBeGreaterThan(0);
+      const k = node.name.trim().toLowerCase();
+      expect(seenNodes.has(k), `Duplicate landmark name: ${node.name}`).toBe(false);
+      seenNodes.add(k);
+      expect(node.x).toBeGreaterThanOrEqual(0);
+      expect(node.x).toBeLessThanOrEqual(1);
+      expect(node.y).toBeGreaterThanOrEqual(0);
+      expect(node.y).toBeLessThanOrEqual(1);
+    }
+
+    // Highways, arterials, streets, and bridges present with in-bounds points
+    expect(vecA.features.some((f) => f.kind === 'highway')).toBe(true);
+    expect(vecA.features.some((f) => f.kind === 'arterial')).toBe(true);
+    expect(vecA.features.some((f) => f.kind === 'bridge')).toBe(true);
+    for (const feat of vecA.features) {
+      expect(feat.name.trim().length).toBeGreaterThan(0);
+      for (const [px, py] of feat.points) {
+        expect(px).toBeGreaterThanOrEqual(0);
+        expect(px).toBeLessThanOrEqual(1);
+        expect(py).toBeGreaterThanOrEqual(0);
+        expect(py).toBeLessThanOrEqual(1);
+      }
+    }
+
+    // Round-trips cleanly through app_kv
+    const map = await createMap({
+      worldId: WORLD_ID,
+      title: 'Metro Vector Test',
+      width: 2048,
+      height: 1280,
+    });
+    await saveMapVectorData(map.id, vecA);
+    const loaded = await loadMapVectorData(map.id);
+    expect(loaded).toEqual(vecA);
   });
 });

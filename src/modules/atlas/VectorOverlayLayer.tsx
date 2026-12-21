@@ -8,6 +8,7 @@ import {
   type VectorNode,
   type VectorPoint,
   type VectorRegion,
+  type VectorStyleHint,
 } from './vectorData';
 
 export interface SelectedVectorTarget {
@@ -48,6 +49,120 @@ function pointsToSvgPath(
   return d;
 }
 
+function pointsToSmoothSvgPath(
+  points: readonly VectorPoint[],
+  mapWidth: number,
+  mapHeight: number,
+): string {
+  if (points.length < 2) return '';
+  if (points.length === 2) {
+    return pointsToSvgPath(points, mapWidth, mapHeight, false);
+  }
+  const p0 = points[0]!;
+  let d = `M ${(p0[0] * mapWidth).toFixed(1)} ${(p0[1] * mapHeight).toFixed(1)}`;
+  for (let i = 1; i < points.length - 1; i++) {
+    const curr = points[i]!;
+    const next = points[i + 1]!;
+    const cx = curr[0] * mapWidth;
+    const cy = curr[1] * mapHeight;
+    const mx = ((curr[0] + next[0]) * 0.5) * mapWidth;
+    const my = ((curr[1] + next[1]) * 0.5) * mapHeight;
+    d += ` Q ${cx.toFixed(1)} ${cy.toFixed(1)}, ${mx.toFixed(1)} ${my.toFixed(1)}`;
+  }
+  const last = points[points.length - 1]!;
+  d += ` L ${(last[0] * mapWidth).toFixed(1)} ${(last[1] * mapHeight).toFixed(1)}`;
+  return d;
+}
+
+/**
+ * Orient polyline points left-to-right so SVG `<textPath>` labels never render upside-down.
+ */
+function orientPointsLeftToRight(points: readonly VectorPoint[]): readonly VectorPoint[] {
+  if (points.length < 2) return points;
+  const first = points[0]!;
+  const last = points[points.length - 1]!;
+  if (last[0] < first[0]) {
+    return [...points].reverse();
+  }
+  return points;
+}
+
+function polylineLengthPx(
+  points: readonly VectorPoint[],
+  mapWidth: number,
+  mapHeight: number,
+): number {
+  let len = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    len += Math.hypot((b[0] - a[0]) * mapWidth, (b[1] - a[1]) * mapHeight);
+  }
+  return len;
+}
+
+interface CityVectorPalette {
+  streetCasing: string;
+  streetFill: string;
+  arterialCasing: string;
+  arterialFill: string;
+  highwayCasing: string;
+  highwayFill: string;
+  bridgeDeck: string;
+  bridgeAbutment: string;
+  labelFill: string;
+  labelHalo: string;
+  districtFill: string;
+}
+
+function getCityVectorPalette(styleHint?: VectorStyleHint): CityVectorPalette {
+  switch (styleHint) {
+    case 'dark-metro':
+      return {
+        streetCasing: '#12151b',
+        streetFill: '#404a5e',
+        arterialCasing: '#0f1218',
+        arterialFill: '#7c8ba3',
+        highwayCasing: '#291e0f',
+        highwayFill: '#e0a243',
+        bridgeDeck: '#56637a',
+        bridgeAbutment: '#96a5be',
+        labelFill: '#e2e8f0',
+        labelHalo: '#0f172a',
+        districtFill: '#cbd5e1',
+      };
+    case 'blueprint-urban':
+      return {
+        streetCasing: '#071221',
+        streetFill: 'rgba(56, 189, 248, 0.42)',
+        arterialCasing: '#081526',
+        arterialFill: 'rgba(125, 211, 252, 0.78)',
+        highwayCasing: '#0c2740',
+        highwayFill: '#38bdf8',
+        bridgeDeck: '#7dd3fc',
+        bridgeAbutment: '#bae6fd',
+        labelFill: '#e0f2fe',
+        labelHalo: '#08182b',
+        districtFill: '#bae6fd',
+      };
+    case 'clean-roadmap':
+    default:
+      return {
+        streetCasing: '#cfc7b9',
+        streetFill: '#ffffff',
+        arterialCasing: '#c2b8a6',
+        arterialFill: '#fffdf7',
+        highwayCasing: '#b6893b',
+        highwayFill: '#f4c668',
+        bridgeDeck: '#e9e2d6',
+        bridgeAbutment: '#7d7569',
+        labelFill: '#3c2e22',
+        labelHalo: '#f8f3e8',
+        districtFill: '#3c291b',
+      };
+  }
+}
+
 function formatNodeKindLabel(kind: VectorNode['kind']): string {
   switch (kind) {
     case 'capital':
@@ -64,6 +179,18 @@ function formatNodeKindLabel(kind: VectorNode['kind']): string {
       return 'Peak';
     case 'ruin':
       return 'Ruins';
+    case 'station':
+      return 'Transit Station';
+    case 'hospital':
+      return 'Hospital';
+    case 'dock':
+      return 'Docks / Wharf';
+    case 'plaza':
+      return 'Plaza';
+    case 'civic':
+      return 'Civic Hub';
+    case 'landmark':
+      return 'Landmark';
   }
 }
 
@@ -81,6 +208,8 @@ function formatRegionKindLabel(kind: VectorRegion['kind']): string {
       return 'Woodland';
     case 'valley':
       return 'Valley';
+    case 'district':
+      return 'District';
   }
 }
 
@@ -143,6 +272,70 @@ function renderNodeGlyph(node: VectorNode, isSelected: boolean): React.JSX.Eleme
           points="0,-5.2 5.2,3.8 -5.2,3.8"
           fill="#f2ebe0"
           stroke={isSelected ? 'var(--ww-accent)' : '#4a3829'}
+          strokeWidth={1.4}
+          strokeLinejoin="round"
+        />
+      );
+    case 'station':
+      return (
+        <g>
+          <rect
+            x={-4.4}
+            y={-4.4}
+            width={8.8}
+            height={8.8}
+            rx={2}
+            fill="#e0f2fe"
+            stroke={isSelected ? 'var(--ww-accent)' : '#0369a1'}
+            strokeWidth={1.5}
+          />
+          <circle cx={0} cy={0} r={1.8} fill={isSelected ? 'var(--ww-accent)' : '#0369a1'} />
+        </g>
+      );
+    case 'hospital':
+      return (
+        <g>
+          <circle cx={0} cy={0} r={4.8} fill="#fef2f2" stroke={isSelected ? 'var(--ww-accent)' : '#b91c1c'} strokeWidth={1.4} />
+          <path d="M -2.3 0 H 2.3 M 0 -2.3 V 2.3" stroke={isSelected ? 'var(--ww-accent)' : '#b91c1c'} strokeWidth={1.5} strokeLinecap="round" />
+        </g>
+      );
+    case 'dock':
+      return (
+        <g>
+          <rect
+            x={-4}
+            y={-4}
+            width={8}
+            height={8}
+            rx={1.5}
+            transform="rotate(45)"
+            fill="#e0f2fe"
+            stroke={isSelected ? 'var(--ww-accent)' : '#1e5a7d'}
+            strokeWidth={1.4}
+          />
+          <circle cx={0} cy={0} r={1.5} fill={isSelected ? 'var(--ww-accent)' : '#1e5a7d'} />
+        </g>
+      );
+    case 'plaza':
+      return (
+        <g>
+          <circle cx={0} cy={0} r={4.4} fill="#ecfdf5" stroke={isSelected ? 'var(--ww-accent)' : '#2f7d55'} strokeWidth={1.4} />
+          <circle cx={0} cy={0} r={1.6} fill={isSelected ? 'var(--ww-accent)' : '#2f7d55'} />
+        </g>
+      );
+    case 'civic':
+      return (
+        <g>
+          <rect x={-4.6} y={-4.6} width={9.2} height={9.2} rx={1.6} fill="#fef9c3" stroke={isSelected ? 'var(--ww-accent)' : '#854d0e'} strokeWidth={1.5} />
+          <circle cx={0} cy={0} r={1.8} fill={isSelected ? 'var(--ww-accent)' : '#854d0e'} />
+        </g>
+      );
+    case 'landmark':
+      return (
+        <polygon
+          points="0,-5.4 4.8,0 0,5.4 -4.8,0"
+          fill="#fdf2f8"
+          stroke={isSelected ? 'var(--ww-accent)' : '#9d174d'}
           strokeWidth={1.4}
           strokeLinejoin="round"
         />
@@ -215,6 +408,8 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
   if (!visibility.enabled) return null;
 
   const invScaleStroke = Math.max(0.25, Math.min(2.2, 1 / Math.max(0.25, zoomScale)));
+  const isCity = vectorData.generatorKind === 'city';
+  const cityPalette = getCityVectorPalette(vectorData.styleHint);
 
   return (
     <div className="pointer-events-none absolute inset-0">
@@ -222,7 +417,33 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
         viewBox={`0 0 ${mapWidth} ${mapHeight}`}
         className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
       >
-        {/* 1. Realm Borders & Subtle Translucent Fills */}
+        {/* Reusable curved paths for SVG textPath river & street labels */}
+        {visibility.labels && (
+          <defs>
+            {vectorData.features.map((feat) => {
+              if (
+                feat.kind !== 'river' &&
+                feat.kind !== 'highway' &&
+                feat.kind !== 'arterial' &&
+                feat.kind !== 'street'
+              ) {
+                return null;
+              }
+              if (!feat.name || feat.name.startsWith('Arterial ') || feat.name.startsWith('Street ')) {
+                return null;
+              }
+              const lenPx = polylineLengthPx(feat.points, mapWidth, mapHeight);
+              const minLen = feat.kind === 'river' ? 90 : feat.kind === 'highway' ? 140 : feat.kind === 'arterial' ? 95 : 75;
+              if (lenPx < minLen) return null;
+              const oriented = orientPointsLeftToRight(feat.points);
+              const d = pointsToSmoothSvgPath(oriented, mapWidth, mapHeight);
+              if (!d) return null;
+              return <path key={`tp-def-${feat.id}`} id={`ww-tp-${feat.id}`} d={d} />;
+            })}
+          </defs>
+        )}
+
+        {/* 1. Realm / District Borders & Subtle Translucent Fills */}
         {visibility.borders && (
           <g>
             {vectorData.regions.map((region) => {
@@ -240,10 +461,10 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                   key={`border-${region.id}`}
                   d={d}
                   fill={color}
-                  fillOpacity={visible ? (isSelected ? 0.16 : 0.065) : 0}
+                  fillOpacity={visible ? (isSelected ? 0.16 : isCity ? 0.04 : 0.065) : 0}
                   stroke={isSelected ? 'var(--ww-accent)' : color}
-                  strokeOpacity={visible ? (isSelected ? 0.85 : 0.45) : 0}
-                  strokeWidth={(isSelected ? 2.4 : 1.5) * invScaleStroke}
+                  strokeOpacity={visible ? (isSelected ? 0.85 : isCity ? 0.28 : 0.45) : 0}
+                  strokeWidth={(isSelected ? 2.4 : isCity ? 1.2 : 1.5) * invScaleStroke}
                   strokeDasharray={`${7 * invScaleStroke} ${4 * invScaleStroke}`}
                   style={{
                     transition: 'fill-opacity 200ms ease, stroke-opacity 200ms ease',
@@ -254,12 +475,71 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
           </g>
         )}
 
-        {/* 2. Named Rivers & Roads */}
+        {/* 2. Named Rivers, Roads, City Streets, Arterials, Highways & Bridges */}
         {visibility.waterwaysAndRoads && (
           <g>
+            {/* 2a. Local streets (tier 3) */}
             {vectorData.features.map((feat) => {
+              if (feat.kind !== 'street') return null;
               const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers);
               const d = pointsToSvgPath(feat.points, mapWidth, mapHeight, false);
+              if (!d) return null;
+              const w = Math.max(0.9, feat.width) * invScaleStroke;
+              return (
+                <g key={feat.id} style={{ opacity: visible ? 1 : 0, transition: 'opacity 200ms ease' }}>
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={cityPalette.streetCasing}
+                    strokeWidth={w + 0.9 * invScaleStroke}
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={cityPalette.streetFill}
+                    strokeWidth={w}
+                    strokeLinecap="round"
+                  />
+                </g>
+              );
+            })}
+
+            {/* 2b. Arterials (tier 2) */}
+            {vectorData.features.map((feat) => {
+              if (feat.kind !== 'arterial') return null;
+              const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers);
+              const d = pointsToSvgPath(feat.points, mapWidth, mapHeight, false);
+              if (!d) return null;
+              const w = Math.max(1.6, feat.width) * invScaleStroke;
+              return (
+                <g key={feat.id} style={{ opacity: visible ? 1 : 0, transition: 'opacity 200ms ease' }}>
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={cityPalette.arterialCasing}
+                    strokeWidth={w + 1.4 * invScaleStroke}
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={cityPalette.arterialFill}
+                    strokeWidth={w}
+                    strokeLinecap="round"
+                  />
+                </g>
+              );
+            })}
+
+            {/* 2c. Terrain Rivers & Roads */}
+            {vectorData.features.map((feat) => {
+              if (feat.kind !== 'river' && feat.kind !== 'road' && feat.kind !== 'border') return null;
+              const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers);
+              const d =
+                feat.kind === 'river'
+                  ? pointsToSmoothSvgPath(feat.points, mapWidth, mapHeight)
+                  : pointsToSvgPath(feat.points, mapWidth, mapHeight, false);
               if (!d) return null;
 
               if (feat.kind === 'river') {
@@ -269,7 +549,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                     d={d}
                     fill="none"
                     stroke="#3b7a9e"
-                    strokeOpacity={visible ? 0.55 : 0}
+                    strokeOpacity={visible ? 0.5 : 0}
                     strokeWidth={feat.width * invScaleStroke}
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -310,6 +590,201 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                   strokeDasharray={`${6 * invScaleStroke} ${4 * invScaleStroke}`}
                   style={{ transition: 'stroke-opacity 200ms ease' }}
                 />
+              );
+            })}
+
+            {/* 2d. Smooth City Highways (tier 1) */}
+            {vectorData.features.map((feat) => {
+              if (feat.kind !== 'highway') return null;
+              const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers);
+              const d = pointsToSmoothSvgPath(feat.points, mapWidth, mapHeight);
+              if (!d) return null;
+              const w = Math.max(2.4, feat.width) * invScaleStroke;
+              return (
+                <g key={feat.id} style={{ opacity: visible ? 1 : 0, transition: 'opacity 200ms ease' }}>
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={cityPalette.highwayCasing}
+                    strokeWidth={w + 2.2 * invScaleStroke}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={cityPalette.highwayFill}
+                    strokeWidth={w}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              );
+            })}
+
+            {/* 2e. City Bridges (inline deck + abutments overlapping ~5px onto both banks) */}
+            {vectorData.features.map((feat) => {
+              if (feat.kind !== 'bridge' || feat.points.length < 2) return null;
+              const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers);
+              const a = feat.points[0]!;
+              const b = feat.points[feat.points.length - 1]!;
+              const x0 = a[0] * mapWidth;
+              const y0 = a[1] * mapHeight;
+              const x1 = b[0] * mapWidth;
+              const y1 = b[1] * mapHeight;
+              const dx = x1 - x0;
+              const dy = y1 - y0;
+              const len = Math.hypot(dx, dy);
+              if (len < 1) return null;
+              const ux = dx / len;
+              const uy = dy / len;
+              const overlap = 5 * invScaleStroke;
+              const ox0 = x0 - ux * overlap;
+              const oy0 = y0 - uy * overlap;
+              const ox1 = x1 + ux * overlap;
+              const oy1 = y1 + uy * overlap;
+              const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+              const isHw = feat.width >= 4.2;
+              const roadW = Math.max(1.8, feat.width) * invScaleStroke;
+              const deckW = roadW + 2.0 * invScaleStroke;
+              const railW = deckW + 2.2 * invScaleStroke;
+              const abutLen = railW * 0.62;
+              const abutThick = 2.0 * invScaleStroke;
+
+              return (
+                <g key={feat.id} style={{ opacity: visible ? 1 : 0, transition: 'opacity 200ms ease' }}>
+                  <line
+                    x1={ox0}
+                    y1={oy0}
+                    x2={ox1}
+                    y2={oy1}
+                    stroke={cityPalette.bridgeAbutment}
+                    strokeWidth={railW}
+                    strokeLinecap="butt"
+                  />
+                  <line
+                    x1={ox0}
+                    y1={oy0}
+                    x2={ox1}
+                    y2={oy1}
+                    stroke={cityPalette.bridgeDeck}
+                    strokeWidth={deckW}
+                    strokeLinecap="butt"
+                  />
+                  <line
+                    x1={ox0}
+                    y1={oy0}
+                    x2={ox1}
+                    y2={oy1}
+                    stroke={isHw ? cityPalette.highwayFill : cityPalette.arterialFill}
+                    strokeWidth={roadW * 0.88}
+                    strokeLinecap="butt"
+                  />
+                  <rect
+                    x={-abutThick * 0.5}
+                    y={-abutLen}
+                    width={abutThick}
+                    height={abutLen * 2}
+                    fill={cityPalette.bridgeAbutment}
+                    transform={`translate(${ox0}, ${oy0}) rotate(${angleDeg})`}
+                  />
+                  <rect
+                    x={-abutThick * 0.5}
+                    y={-abutLen}
+                    width={abutThick}
+                    height={abutLen * 2}
+                    fill={cityPalette.bridgeAbutment}
+                    transform={`translate(${ox1}, ${oy1}) rotate(${angleDeg})`}
+                  />
+                </g>
+              );
+            })}
+          </g>
+        )}
+
+        {/* 2f. Curved SVG <textPath> Labels for Terrain Rivers & City Streets/Highways */}
+        {visibility.labels && (
+          <g className="pointer-events-none">
+            {vectorData.features.map((feat) => {
+              if (
+                feat.kind !== 'river' &&
+                feat.kind !== 'highway' &&
+                feat.kind !== 'arterial' &&
+                feat.kind !== 'street'
+              ) {
+                return null;
+              }
+              if (!feat.name || feat.name.startsWith('Arterial ') || feat.name.startsWith('Street ')) {
+                return null;
+              }
+              const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers);
+              if (!visible) return null;
+
+              const lenPx = polylineLengthPx(feat.points, mapWidth, mapHeight);
+              const minLen =
+                feat.kind === 'river'
+                  ? 90
+                  : feat.kind === 'highway'
+                    ? 140
+                    : feat.kind === 'arterial'
+                      ? 95
+                      : 75;
+              if (lenPx < minLen) return null;
+
+              if (feat.kind === 'river') {
+                const fontSize = (feat.tier === 1 ? 11.5 : 10) * invScaleStroke;
+                return (
+                  <text
+                    key={`lbl-${feat.id}`}
+                    fontSize={fontSize}
+                    fontStyle="italic"
+                    fontWeight={600}
+                    fill="#2b5f7e"
+                    stroke="#f8f2e4"
+                    strokeWidth={3.0 * invScaleStroke}
+                    strokeOpacity={0.86}
+                    strokeLinejoin="round"
+                    letterSpacing="0.06em"
+                    style={{
+                      fontFamily: 'var(--font-literary, Georgia, serif)',
+                      paintOrder: 'stroke fill',
+                      userSelect: 'none',
+                    }}
+                  >
+                    <textPath href={`#ww-tp-${feat.id}`} startOffset="50%" textAnchor="middle">
+                      {feat.name}
+                    </textPath>
+                  </text>
+                );
+              }
+
+              // City highway / arterial / local street labels
+              const fontSize =
+                feat.kind === 'highway'
+                  ? 10.5 * invScaleStroke
+                  : feat.kind === 'arterial'
+                    ? 8.8 * invScaleStroke
+                    : 7.4 * invScaleStroke;
+              return (
+                <text
+                  key={`lbl-${feat.id}`}
+                  fontSize={fontSize}
+                  fontWeight={feat.kind === 'highway' ? 700 : 500}
+                  fill={cityPalette.labelFill}
+                  stroke={cityPalette.labelHalo}
+                  strokeWidth={2.4 * invScaleStroke}
+                  strokeOpacity={0.9}
+                  strokeLinejoin="round"
+                  style={{
+                    fontFamily: 'system-ui, -apple-system, sans-serif',
+                    paintOrder: 'stroke fill',
+                    userSelect: 'none',
+                  }}
+                >
+                  <textPath href={`#ww-tp-${feat.id}`} startOffset="50%" textAnchor="middle">
+                    {feat.name}
+                  </textPath>
+                </text>
               );
             })}
           </g>
@@ -451,18 +926,24 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               const cx = region.centerX * mapWidth;
               const cy = region.centerY * mapHeight;
 
-              const isRealm = region.kind === 'realm' || region.kind === 'province';
+              const isRealm =
+                region.kind === 'realm' ||
+                region.kind === 'province' ||
+                region.kind === 'district';
               const isSea = region.kind === 'sea';
-              const fontSize = isRealm ? 15 : isSea ? 14 : 11.5;
+              const fontSize = isRealm ? (region.kind === 'district' ? 13.5 : 15) : isSea ? 14 : 11.5;
               const letterSpacing = isRealm ? '0.14em' : isSea ? '0.18em' : '0.06em';
               const displayName = isRealm || isSea ? region.name.toUpperCase() : region.name;
               const fill = isSelected
                 ? 'var(--ww-accent)'
                 : isSea
                   ? '#265878'
-                  : isRealm
-                    ? '#3c291b'
-                    : '#4a3d31';
+                  : isCity && region.kind === 'district'
+                    ? cityPalette.districtFill
+                    : isRealm
+                      ? '#3c291b'
+                      : '#4a3d31';
+              const labelHalo = isCity ? cityPalette.labelHalo : '#f9f4e8';
 
               return (
                 <g
@@ -505,7 +986,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                       fontStyle={isRealm ? 'normal' : 'italic'}
                       letterSpacing={letterSpacing}
                       fill={fill}
-                      stroke="#f9f4e8"
+                      stroke={labelHalo}
                       strokeWidth={isRealm || isSea ? 3.5 : 2.8}
                       strokeOpacity={0.82}
                       strokeLinejoin="round"

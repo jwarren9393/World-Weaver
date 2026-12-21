@@ -36,6 +36,8 @@ export {
 } from './proceduralCity';
 export type {
   CityBlock,
+  CityDistrictInfo,
+  CityHighwayPath,
   CityLayout,
   CityPoint,
   CityPolygon,
@@ -45,6 +47,7 @@ export type {
   CitySliders,
   CityStyleId,
   CityTemplateId,
+  RenderCityOptions,
 } from './proceduralCity';
 export {
   bakeSectorToBlob,
@@ -132,6 +135,7 @@ export type {
   VectorPoint,
   VectorRegion,
   VectorRegionKind,
+  VectorStyleHint,
   VectorTier,
 } from './vectorData';
 export {
@@ -139,6 +143,11 @@ export {
   preloadTerrainVectorPacks,
 } from './terrainVectorGen';
 export type { GenerateTerrainVectorOptions } from './terrainVectorGen';
+export {
+  generateCityVectorData,
+  preloadCityVectorPacks,
+} from './cityVectorGen';
+export type { GenerateCityVectorOptions } from './cityVectorGen';
 export type {
   AtlasSearchHit,
   AtlasTool,
