@@ -1,10 +1,10 @@
 # World Weaver
 
-World Weaver is a private, offline-first living world engine and narrative roleplay studio that runs right in your browser (and installs like a native app on phone, tablet, or desktop).
+World Weaver is a private, offline-first worldbuilding studio—with optional narrative roleplay and AI tools—that runs right in your browser (and installs like a native app on phone, tablet, or desktop).
 
-I built World Weaver because I wanted one calm, uncluttered place to map out a setting, track how history and factions change over time, and actually *play* scenes inside that world—without bloated dashboards, middleman servers, or AI tools that forget who knows what. You bring your own AI API key (NanoGPT, OpenRouter, OpenAI, Google Gemini, or any OpenAI-compatible endpoint such as Ollama/LM Studio), your worlds stay on your device, and there is no World Weaver account.
+I built World Weaver because I wanted one calm, uncluttered place to map out a setting, write lore, and track how history and factions change over time—without bloated dashboards, accounts, or middleman servers. **You do not need AI or roleplay to use World Weaver:** it works completely offline as a pure worldbuilding notebook, interactive map atlas, timeline manager, and wiki. When (and only when) you *want* extra help, you can bring your own AI API key (NanoGPT, OpenRouter, OpenAI, Google Gemini, or any OpenAI-compatible server like Ollama/LM Studio) for drafting, artwork, or live scenes inside the world you've built.
 
-If you're into deep worldbuilding, alternate timelines, and character-driven roleplay where maps, lore, and living memory stay connected, grab it and make it yours.
+Your worlds stay privately on your device, there is no World Weaver account, and whether you're a pure cartographer and lore-keeper or someone who loves alternate timelines and character-driven roleplay, grab it and make it yours.
 
 > **New to World Weaver?** Read the [**Complete User Guide & Tutorial (`docs/USER_GUIDE.md`)**](docs/USER_GUIDE.md) (or the printable [**PDF version (`docs/USER_GUIDE.pdf`)**](docs/USER_GUIDE.pdf) with clickable Table of Contents) for a plain-English walkthrough of every mode, control, and workflow.
 
