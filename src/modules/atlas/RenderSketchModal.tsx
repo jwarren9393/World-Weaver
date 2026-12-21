@@ -8,6 +8,7 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Trash2,
   Wand2,
   X,
   ZoomIn,
@@ -74,6 +75,42 @@ const ASPECT_PRESETS = [
 ] as const;
 
 type AspectPresetId = (typeof ASPECT_PRESETS)[number]['id'];
+type LightboxViewMode = 'render' | 'original' | 'side-by-side';
+
+interface RenderedPreviewData {
+  mediaId: string;
+  previewUrl: string;
+  width: number;
+  height: number;
+}
+
+interface SavedSketchDraft {
+  renderedPreview: RenderedPreviewData | null;
+  mode: MapGenerationMode;
+  stylePresetId: MapStylePresetId;
+  adherence: SketchAdherence;
+  textFree: boolean;
+  includePinMarkers: boolean;
+  prompt: string;
+  promptEdited: boolean;
+  customInstructions: string;
+  geographyPrompt: string;
+  scaleHint: MapScaleHint;
+  aspectPreset: AspectPresetId;
+  newMapTitle: string;
+  selectedModelId: string;
+}
+
+const savedSketchDrafts = new Map<string, SavedSketchDraft>();
+
+export function clearSavedSketchDraft(mapId: string | null): void {
+  const key = mapId ?? '__new_map__';
+  const existing = savedSketchDrafts.get(key);
+  if (existing?.renderedPreview) {
+    URL.revokeObjectURL(existing.renderedPreview.previewUrl);
+  }
+  savedSketchDrafts.delete(key);
+}
 
 function detectAspectPreset(width: number, height: number): AspectPresetId {
   const ratio = width / Math.max(1, height);
@@ -146,13 +183,10 @@ export function RenderSketchModal({
   const [savingAction, setSavingAction] = useState<'new-map' | 'apply-base' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [renderedPreview, setRenderedPreview] = useState<{
-    mediaId: string;
-    previewUrl: string;
-    width: number;
-    height: number;
-  } | null>(null);
+  const [renderedPreview, setRenderedPreview] = useState<RenderedPreviewData | null>(null);
+  const [restoredFromDraft, setRestoredFromDraft] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxView, setLightboxView] = useState<LightboxViewMode>('render');
   const [lightboxZoom, setLightboxZoom] = useState(1);
   const [lightboxPan, setLightboxPan] = useState({ x: 0, y: 0 });
   const lightboxDragRef = useRef<{
@@ -163,13 +197,43 @@ export function RenderSketchModal({
     startPanY: number;
   }>({ active: false, startX: 0, startY: 0, startPanX: 0, startPanY: 0 });
 
+  const draftKey = activeMap?.id ?? '__new_map__';
   const targetTitle = activeMap?.title ?? (newMapTitle.trim() || defaultMapTitle?.trim() || 'New Map');
 
-  // Initialize modal state on open
+  // Initialize or restore modal state on open
   useEffect(() => {
     if (!open) return;
     setError(null);
     setConfirmPaidOpen(false);
+    setLightboxOpen(false);
+    setLightboxView('render');
+    setLightboxZoom(1);
+    setLightboxPan({ x: 0, y: 0 });
+
+    const settings = getNanoGptSettings();
+    setSubscriptionOnly(settings.subscriptionOnlyImages);
+
+    const draft = savedSketchDrafts.get(draftKey);
+    if (draft?.renderedPreview) {
+      setMode(draft.mode);
+      setStylePresetId(draft.stylePresetId);
+      setAdherence(draft.adherence);
+      setTextFree(draft.textFree);
+      setIncludePinMarkers(draft.includePinMarkers);
+      setPrompt(draft.prompt);
+      setPromptEdited(draft.promptEdited);
+      setCustomInstructions(draft.customInstructions);
+      setGeographyPrompt(draft.geographyPrompt);
+      setScaleHint(draft.scaleHint);
+      setAspectPreset(draft.aspectPreset);
+      setNewMapTitle(draft.newMapTitle);
+      setSelectedModelId(draft.selectedModelId || settings.defaultImageModel);
+      setRenderedPreview(draft.renderedPreview);
+      setRestoredFromDraft(true);
+      return;
+    }
+
+    setRestoredFromDraft(false);
     setPromptEdited(false);
     setCustomInstructions('');
     setGeographyPrompt('');
@@ -194,26 +258,47 @@ export function RenderSketchModal({
         ? `${activeMap.title} — ${initialMode === 'scratch' ? 'Generated' : 'Rendered'}`
         : defaultMapTitle?.trim() || 'Generated Base Map',
     );
-    setRenderedPreview((prev) => {
-      if (prev) URL.revokeObjectURL(prev.previewUrl);
-      return null;
-    });
-    setLightboxOpen(false);
-    setLightboxZoom(1);
-    setLightboxPan({ x: 0, y: 0 });
-    const settings = getNanoGptSettings();
-    setSubscriptionOnly(settings.subscriptionOnlyImages);
+    setRenderedPreview(null);
     setSelectedModelId(settings.defaultImageModel);
-  }, [open, activeMap, initialMode, worldArtStylePrompt, defaultMapTitle, defaultWidth, defaultHeight]);
+  }, [open, draftKey, activeMap, initialMode, worldArtStylePrompt, defaultMapTitle, defaultWidth, defaultHeight, defaultStylePresetId]);
 
-  // Revoke preview URL on unmount
+  // Keep saved draft settings in sync whenever an unsaved render exists for this map
   useEffect(() => {
-    return () => {
-      if (renderedPreview) {
-        URL.revokeObjectURL(renderedPreview.previewUrl);
-      }
-    };
-  }, [renderedPreview]);
+    if (!open || !renderedPreview) return;
+    savedSketchDrafts.set(draftKey, {
+      renderedPreview,
+      mode,
+      stylePresetId,
+      adherence,
+      textFree,
+      includePinMarkers,
+      prompt,
+      promptEdited,
+      customInstructions,
+      geographyPrompt,
+      scaleHint,
+      aspectPreset,
+      newMapTitle,
+      selectedModelId,
+    });
+  }, [
+    open,
+    draftKey,
+    renderedPreview,
+    mode,
+    stylePresetId,
+    adherence,
+    textFree,
+    includePinMarkers,
+    prompt,
+    promptEdited,
+    customInstructions,
+    geographyPrompt,
+    scaleHint,
+    aspectPreset,
+    newMapTitle,
+    selectedModelId,
+  ]);
 
   // Flatten active sketch to image data URL (skipped in From Scratch mode)
   useEffect(() => {
@@ -484,14 +569,34 @@ export function RenderSketchModal({
       });
 
       const previewUrl = URL.createObjectURL(result.blob);
+      const nextPreview: RenderedPreviewData = {
+        mediaId: stored.asset.id,
+        previewUrl,
+        width: dims.width,
+        height: dims.height,
+      };
       setRenderedPreview((prev) => {
-        if (prev) URL.revokeObjectURL(prev.previewUrl);
-        return {
-          mediaId: stored.asset.id,
-          previewUrl,
-          width: dims.width,
-          height: dims.height,
-        };
+        if (prev && prev.previewUrl !== previewUrl) {
+          URL.revokeObjectURL(prev.previewUrl);
+        }
+        return nextPreview;
+      });
+      setRestoredFromDraft(false);
+      savedSketchDrafts.set(draftKey, {
+        renderedPreview: nextPreview,
+        mode,
+        stylePresetId,
+        adherence,
+        textFree,
+        includePinMarkers,
+        prompt,
+        promptEdited,
+        customInstructions,
+        geographyPrompt,
+        scaleHint,
+        aspectPreset,
+        newMapTitle,
+        selectedModelId,
       });
     } catch (err) {
       setError(
@@ -513,6 +618,28 @@ export function RenderSketchModal({
     }
     void runGeneration();
   };
+
+  const handleDiscardDraft = () => {
+    clearSavedSketchDraft(activeMap?.id ?? null);
+    setRenderedPreview(null);
+    setRestoredFromDraft(false);
+    setLightboxOpen(false);
+  };
+
+  const openLightbox = (initialView: LightboxViewMode) => {
+    setLightboxView(initialView);
+    setLightboxZoom(1);
+    setLightboxPan({ x: 0, y: 0 });
+    setLightboxOpen(true);
+  };
+
+  const isLowerResThanBase = Boolean(
+    renderedPreview &&
+      activeMap &&
+      (renderedPreview.width < activeMap.width || renderedPreview.height < activeMap.height),
+  );
+
+  const canCompareLightbox = Boolean(renderedPreview && sketchDataUrl);
 
   const generateDisabled =
     generating ||
@@ -612,22 +739,44 @@ export function RenderSketchModal({
           )}
 
           {/* Previews */}
+          {restoredFromDraft && renderedPreview && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--ww-accent)]/30 bg-[var(--ww-accent)]/10 px-3.5 py-2 text-xs">
+              <span className="text-[var(--ww-text)]">
+                Restored unsaved render and settings from earlier in this session.
+              </span>
+              <button
+                type="button"
+                onClick={handleDiscardDraft}
+                className="flex shrink-0 items-center gap-1 rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface)] px-2 py-1 text-[11px] font-medium text-[var(--ww-text-muted)] hover:text-[var(--ww-danger)] cursor-pointer"
+              >
+                <Trash2 className="h-3 w-3" /> Discard
+              </button>
+            </div>
+          )}
+
           {isScratchMode ? (
             <div className="space-y-1.5">
-              <span className="block text-xs font-medium text-[var(--ww-text-muted)]">
-                Generated Map Preview
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="block text-xs font-medium text-[var(--ww-text-muted)]">
+                  Generated Map Preview
+                </span>
+                {renderedPreview && (
+                  <button
+                    type="button"
+                    onClick={handleDiscardDraft}
+                    className="flex items-center gap-1 text-[11px] text-[var(--ww-text-muted)] hover:text-[var(--ww-danger)] cursor-pointer"
+                  >
+                    <Trash2 className="h-3 w-3" /> Discard
+                  </button>
+                )}
+              </div>
               <div className="relative flex h-52 items-center justify-center overflow-hidden rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)]">
                 {generating ? (
                   <span className="text-xs text-[var(--ww-accent)]">Generating base map…</span>
                 ) : renderedPreview ? (
                   <button
                     type="button"
-                    onClick={() => {
-                      setLightboxZoom(1);
-                      setLightboxPan({ x: 0, y: 0 });
-                      setLightboxOpen(true);
-                    }}
+                    onClick={() => openLightbox('render')}
                     title="Click to inspect fullscreen"
                     className="group relative flex h-full w-full items-center justify-center cursor-zoom-in"
                   >
@@ -647,6 +796,16 @@ export function RenderSketchModal({
                   </div>
                 )}
               </div>
+              {renderedPreview && (
+                <p className="text-[11px] text-[var(--ww-text-muted)]">
+                  {renderedPreview.width}×{renderedPreview.height}px
+                  {isLowerResThanBase && activeMap && (
+                    <span className="ml-1.5 text-[var(--ww-warning,theme(colors.amber.500))]">
+                      (lower res than base map {activeMap.width}×{activeMap.height})
+                    </span>
+                  )}
+                </p>
+              )}
             </div>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
@@ -654,36 +813,58 @@ export function RenderSketchModal({
                 <span className="block text-xs font-medium text-[var(--ww-text-muted)]">
                   Reference Sketch (Current Canvas)
                 </span>
-                <div className="flex h-44 items-center justify-center overflow-hidden rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)]">
+                <div className="relative flex h-44 items-center justify-center overflow-hidden rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)]">
                   {sketchLoading ? (
                     <span className="text-xs text-[var(--ww-text-muted)]">Flattening sketch…</span>
                   ) : sketchDataUrl ? (
-                    <img
-                      src={sketchDataUrl}
-                      alt="Flattened map sketch"
-                      className="h-full w-full object-contain"
-                    />
+                    <button
+                      type="button"
+                      onClick={() => openLightbox('original')}
+                      title="Click to inspect reference sketch fullscreen"
+                      className="group relative flex h-full w-full items-center justify-center cursor-zoom-in"
+                    >
+                      <img
+                        src={sketchDataUrl}
+                        alt="Flattened map sketch"
+                        className="h-full w-full object-contain"
+                      />
+                      <span className="pointer-events-none absolute right-2 bottom-2 flex items-center gap-1 rounded-lg bg-black/65 px-2 py-1 text-[10px] font-medium text-white opacity-85 transition-opacity group-hover:opacity-100">
+                        <Maximize2 className="h-3 w-3" /> Inspect
+                      </span>
+                    </button>
                   ) : (
                     <span className="text-xs text-[var(--ww-text-muted)]">No sketch preview</span>
                   )}
                 </div>
+                {activeMap && (
+                  <p className="text-[11px] text-[var(--ww-text-muted)]">
+                    Base map: {activeMap.width}×{activeMap.height}px
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">
-                <span className="block text-xs font-medium text-[var(--ww-text-muted)]">
-                  Rendered Illustration
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="block text-xs font-medium text-[var(--ww-text-muted)]">
+                    Rendered Illustration
+                  </span>
+                  {renderedPreview && (
+                    <button
+                      type="button"
+                      onClick={handleDiscardDraft}
+                      className="flex items-center gap-1 text-[11px] text-[var(--ww-text-muted)] hover:text-[var(--ww-danger)] cursor-pointer"
+                    >
+                      <Trash2 className="h-3 w-3" /> Discard
+                    </button>
+                  )}
+                </div>
                 <div className="relative flex h-44 items-center justify-center overflow-hidden rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)]">
                   {generating ? (
                     <span className="text-xs text-[var(--ww-accent)]">Rendering illustrated map…</span>
                   ) : renderedPreview ? (
                     <button
                       type="button"
-                      onClick={() => {
-                        setLightboxZoom(1);
-                        setLightboxPan({ x: 0, y: 0 });
-                        setLightboxOpen(true);
-                      }}
+                      onClick={() => openLightbox('render')}
                       title="Click to inspect fullscreen"
                       className="group relative flex h-full w-full items-center justify-center cursor-zoom-in"
                     >
@@ -693,7 +874,7 @@ export function RenderSketchModal({
                         className="h-full w-full object-contain"
                       />
                       <span className="pointer-events-none absolute right-2 bottom-2 flex items-center gap-1 rounded-lg bg-black/65 px-2 py-1 text-[10px] font-medium text-white opacity-85 transition-opacity group-hover:opacity-100">
-                        <Maximize2 className="h-3 w-3" /> Inspect
+                        <Maximize2 className="h-3 w-3" /> {canCompareLightbox ? 'Compare' : 'Inspect'}
                       </span>
                     </button>
                   ) : (
@@ -703,6 +884,16 @@ export function RenderSketchModal({
                     </div>
                   )}
                 </div>
+                {renderedPreview && (
+                  <p className="text-[11px] text-[var(--ww-text-muted)]">
+                    {renderedPreview.width}×{renderedPreview.height}px
+                    {isLowerResThanBase && activeMap && (
+                      <span className="ml-1.5 text-[var(--ww-warning,theme(colors.amber.500))]">
+                        (lower res than base map)
+                      </span>
+                    )}
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -1036,7 +1227,12 @@ export function RenderSketchModal({
                       renderedPreview.width,
                       renderedPreview.height,
                     )
-                      .then(onClose)
+                      .then(() => {
+                        clearSavedSketchDraft(activeMap?.id ?? null);
+                        setRenderedPreview(null);
+                        setRestoredFromDraft(false);
+                        onClose();
+                      })
                       .catch((err) => setError(err instanceof Error ? err.message : 'Failed to create map.'))
                       .finally(() => setSavingAction(null));
                   }}
@@ -1053,7 +1249,12 @@ export function RenderSketchModal({
                     onClick={() => {
                       setSavingAction('apply-base');
                       void onApplyAsBaseImage(renderedPreview.mediaId)
-                        .then(onClose)
+                        .then(() => {
+                          clearSavedSketchDraft(activeMap?.id ?? null);
+                          setRenderedPreview(null);
+                          setRestoredFromDraft(false);
+                          onClose();
+                        })
                         .catch((err) => setError(err instanceof Error ? err.message : 'Failed to apply base image.'))
                         .finally(() => setSavingAction(null));
                     }}
@@ -1091,21 +1292,67 @@ export function RenderSketchModal({
         </footer>
       </div>
 
-      {/* Fullscreen Pan/Zoom Preview Lightbox */}
-      {lightboxOpen && renderedPreview && (
+      {/* Fullscreen Pan/Zoom Preview Lightbox (with Before/After Compare) */}
+      {lightboxOpen && (renderedPreview || sketchDataUrl) && (
         <div
           className="fixed inset-0 z-[60] flex h-dvh w-screen flex-col bg-black/92 text-white"
           role="dialog"
           aria-modal="true"
           aria-label="Fullscreen Map Preview"
         >
-          <div className="flex shrink-0 items-center justify-between border-b border-white/15 px-4 py-2.5">
-            <div className="flex items-center gap-2 text-xs">
-              <span className="font-medium">Map Preview</span>
-              <span className="text-white/60">
-                {renderedPreview.width}×{renderedPreview.height}px · Drag to pan · Scroll to zoom
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/15 px-4 py-2.5">
+            <div className="flex items-center gap-3 text-xs">
+              <span className="font-medium">
+                {lightboxView === 'side-by-side'
+                  ? 'Before / After Compare'
+                  : lightboxView === 'original'
+                    ? 'Reference Sketch (Original)'
+                    : 'AI Render Preview'}
               </span>
+              {lightboxView !== 'original' && renderedPreview ? (
+                <span className="text-white/60">
+                  {renderedPreview.width}×{renderedPreview.height}px
+                  {isLowerResThanBase && activeMap ? ` (base: ${activeMap.width}×${activeMap.height})` : ''}
+                  {' · '}Drag to pan · Scroll to zoom
+                </span>
+              ) : activeMap ? (
+                <span className="text-white/60">
+                  {activeMap.width}×{activeMap.height}px · Drag to pan · Scroll to zoom
+                </span>
+              ) : null}
             </div>
+
+            {canCompareLightbox && (
+              <div
+                className="flex items-center rounded-xl border border-white/15 bg-white/5 p-0.5 text-[11px]"
+                role="tablist"
+                aria-label="Compare render with original"
+              >
+                {(
+                  [
+                    { id: 'render', label: 'AI Render' },
+                    { id: 'original', label: 'Original' },
+                    { id: 'side-by-side', label: 'Side-by-Side' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={lightboxView === tab.id}
+                    onClick={() => setLightboxView(tab.id)}
+                    className={`rounded-lg px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                      lightboxView === tab.id
+                        ? 'bg-white/20 text-white shadow-sm'
+                        : 'text-white/65 hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -1152,7 +1399,11 @@ export function RenderSketchModal({
               setLightboxZoom((z) => Math.max(0.5, Math.min(6, Number((z * factor).toFixed(3)))));
             }}
             onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // Ignore synthetic capture failures
+              }
               lightboxDragRef.current = {
                 active: true,
                 startX: e.clientX,
@@ -1176,16 +1427,59 @@ export function RenderSketchModal({
             }}
             className="flex min-h-0 flex-1 items-center justify-center overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing"
           >
-            <img
-              src={renderedPreview.previewUrl}
-              alt="Fullscreen map preview"
-              draggable={false}
-              style={{
-                transform: `translate(${lightboxPan.x}px, ${lightboxPan.y}px) scale(${lightboxZoom})`,
-                transformOrigin: 'center center',
-              }}
-              className="max-h-[88dvh] max-w-[94vw] object-contain transition-transform duration-75 ease-out will-change-transform"
-            />
+            {lightboxView === 'side-by-side' && canCompareLightbox && renderedPreview && sketchDataUrl ? (
+              <div className="grid h-full w-full grid-cols-1 gap-2 p-3 sm:grid-cols-2">
+                <div className="relative flex min-h-0 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/40">
+                  <span className="pointer-events-none absolute top-2 left-2 z-10 rounded-md bg-black/70 px-2 py-0.5 text-[10px] font-medium text-white/90">
+                    Original
+                  </span>
+                  <img
+                    src={sketchDataUrl}
+                    alt="Original reference sketch"
+                    draggable={false}
+                    style={{
+                      transform: `translate(${lightboxPan.x}px, ${lightboxPan.y}px) scale(${lightboxZoom})`,
+                      transformOrigin: 'center center',
+                    }}
+                    className="max-h-full max-w-full object-contain will-change-transform"
+                  />
+                </div>
+                <div className="relative flex min-h-0 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/40">
+                  <span className="pointer-events-none absolute top-2 left-2 z-10 rounded-md bg-black/70 px-2 py-0.5 text-[10px] font-medium text-white/90">
+                    AI Render
+                  </span>
+                  <img
+                    src={renderedPreview.previewUrl}
+                    alt="AI rendered map"
+                    draggable={false}
+                    style={{
+                      transform: `translate(${lightboxPan.x}px, ${lightboxPan.y}px) scale(${lightboxZoom})`,
+                      transformOrigin: 'center center',
+                    }}
+                    className="max-h-full max-w-full object-contain will-change-transform"
+                  />
+                </div>
+              </div>
+            ) : (
+              <img
+                src={
+                  lightboxView === 'original' && sketchDataUrl
+                    ? sketchDataUrl
+                    : (renderedPreview?.previewUrl ?? sketchDataUrl ?? '')
+                }
+                alt={
+                  lightboxView === 'original'
+                    ? 'Fullscreen original reference sketch'
+                    : 'Fullscreen map preview'
+                }
+                draggable={false}
+                style={{
+                  transform: `translate(${lightboxPan.x}px, ${lightboxPan.y}px) scale(${lightboxZoom})`,
+                  transformOrigin: 'center center',
+                }}
+                className="max-h-[88dvh] max-w-[94vw] object-contain will-change-transform"
+              />
+            )}
           </div>
         </div>
       )}

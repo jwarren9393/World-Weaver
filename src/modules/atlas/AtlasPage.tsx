@@ -72,7 +72,7 @@ import {
   type ProceduralMapRecipe,
 } from './proceduralTerrain';
 import { RegionCardPopover } from './RegionCardPopover';
-import { RenderSketchModal } from './RenderSketchModal';
+import { clearSavedSketchDraft, RenderSketchModal } from './RenderSketchModal';
 import type { MapGenerationMode } from './sketchRender';
 import {
   getLabelPresetDef,
@@ -822,6 +822,7 @@ export function AtlasPage(): React.JSX.Element {
   };
 
   const handleDeleteMap = async (mapId: string) => {
+    clearSavedSketchDraft(mapId);
     await deleteMap(mapId);
     const remaining = await listMaps(activeWorld?.id ?? '');
     setMaps(remaining);
