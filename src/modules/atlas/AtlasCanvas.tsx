@@ -6,7 +6,15 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import type { EntityRecord } from '../entities';
 import { mediaStore } from '../../core/media';
+import {
+  formatEntitySummary,
+  getPinMeta,
+  getStrokeMeta,
+  isZoomTierVisible,
+  type MapOverlayMetadata,
+} from './atlasMetadata';
 import {
   clampNorm,
   computeFitViewport,
@@ -18,6 +26,12 @@ import {
   zoomViewportAroundPoint,
 } from './geometry';
 import { PinIcon } from './PinIcon';
+import {
+  getLabelPresetDef,
+  LABEL_SIZE_PX,
+  STAMP_SIZE_PX,
+  StampGlyphPaths,
+} from './stamps';
 import type {
   AtlasTool,
   MapPinRecord,
@@ -43,6 +57,9 @@ export interface AtlasCanvasProps {
   baseMediaOpfsPath: string | null;
   pins: readonly MapPinRecord[];
   strokes: readonly MapStrokeRecord[];
+  entitiesById?: ReadonlyMap<string, EntityRecord>;
+  overlayMeta?: MapOverlayMetadata;
+  showAllZoomTiers?: boolean;
   tool: AtlasTool;
   regionMode?: 'corners' | 'freeform';
   penOnly: boolean;
@@ -55,6 +72,8 @@ export interface AtlasCanvasProps {
   onOpenPinTarget: (pin: MapPinRecord) => void;
   onSelectStroke: (strokeId: string | null) => void;
   onPlacePin: (xNorm: number, yNorm: number) => void;
+  onPlaceStamp?: (xNorm: number, yNorm: number) => void;
+  onPlaceLabel?: (xNorm: number, yNorm: number) => void;
   onCommitStroke: (tool: StrokeTool, points: StrokePoint[]) => void;
   onUpdateStrokePoints?: (strokeId: string, points: StrokePoint[]) => void;
   onEraseStroke?: (strokeId: string) => void;
@@ -64,6 +83,9 @@ export interface AtlasCanvasProps {
 
 interface CommittedStrokesLayerProps {
   strokes: readonly MapStrokeRecord[];
+  overlayMeta?: MapOverlayMetadata;
+  zoomScale: number;
+  showAllZoomTiers: boolean;
   mapWidth: number;
   mapHeight: number;
   scaleValue: number;
@@ -72,10 +94,14 @@ interface CommittedStrokesLayerProps {
   interactive: boolean;
   onSelectStroke: (strokeId: string) => void;
   onStartVertexDrag?: (strokeId: string, vertexIndex: number, e: React.PointerEvent<SVGCircleElement>) => void;
+  onStartPointDrag?: (strokeId: string, e: React.PointerEvent<SVGGElement>) => void;
 }
 
 const CommittedStrokesLayer = React.memo(function CommittedStrokesLayer({
   strokes,
+  overlayMeta,
+  zoomScale,
+  showAllZoomTiers,
   mapWidth,
   mapHeight,
   scaleValue,
@@ -84,6 +110,7 @@ const CommittedStrokesLayer = React.memo(function CommittedStrokesLayer({
   interactive,
   onSelectStroke,
   onStartVertexDrag,
+  onStartPointDrag,
 }: CommittedStrokesLayerProps): React.JSX.Element {
   return (
     <svg
@@ -91,16 +118,137 @@ const CommittedStrokesLayer = React.memo(function CommittedStrokesLayer({
       className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
     >
       {strokes.map((stroke) => {
+        const meta = getStrokeMeta(overlayMeta, stroke.id, stroke.overridesStrokeId);
+        const isSelected = stroke.id === selectedStrokeId;
+
+        if (meta?.kind === 'stamp' || meta?.kind === 'label') {
+          const anchor = stroke.points[0];
+          if (!anchor) return null;
+          const visible = isSelected || isZoomTierVisible(meta.zoomTier, zoomScale, showAllZoomTiers);
+          if (!visible) return null;
+
+          const cx = anchor.x * mapWidth;
+          const cy = anchor.y * mapHeight;
+
+          if (meta.kind === 'stamp') {
+            const sizePx = STAMP_SIZE_PX[meta.stampSize ?? 'm'];
+            const half = sizePx / 2;
+            const scaleFactor = sizePx / 24;
+            return (
+              <g
+                key={stroke.id}
+                transform={`translate(${cx}, ${cy})`}
+                style={{
+                  color: stroke.color,
+                  pointerEvents: interactive ? 'all' : 'none',
+                  cursor: interactive ? 'grab' : 'default',
+                }}
+                onPointerDown={(e) => {
+                  if (!interactive) return;
+                  e.stopPropagation();
+                  onStartPointDrag?.(stroke.id, e);
+                }}
+                onClick={(e) => {
+                  if (!interactive) return;
+                  e.stopPropagation();
+                  onSelectStroke(stroke.id);
+                }}
+              >
+                {isSelected && (
+                  <circle
+                    cx={0}
+                    cy={0}
+                    r={half + 6}
+                    fill="var(--ww-accent)"
+                    fillOpacity={0.14}
+                    stroke="var(--ww-accent)"
+                    strokeWidth={1.6}
+                    strokeDasharray="4 3"
+                  />
+                )}
+                <g transform={`translate(${-half}, ${-half}) scale(${scaleFactor})`}>
+                  <StampGlyphPaths kind={meta.stampKind ?? 'mountain'} />
+                </g>
+              </g>
+            );
+          }
+
+          // Cartographic Label
+          const presetDef = getLabelPresetDef(meta.labelPreset);
+          const fontSize = LABEL_SIZE_PX[meta.labelSize ?? 'm'];
+          const rotation = meta.labelRotation ?? 0;
+          const textValue = stroke.label.trim() || 'Label';
+          const displayText = presetDef.uppercase ? textValue.toUpperCase() : textValue;
+
+          return (
+            <g
+              key={stroke.id}
+              transform={`translate(${cx}, ${cy})${rotation ? ` rotate(${rotation})` : ''}`}
+              style={{
+                pointerEvents: interactive ? 'all' : 'none',
+                cursor: interactive ? 'grab' : 'default',
+              }}
+              onPointerDown={(e) => {
+                if (!interactive) return;
+                e.stopPropagation();
+                onStartPointDrag?.(stroke.id, e);
+              }}
+              onClick={(e) => {
+                if (!interactive) return;
+                e.stopPropagation();
+                onSelectStroke(stroke.id);
+              }}
+            >
+              {isSelected && (
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={Math.max(10, fontSize * 0.55)}
+                  fill="var(--ww-accent)"
+                  fillOpacity={0.14}
+                  stroke="var(--ww-accent)"
+                  strokeWidth={1.2}
+                  strokeDasharray="3 3"
+                />
+              )}
+              <text
+                x={0}
+                y={0}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fontSize={fontSize}
+                fontWeight={presetDef.fontWeight}
+                fontStyle={presetDef.italic ? 'italic' : 'normal'}
+                letterSpacing={presetDef.letterSpacing}
+                fill={stroke.color}
+                stroke="var(--ww-surface)"
+                strokeWidth={Math.max(2.5, fontSize * 0.16)}
+                strokeOpacity={0.78}
+                strokeLinejoin="round"
+                style={{
+                  fontFamily: 'var(--font-literary, Georgia, serif)',
+                  paintOrder: 'stroke fill',
+                  userSelect: 'none',
+                }}
+              >
+                {displayText}
+              </text>
+            </g>
+          );
+        }
+
         const isPolygon = stroke.tool === 'polygon';
         const isRuler = stroke.tool === 'ruler';
         const isSmooth = stroke.tool === 'freehand';
+        if (isPolygon && !isSelected && !isZoomTierVisible(meta?.zoomTier, zoomScale, showAllZoomTiers)) {
+          return null;
+        }
         const d = strokePointsToSvgPath(stroke.points, mapWidth, mapHeight, {
           closed: isPolygon,
           smooth: isSmooth,
         });
         if (!d) return null;
 
-        const isSelected = stroke.id === selectedStrokeId;
         const midpoint = isRuler ? computeStrokeMidpoint(stroke.points) : null;
         const distanceLabel = isRuler
           ? formatDistance(
@@ -215,6 +363,10 @@ const CommittedStrokesLayer = React.memo(function CommittedStrokesLayer({
 
 interface PinsLayerProps {
   pins: readonly MapPinRecord[];
+  entitiesById?: ReadonlyMap<string, EntityRecord>;
+  overlayMeta?: MapOverlayMetadata;
+  zoomScale: number;
+  showAllZoomTiers: boolean;
   selectedPinId: string | null;
   interactive: boolean;
   onSelectPin: (pinId: string) => void;
@@ -223,33 +375,43 @@ interface PinsLayerProps {
 
 const PinsLayer = React.memo(function PinsLayer({
   pins,
+  entitiesById,
+  overlayMeta,
+  zoomScale,
+  showAllZoomTiers,
   selectedPinId,
   interactive,
   onSelectPin,
   onOpenPinTarget,
 }: PinsLayerProps): React.JSX.Element {
+  const [hoveredPinId, setHoveredPinId] = useState<string | null>(null);
+
   return (
     <div className="pointer-events-none absolute inset-0">
       {pins.map((pin) => {
         const isSelected = pin.id === selectedPinId;
+        const meta = getPinMeta(overlayMeta, pin.id, pin.overridesPinId);
+        if (!isSelected && !isZoomTierVisible(meta?.zoomTier, zoomScale, showAllZoomTiers)) {
+          return null;
+        }
         const hasTarget = Boolean(pin.linkedChildMapId || pin.entityId);
+        const linkedEntity = pin.entityId ? entitiesById?.get(pin.entityId) ?? null : null;
+        const summary = formatEntitySummary(linkedEntity);
+        const showTooltip = interactive && hoveredPinId === pin.id && !isSelected;
+
         return (
           <button
             key={pin.id}
             type="button"
-            title={
-              pin.linkedChildMapId
-                ? `${pin.label || 'Pin'} (Double-click to open child map)`
-                : pin.entityId
-                  ? `${pin.label || 'Pin'} (Double-click to open Wiki)`
-                  : pin.label || 'Map Pin'
-            }
+            onMouseEnter={() => setHoveredPinId(pin.id)}
+            onMouseLeave={() => setHoveredPinId((prev) => (prev === pin.id ? null : prev))}
             onPointerDown={(e) => {
               if (interactive) e.stopPropagation();
             }}
             onClick={(e) => {
               if (!interactive) return;
               e.stopPropagation();
+              setHoveredPinId(null);
               onSelectPin(pin.id);
             }}
             onDoubleClick={(e) => {
@@ -265,11 +427,41 @@ const PinsLayer = React.memo(function PinsLayer({
               transform: 'translate(-50%, -100%) scale(calc(1 / var(--map-scale, 1)))',
               transformOrigin: '50% 100%',
               pointerEvents: interactive ? 'auto' : 'none',
+              zIndex: showTooltip ? 30 : isSelected ? 20 : 10,
             }}
             className={`group absolute flex flex-col items-center focus:outline-none ${
               interactive ? 'cursor-pointer' : ''
             }`}
           >
+            {showTooltip && (
+              <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 hidden w-56 -translate-x-1/2 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)]/95 p-2.5 text-left shadow-xl backdrop-blur-sm md:block">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="truncate font-literary text-xs font-semibold text-[var(--ww-text)]">
+                    {pin.label || linkedEntity?.name || 'Map Pin'}
+                  </span>
+                  {linkedEntity && (
+                    <span
+                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
+                        linkedEntity.status === 'canon'
+                          ? 'bg-[var(--ww-success)]/15 text-[var(--ww-success)]'
+                          : 'bg-[var(--ww-bg)] text-[var(--ww-text-muted)]'
+                      }`}
+                    >
+                      {linkedEntity.status}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-0.5 text-[10px] capitalize text-[var(--ww-text-muted)]">
+                  {linkedEntity ? linkedEntity.entityType : pin.icon}
+                  {pin.linkedChildMapId ? ' · Child Map' : ''}
+                </div>
+                {summary && (
+                  <p className="mt-1.5 line-clamp-3 text-[11px] leading-snug text-[var(--ww-text-muted)]">
+                    {summary}
+                  </p>
+                )}
+              </div>
+            )}
             <div
               className={`relative flex h-8 w-8 items-center justify-center rounded-full border shadow-md transition-transform group-hover:scale-110 ${
                 isSelected
@@ -303,6 +495,9 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     baseMediaOpfsPath,
     pins,
     strokes,
+    entitiesById,
+    overlayMeta,
+    showAllZoomTiers = false,
     tool,
     regionMode = 'corners',
     penOnly,
@@ -315,6 +510,8 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     onOpenPinTarget,
     onSelectStroke,
     onPlacePin,
+    onPlaceStamp,
+    onPlaceLabel,
     onCommitStroke,
     onUpdateStrokePoints,
     onEraseStroke,
@@ -330,6 +527,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
 
   const [bgImageUrl, setBgImageUrl] = useState<string | null>(null);
   const [rulerActive, setRulerActive] = useState(false);
+  const [zoomScale, setZoomScale] = useState(1);
 
   const viewportRef = useRef<ViewportState>({ x: 0, y: 0, scale: 1 });
   const wheelSyncTimerRef = useRef<number | null>(null);
@@ -409,6 +607,9 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     strokeId: string;
     vertexIndex: number;
     pointerId: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
     points: StrokePoint[];
   } | null>(null);
   const [committedDragOverride, setCommittedDragOverride] = useState<{
@@ -433,7 +634,9 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
   }, []);
 
   const syncZoomDisplay = useCallback(() => {
-    onZoomChange?.(Math.round(viewportRef.current.scale * 100));
+    const scale = viewportRef.current.scale;
+    setZoomScale(scale);
+    onZoomChange?.(Math.round(scale * 100));
   }, [onZoomChange]);
 
   const fitToView = useCallback(() => {
@@ -588,7 +791,14 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
   }, [onDraftCountChange, scheduleDraftDraw]);
 
   const finishDraft = useCallback(() => {
-    if (tool === 'select' || tool === 'pin' || tool === 'eraser' || isFreehandTool) {
+    if (
+      tool === 'select' ||
+      tool === 'pin' ||
+      tool === 'stamp' ||
+      tool === 'label' ||
+      tool === 'eraser' ||
+      isFreehandTool
+    ) {
       clearDraft();
       return;
     }
@@ -709,8 +919,13 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
 
       for (let i = strokes.length - 1; i >= 0; i -= 1) {
         const stroke = strokes[i];
-        if (!stroke || stroke.tool === 'polygon' || stroke.points.length === 0) continue;
-        const threshold = Math.max(14, stroke.strokeWidth * scale + 10);
+        if (!stroke || stroke.points.length === 0) continue;
+        const meta = getStrokeMeta(overlayMeta, stroke.id, stroke.overridesStrokeId);
+        if (stroke.tool === 'polygon' && meta?.kind !== 'stamp' && meta?.kind !== 'label') continue;
+        const threshold =
+          meta?.kind === 'stamp' || meta?.kind === 'label'
+            ? Math.max(22, (meta.kind === 'stamp' ? STAMP_SIZE_PX[meta.stampSize ?? 'm'] : 28) * 0.65 * scale)
+            : Math.max(14, stroke.strokeWidth * scale + 10);
 
         for (let j = 0; j < stroke.points.length; j += 1) {
           const a = stroke.points[j];
@@ -734,7 +949,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       }
       return null;
     },
-    [mapHeight, mapWidth, strokes],
+    [mapHeight, mapWidth, overlayMeta, strokes],
   );
 
   const cancelTouchHoldTimer = useCallback(() => {
@@ -815,7 +1030,12 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
 
     const isMiddleButton = e.button === 1;
     const isTouchIgnoredByPenOnly =
-      penOnly && e.pointerType === 'touch' && tool !== 'select' && tool !== 'pin';
+      penOnly &&
+      e.pointerType === 'touch' &&
+      tool !== 'select' &&
+      tool !== 'pin' &&
+      tool !== 'stamp' &&
+      tool !== 'label';
 
     if (tool === 'select' || isMiddleButton || isTouchIgnoredByPenOnly) {
       panAnchorRef.current = {
@@ -885,7 +1105,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       return;
     }
 
-    if (tool === 'pin') {
+    if (tool === 'pin' || tool === 'stamp' || tool === 'label') {
       pendingPinRef.current = {
         pointerId: e.pointerId,
         xNorm: norm.x,
@@ -1031,15 +1251,25 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       const pending = pendingPinRef.current;
       pendingPinRef.current = null;
       if (Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY) <= 12) {
-        onPlacePin(pending.xNorm, pending.yNorm);
+        if (tool === 'stamp') {
+          onPlaceStamp?.(pending.xNorm, pending.yNorm);
+        } else if (tool === 'label') {
+          onPlaceLabel?.(pending.xNorm, pending.yNorm);
+        } else {
+          onPlacePin(pending.xNorm, pending.yNorm);
+        }
       }
       return;
     }
 
     if (committedVertexDragRef.current && committedVertexDragRef.current.pointerId === e.pointerId) {
+      const drag = committedVertexDragRef.current;
+      if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) <= 4) {
+        return;
+      }
+      drag.moved = true;
       const norm = clientToNorm(e.clientX, e.clientY);
       if (norm) {
-        const drag = committedVertexDragRef.current;
         const nextPts = drag.points.map((pt, i) => (i === drag.vertexIndex ? norm : pt));
         drag.points = nextPts;
         setCommittedDragOverride({ strokeId: drag.strokeId, points: nextPts });
@@ -1179,7 +1409,13 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       const pending = pendingPinRef.current;
       pendingPinRef.current = null;
       if (Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY) <= 12) {
-        onPlacePin(pending.xNorm, pending.yNorm);
+        if (tool === 'stamp') {
+          onPlaceStamp?.(pending.xNorm, pending.yNorm);
+        } else if (tool === 'label') {
+          onPlaceLabel?.(pending.xNorm, pending.yNorm);
+        } else {
+          onPlacePin(pending.xNorm, pending.yNorm);
+        }
       }
       return;
     }
@@ -1188,7 +1424,9 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       const drag = committedVertexDragRef.current;
       committedVertexDragRef.current = null;
       setCommittedDragOverride(null);
-      onUpdateStrokePoints?.(drag.strokeId, drag.points);
+      if (drag.moved) {
+        onUpdateStrokePoints?.(drag.strokeId, drag.points);
+      }
       return;
     }
 
@@ -1360,6 +1598,9 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
                 )
               : strokes
           }
+          overlayMeta={overlayMeta}
+          zoomScale={zoomScale}
+          showAllZoomTiers={showAllZoomTiers}
           mapWidth={mapWidth}
           mapHeight={mapHeight}
           scaleValue={map.scaleValue}
@@ -1382,6 +1623,30 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
               strokeId,
               vertexIndex,
               pointerId: e.pointerId,
+              startX: e.clientX,
+              startY: e.clientY,
+              moved: false,
+              points: [...targetStroke.points],
+            };
+            setCommittedDragOverride({ strokeId, points: [...targetStroke.points] });
+          }}
+          onStartPointDrag={(strokeId, e) => {
+            const targetStroke = strokes.find((s) => s.id === strokeId);
+            if (!targetStroke || targetStroke.points.length === 0) return;
+            onSelectPin(null);
+            onSelectStroke(strokeId);
+            try {
+              containerRef.current?.setPointerCapture(e.pointerId);
+            } catch {
+              // Ignore
+            }
+            committedVertexDragRef.current = {
+              strokeId,
+              vertexIndex: 0,
+              pointerId: e.pointerId,
+              startX: e.clientX,
+              startY: e.clientY,
+              moved: false,
               points: [...targetStroke.points],
             };
             setCommittedDragOverride({ strokeId, points: [...targetStroke.points] });
@@ -1399,6 +1664,10 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
         {/* Pins Layer (memoized) */}
         <PinsLayer
           pins={pins}
+          entitiesById={entitiesById}
+          overlayMeta={overlayMeta}
+          zoomScale={zoomScale}
+          showAllZoomTiers={showAllZoomTiers}
           selectedPinId={selectedPinId}
           interactive={tool === 'select'}
           onSelectPin={(id) => {

@@ -1,6 +1,6 @@
 # World Weaver — Complete User Guide & Tutorial
 
-> **Version:** 0.8.0 · **Last updated:** 2026-12-21 · **Live App:** [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/)  
+> **Version:** 0.8.1 · **Last updated:** 2026-12-21 · **Live App:** [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/)  
 > **Work in Progress:** World Weaver is actively under development. Its core tools—interactive maps (including the 100% offline **Procedural Terrain Studio** plus optional AI map polish), timelines and branching, the Wiki, competing perspectives, AI Wands, Drop-In Play, portable `.ww-backup` exports, and optional Cloud Sync—are up and running today. A few planned features (such as map-aware AI lenses) are still on the roadmap and screens continue to be refined.
 
 > **A plain-English handbook for building living worlds, generating and illustrating interactive maps, branching timelines, and playing inside your own lore.**  
@@ -246,28 +246,38 @@ Click **+** next to the map dropdown in the Atlas header (or **Create / Upload M
 
 ### Nesting, Breadcrumbs & Pin Popovers
 - Use the **Pin** tool in the bottom dock and click/tap anywhere on the map to drop a pin. Atlas automatically switches back to **Browse** and opens the **Map Pin** popover.
-- Inside the **Map Pin** popover, set a **Label**, choose from **12 Pin Icons** (pin, city, castle, landmark, mountain, trees, anchor, compass, flag, star, flame, skull), assign a **Layer**, link a **Wiki Entry**, link a **Child Map**, and optionally set **Valid From / Valid To** date numbers so the pin appears only during certain historical periods. Click **Save Pin** when done (or the trash icon to delete).
+- Inside the **Map Pin** popover, set a **Label**, choose from **12 Pin Icons** (pin, city, castle, landmark, mountain, trees, anchor, compass, flag, star, flame, skull), pick a **Zoom Tier** (**Always**, **World**, **Region**, or **Local**), assign a **Layer**, link a **Wiki Entry**, link a **Child Map**, and optionally set **Valid From / Valid To** date numbers so the pin appears only during certain historical periods. Click **Save Pin** when done (or the trash icon to delete).
+- **Desktop Hover Tooltips:** On desktop, hover over any pin to peek at its label, type, status badge, and 2-sentence Wiki Index Card summary without even clicking to open the popover.
 - **Quick Actions on Any Selected Pin:** At the top of the Pin Popover you can click **Drop In** (start a Play scene right at that pin), **Open Child Map** (pins linked to child maps show a small dot badge—you can also double-click the pin), **Open in Wiki** (also triggered by double-clicking if there is no child map), or **Chronicle** (view timeline events for that map/entry).
 - When viewing a nested child map, **Breadcrumbs** in the Atlas header let you jump back up to parent maps in one click.
 
-### Layers, Era Filters & Timeline Sync
-Click **Layers** in the Atlas header to open the Map Layers popover:
-- Every new map starts with four layers: **Pins**, **Borders**, **Routes**, and **Annotations**.
-- Click any layer's eye icon to show or hide it on screen, add custom layers at the bottom (`New layer…` + kind), or delete extra layers (at least one layer must remain, and layers that hold pins/strokes from another branch cannot be deleted from a forked branch).
-- **Era Filtering:** Pick an **Era Filter** at the top of the popover to show only layers, pins, and strokes active in that era, or assign an era restriction to an individual layer.
-- **Chronicle Date Filter:** If you clicked **Open Atlas at Date** from Chronicle, a `Date: #` pill appears in the Atlas header filtering pins and drawings to that exact point in time. Click the `×` on the pill to clear it.
+### Quick One-Tap Layer Peeling, Zoom Tiers, Eras & Timeline Sync
+- **Quick Layer Chips:** Right beneath the Atlas header sits a compact, horizontally scrollable row of one-tap visibility chips (**Pins**, **Borders**, **Routes**, **Annotations**, plus any custom layers). Tap any chip to peel that overlay off or back on instantly without opening a menu.
+- **Zoom Tiers (Auto Zoom vs. All Tiers):** Pins, stamps, map labels, and regions can each be assigned a **Zoom Tier**: **Always** / **World** (visible even when zoomed far out), **Region** (appears as you zoom in past ~90%), or **Local** (appears when zoomed in close past ~160%). Click the **Auto Zoom / All Tiers** chip next to the layer chips (or inside the **Layers** popover) to inspect everything at once while editing.
+- Click **Layers** in the Atlas header to open the full Map Layers popover:
+  - Every new map starts with four layers: **Pins**, **Borders**, **Routes**, and **Annotations**.
+  - Click any layer's eye icon to show or hide it on screen, add custom layers at the bottom (`New layer…` + kind), or delete extra layers (at least one layer must remain, and layers that hold pins/strokes from another branch cannot be deleted from a forked branch).
+  - **Era Filtering:** Pick an **Era Filter** at the top of the popover to show only layers, pins, and strokes active in that era, or assign an era restriction to an individual layer.
+  - **Chronicle Date Filter:** If you clicked **Open Atlas at Date** from Chronicle, a `Date: #` pill appears in the Atlas header filtering pins and drawings to that exact point in time. Click the `×` on the pill to clear it.
 
-### Drawing Tools, Stylus Support & Canvas Controls
+### Wiki-Linked Region Cards
+- When you click a drawn **Region** (polygon) in **Browse** mode, a clean **Region Card** opens instead of just a label box.
+- Inside the Region Card, you can link the region to any **Wiki Entry** (typically a Location or Faction), edit its **Region Label**, and set its **Zoom Tier**.
+- Once linked, the Region Card displays the entry's **type**, **status badge**, and **2-sentence Index Card summary**, plus one-click **Open in Wiki** and **Drop In** buttons.
+
+### Drawing Tools, Cartography Stamps, Map Labels & Stylus Support
 Atlas locks neatly to your viewport height so the bottom drawing dock never scrolls off-screen, and your zoom and pan stay right where you left them when switching tools (only fitting to screen when you switch maps).
 
-**The 7 Bottom Dock Tools:**
-- **Browse:** Drag to pan the map; click a pin to inspect/edit it; click any drawn stroke, route, region, or ruler to open the **Selected Stroke Pill** (add/edit a text label or delete the stroke). When a **Route**, **Region**, or **Ruler** is selected in **Browse**, white corner dots appear so you can drag corners to reshape it!
+**The 9 Bottom Dock Tools:**
+- **Browse:** Drag to pan the map; click a pin to inspect/edit it; click a **Region** to open its **Region Card**; click a **Stamp** or **Label** to edit its size, color, tilt, zoom tier, or text—and drag it to reposition; click any drawn stroke, route, or ruler to open the **Selected Stroke Pill** (add/edit a text label or delete the stroke). When a **Route**, **Region**, or **Ruler** is selected in **Browse**, white corner dots appear so you can drag corners to reshape it!
 - **Pin:** Tap or click to drop a new map pin.
+- **Stamp:** Drop crisp, flat vector symbols on the **Annotations** layer without cluttering your Wiki—choose from **12 stamps** (*Mountain*, *Peaks*, *Volcano*, *Pine Forest*, *Deciduous Forest*, *Walled City*, *Town*, *Castle*, *Ruins*, *Port*, *Compass Rose*, *Danger*), **Size** (`S / M / L`), **7 cartography colors**, and **Zoom Tier**.
+- **Label:** Place toggleable cartographic text directly on the **Annotations** layer with **3 typography presets**—**Ocean / Sea** (wide-tracked italic), **Region / Empire** (wide-tracked uppercase serif), and **Settlement / Landmark** (crisp serif)—plus **Size** (`S / M / L`), **Color**, optional **Tilt** angle, and **Zoom Tier**.
 - **Draw:** Smooth freehand sketching (supports stylus pressure on pens).
 - **Route:** Multi-point line tool for roads, borders, rivers, and sea lanes.
 - **Region:** Enclosed, filled area for kingdoms, forests, or territories. Switch between **Corners** mode (crisp point-by-point or drag-and-release segments with white corner dots) and **Freeform** mode (draw a smooth loop that closes and fills automatically on release), and pick fill opacity (`15%`, `30%`, or `45%`).
 - **Ruler:** Multi-point measurement tool that shows live distance at the top of the canvas as you draw, and saves a dashed line with a midpoint distance badge (plus any custom label you add in Browse mode).
-- **Eraser:** Tap or swipe across **Draw**, **Route**, or **Ruler** lines to erase them quickly. **Regions** are protected from accidental eraser swipes—delete Regions in **Browse** mode or via **Clear**.
+- **Eraser:** Tap or swipe across **Draw**, **Route**, **Ruler**, **Stamp**, or **Label** marks to erase them quickly. **Regions** are protected from accidental eraser swipes—delete Regions in **Browse** mode or via **Clear**.
 
 **Style Strip & Finishing Multi-Point Shapes:**
 - While **Draw**, **Route**, **Region**, or **Ruler** is active, a floating strip above the dock lets you pick from **7 cartography colors**, **3 line widths** (`2px`, `4px`, `7px`), Region mode/opacity, and **Pen only**.

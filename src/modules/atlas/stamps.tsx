@@ -1,0 +1,224 @@
+import React from 'react';
+import type { LabelPreset, StampKind, StampSize, ZoomTier } from './atlasMetadata';
+
+export interface StampDef {
+  id: StampKind;
+  label: string;
+  defaultZoomTier: ZoomTier;
+}
+
+export const STAMP_DEFS: readonly StampDef[] = [
+  { id: 'mountain', label: 'Mountain', defaultZoomTier: 'world' },
+  { id: 'peaks', label: 'Peaks', defaultZoomTier: 'world' },
+  { id: 'volcano', label: 'Volcano', defaultZoomTier: 'world' },
+  { id: 'forest-pine', label: 'Pine Forest', defaultZoomTier: 'region' },
+  { id: 'forest-deciduous', label: 'Deciduous Forest', defaultZoomTier: 'region' },
+  { id: 'city-walled', label: 'Walled City', defaultZoomTier: 'region' },
+  { id: 'town', label: 'Town', defaultZoomTier: 'local' },
+  { id: 'castle', label: 'Castle', defaultZoomTier: 'region' },
+  { id: 'ruins', label: 'Ruins', defaultZoomTier: 'local' },
+  { id: 'port', label: 'Port', defaultZoomTier: 'region' },
+  { id: 'compass-rose', label: 'Compass Rose', defaultZoomTier: 'always' },
+  { id: 'danger', label: 'Danger', defaultZoomTier: 'region' },
+];
+
+export const STAMP_KINDS: readonly StampKind[] = STAMP_DEFS.map((d) => d.id);
+
+export const STAMP_SIZE_PX: Readonly<Record<StampSize, number>> = {
+  s: 22,
+  m: 32,
+  l: 46,
+};
+
+export interface LabelPresetDef {
+  id: LabelPreset;
+  label: string;
+  shortLabel: string;
+  defaultZoomTier: ZoomTier;
+  italic: boolean;
+  uppercase: boolean;
+  letterSpacing: string;
+  fontWeight: number;
+}
+
+export const LABEL_PRESETS: readonly LabelPresetDef[] = [
+  {
+    id: 'ocean',
+    label: 'Ocean / Sea',
+    shortLabel: 'Ocean',
+    defaultZoomTier: 'world',
+    italic: true,
+    uppercase: false,
+    letterSpacing: '0.18em',
+    fontWeight: 500,
+  },
+  {
+    id: 'region',
+    label: 'Region / Empire',
+    shortLabel: 'Region',
+    defaultZoomTier: 'world',
+    italic: false,
+    uppercase: true,
+    letterSpacing: '0.22em',
+    fontWeight: 600,
+  },
+  {
+    id: 'settlement',
+    label: 'Settlement / Landmark',
+    shortLabel: 'Place',
+    defaultZoomTier: 'local',
+    italic: false,
+    uppercase: false,
+    letterSpacing: '0.03em',
+    fontWeight: 600,
+  },
+];
+
+export const LABEL_SIZE_PX: Readonly<Record<StampSize, number>> = {
+  s: 14,
+  m: 22,
+  l: 34,
+};
+
+export function getLabelPresetDef(preset: LabelPreset | undefined): LabelPresetDef {
+  return LABEL_PRESETS.find((p) => p.id === preset) ?? LABEL_PRESETS[2]!;
+}
+
+export function getStampDef(kind: StampKind | undefined): StampDef {
+  return STAMP_DEFS.find((d) => d.id === kind) ?? STAMP_DEFS[0]!;
+}
+
+/**
+ * Pure SVG vector glyph (24x24 viewBox) for flat cartography stamps.
+ * Renders as a `<g>` so it can be embedded directly inside the map SVG overlay.
+ */
+export function StampGlyphPaths({ kind }: { kind: StampKind }): React.JSX.Element {
+  switch (kind) {
+    case 'mountain':
+      return (
+        <g fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2 19 L11.5 5 L22 19 Z" fill="currentColor" fillOpacity={0.14} />
+          <path d="M11.5 5 L13.5 11 L10 13.5 L12.5 16.5 L10.5 19" />
+          <path d="M8.5 9.5 L11.5 11.2 L14.5 9.5" />
+        </g>
+      );
+    case 'peaks':
+      return (
+        <g fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M1.5 19 L7.5 9.5 L12.5 19" fill="currentColor" fillOpacity={0.12} />
+          <path d="M11.5 19 L16.5 9 L22.5 19" fill="currentColor" fillOpacity={0.12} />
+          <path d="M6.5 19 L12 5 L17.5 19 Z" fill="currentColor" fillOpacity={0.2} />
+          <path d="M12 5 L13.5 11 L10.5 13.5" />
+        </g>
+      );
+    case 'volcano':
+      return (
+        <g fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2.5 20 L9 9 L15 9 L21.5 20 Z" fill="currentColor" fillOpacity={0.18} />
+          <path d="M9.2 9 Q12 10.6 14.8 9" />
+          <path d="M10.2 6.6 Q9.5 4.5 11.5 3.6 Q13.8 2.8 14.2 5" />
+          <path d="M14.5 6.8 Q16.2 5.4 17 4" />
+        </g>
+      );
+    case 'forest-pine':
+      return (
+        <g fill="currentColor" fillOpacity={0.22} stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M7.5 5 L3.5 11.5 H11.5 Z" />
+          <path d="M7.5 9.5 L2.8 16 H12.2 Z" />
+          <path d="M7.5 16 V19.5" fill="none" />
+          <path d="M16 4 L12.5 10 H19.5 Z" />
+          <path d="M16 8.5 L11.5 15.5 H20.5 Z" />
+          <path d="M16 15.5 V19.5" fill="none" />
+        </g>
+      );
+    case 'forest-deciduous':
+      return (
+        <g fill="currentColor" fillOpacity={0.2} stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
+          <circle cx={8} cy={10.5} r={4.5} />
+          <path d="M8 15 V19.5" fill="none" />
+          <circle cx={15.5} cy={9.5} r={5} />
+          <path d="M15.5 14.5 V19.5" fill="none" />
+        </g>
+      );
+    case 'city-walled':
+      return (
+        <g fill="currentColor" fillOpacity={0.18} stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 19 V11 H6 V13 H9 V11 H15 V13 H18 V11 H21 V19 Z" />
+          <path d="M10.5 19 V15.5 A1.5 1.5 0 0 1 13.5 15.5 V19" fill="none" />
+          <path d="M8 11 V6.5 L12 4 L16 6.5 V11" />
+          <path d="M12 4 V2" fill="none" />
+        </g>
+      );
+    case 'town':
+      return (
+        <g fill="currentColor" fillOpacity={0.2} stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 18.5 V12.5 L7.5 9 L12 12.5 V18.5 Z" />
+          <path d="M12.5 18.5 V10.5 L17 7 L21 10.5 V18.5 Z" />
+          <path d="M6.5 18.5 V15.5 H8.5 V18.5" fill="none" />
+          <path d="M16 18.5 V14.5 H18 V18.5" fill="none" />
+        </g>
+      );
+    case 'castle':
+      return (
+        <g fill="currentColor" fillOpacity={0.2} stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 20 V8 H6.5 V10 H8.5 V8 H11 V5 H13 V8 H15.5 V10 H17.5 V8 H20 V20 Z" />
+          <path d="M10 20 V15.5 A2 2 0 0 1 14 15.5 V20" fill="none" />
+          <path d="M12 5 V2.5 L15 3.6 L12 4.7" fill="currentColor" />
+        </g>
+      );
+    case 'ruins':
+      return (
+        <g fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 19 H21" />
+          <path d="M6 19 V8 L8.5 10 V19" fill="currentColor" fillOpacity={0.18} />
+          <path d="M11 19 V12 L13 13.5 V19" fill="currentColor" fillOpacity={0.18} />
+          <path d="M16 19 V6 L18 7.5 V19" fill="currentColor" fillOpacity={0.18} />
+          <path d="M5 7.5 H10" />
+          <path d="M14.5 10.5 L19 9" />
+        </g>
+      );
+    case 'port':
+      return (
+        <g fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+          <circle cx={12} cy={5.5} r={2} />
+          <path d="M12 7.5 V19.5" />
+          <path d="M8 10.5 H16" />
+          <path d="M5.5 14 A6.5 6.5 0 0 0 18.5 14" />
+          <path d="M4 14.5 L5.5 13 L7 14.5" />
+          <path d="M17 14.5 L18.5 13 L20 14.5" />
+        </g>
+      );
+    case 'compass-rose':
+      return (
+        <g fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+          <circle cx={12} cy={12} r={8.2} strokeOpacity={0.55} />
+          <path d="M12 2 L14.4 9.6 L22 12 L14.4 14.4 L12 22 L9.6 14.4 L2 12 L9.6 9.6 Z" fill="currentColor" fillOpacity={0.16} />
+          <path d="M12 2 L14.4 9.6 L12 12 Z" fill="currentColor" fillOpacity={0.55} />
+          <path d="M12 22 L9.6 14.4 L12 12 Z" fill="currentColor" fillOpacity={0.55} />
+          <circle cx={12} cy={12} r={1.4} fill="currentColor" />
+        </g>
+      );
+    case 'danger':
+      return (
+        <g fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 3 L21 19 H3 Z" fill="currentColor" fillOpacity={0.16} />
+          <path d="M12 9.2 V13.6" />
+          <circle cx={12} cy={16.5} r={0.9} fill="currentColor" />
+        </g>
+      );
+  }
+}
+
+export function StampIcon({
+  kind,
+  className = 'h-4 w-4',
+}: {
+  kind: StampKind;
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <StampGlyphPaths kind={kind} />
+    </svg>
+  );
+}

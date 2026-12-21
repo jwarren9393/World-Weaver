@@ -37,7 +37,8 @@
 - [x] Optional AI map generation from scratch (multi-provider text-to-image via NanoGPT or OpenRouter) & Sketch-to-Map / procedural AI polish (10 style presets, Text-Free default toggle omitting map title & world name, pin guide dots, fullscreen pan/zoom preview lightbox)
 - [x] Pan/zoom canvas + Pointer Events API stylus drawing (Pin, Freehand, Polyline, Polygon, Travel Ruler)
 - [x] Nested maps with breadcrumbs
-- [x] Layer toggles + Era filters
+- [x] Layer toggles + Era filters + Quick one-tap layer peeling chips
+- [x] Azgaar-style polish (Phase B): zoom-tiered pins/labels (`always`/`world`/`region`/`local` + Auto/All toggle), pin hover tooltips, Wiki-linked Region Cards, 12 flat SVG cartography stamps & 3 map label typography presets
 - [ ] Map-aware AI Lenses (all via reviewable Proposals)
 
 ## Phase 3 — The Chronicle, Branching & Relations `[CORE PLUMBING]` ✅

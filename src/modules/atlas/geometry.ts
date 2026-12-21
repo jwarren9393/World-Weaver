@@ -396,6 +396,8 @@ export function defaultLayerKindForTool(tool: AtlasTool): MapLayerKind | null {
     case 'ruler':
       return 'routes';
     case 'freehand':
+    case 'stamp':
+    case 'label':
       return 'annotations';
     case 'select':
     case 'eraser':

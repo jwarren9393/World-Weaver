@@ -3,6 +3,7 @@ import { BookOpen, CornerDownRight, Feather, ScrollText, Trash2, X } from 'lucid
 import type { EntityRecord } from '../entities';
 import { Button } from '../../shared';
 import { PinIcon } from './PinIcon';
+import { ZOOM_TIER_LABELS, ZOOM_TIERS, type ZoomTier } from './atlasMetadata';
 import {
   PIN_ICONS,
   type MapLayerRecord,
@@ -13,11 +14,12 @@ import {
 
 export interface PinPopoverProps {
   pin: MapPinRecord;
+  zoomTier?: ZoomTier;
   layers: readonly MapLayerRecord[];
   entities: readonly EntityRecord[];
   maps: readonly MapRecord[];
   onClose: () => void;
-  onSave: (pinId: string, patch: UpdateMapPinInput) => Promise<void>;
+  onSave: (pinId: string, patch: UpdateMapPinInput, zoomTier: ZoomTier) => Promise<void>;
   onDelete: (pinId: string) => Promise<void>;
   onOpenEntity: (entityId: string) => void;
   onOpenChildMap: (mapId: string) => void;
@@ -27,6 +29,7 @@ export interface PinPopoverProps {
 
 export function PinPopover({
   pin,
+  zoomTier: initialZoomTier = 'always',
   layers,
   entities,
   maps,
@@ -41,6 +44,7 @@ export function PinPopover({
   const [label, setLabel] = useState(pin.label);
   const [icon, setIcon] = useState(pin.icon);
   const [layerId, setLayerId] = useState(pin.layerId);
+  const [zoomTier, setZoomTier] = useState<ZoomTier>(initialZoomTier);
   const resolvedLinkedEntity = pin.entityId
     ? entities.find((ent) => ent.id === pin.entityId || ent.overridesEntityId === pin.entityId) ?? null
     : null;
@@ -61,11 +65,12 @@ export function PinPopover({
     setLabel(pin.label);
     setIcon(pin.icon);
     setLayerId(pin.layerId);
+    setZoomTier(initialZoomTier);
     setEntityId(canonicalPinEntityId);
     setLinkedChildMapId(pin.linkedChildMapId ?? '');
     setValidFromStr(pin.validFromOrder !== null ? String(pin.validFromOrder) : '');
     setValidToStr(pin.validToOrder !== null ? String(pin.validToOrder) : '');
-  }, [pin, canonicalPinEntityId]);
+  }, [pin, canonicalPinEntityId, initialZoomTier]);
 
   const pinLayers = layers.filter((l) => l.kind === 'pins');
   const layerChoices = pinLayers.length > 0 ? pinLayers : layers;
@@ -82,15 +87,19 @@ export function PinPopover({
     e.preventDefault();
     setSaving(true);
     try {
-      await onSave(pin.id, {
-        label: label.trim(),
-        icon,
-        layerId,
-        entityId: entityId || null,
-        linkedChildMapId: linkedChildMapId || null,
-        validFromOrder: parseOptionalOrder(validFromStr),
-        validToOrder: parseOptionalOrder(validToStr),
-      });
+      await onSave(
+        pin.id,
+        {
+          label: label.trim(),
+          icon,
+          layerId,
+          entityId: entityId || null,
+          linkedChildMapId: linkedChildMapId || null,
+          validFromOrder: parseOptionalOrder(validFromStr),
+          validToOrder: parseOptionalOrder(validToStr),
+        },
+        zoomTier,
+      );
     } finally {
       setSaving(false);
     }
@@ -188,6 +197,26 @@ export function PinPopover({
                 }`}
               >
                 <PinIcon name={iconName} className="h-3.5 w-3.5" />
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block font-medium text-[var(--ww-text-muted)]">Zoom Tier</label>
+          <div className="grid grid-cols-4 gap-1">
+            {ZOOM_TIERS.map((tier) => (
+              <button
+                key={tier}
+                type="button"
+                onClick={() => setZoomTier(tier)}
+                className={`rounded-lg border px-1.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                  zoomTier === tier
+                    ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
+                    : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                }`}
+              >
+                {ZOOM_TIER_LABELS[tier]}
               </button>
             ))}
           </div>

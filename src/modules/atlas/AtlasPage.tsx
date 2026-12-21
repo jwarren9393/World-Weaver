@@ -18,7 +18,9 @@ import {
   Ruler,
   Settings2,
   Sparkles,
+  Stamp,
   Trash2,
+  Type,
   Undo2,
   X,
   ZoomIn,
@@ -28,6 +30,25 @@ import { getMediaAsset, listEntities, type EntityRecord } from '../entities';
 import { useWorld } from '../worlds';
 import { Badge, Button, Card } from '../../shared';
 import { AtlasCanvas, type AtlasCanvasHandle } from './AtlasCanvas';
+import {
+  createEmptyOverlayMeta,
+  getPinMeta,
+  getStrokeMeta,
+  loadMapOverlayMeta,
+  removePinMeta,
+  removeStrokeMeta,
+  saveMapOverlayMeta,
+  setPinMeta,
+  setStrokeMeta,
+  ZOOM_TIER_LABELS,
+  ZOOM_TIERS,
+  type LabelPreset,
+  type MapOverlayMetadata,
+  type StampKind,
+  type StampSize,
+  type StrokeOverlayMeta,
+  type ZoomTier,
+} from './atlasMetadata';
 import {
   buildMapBreadcrumbs,
   computePathDistance,
@@ -44,8 +65,16 @@ import {
   saveMapTerrainRecipe,
   type TerrainRecipe,
 } from './proceduralTerrain';
+import { RegionCardPopover } from './RegionCardPopover';
 import { RenderSketchModal } from './RenderSketchModal';
 import type { MapGenerationMode } from './sketchRender';
+import {
+  getLabelPresetDef,
+  getStampDef,
+  LABEL_PRESETS,
+  STAMP_DEFS,
+  StampIcon,
+} from './stamps';
 import { TerrainStudioModal } from './TerrainStudioModal';
 import {
   createMap,
@@ -126,6 +155,11 @@ export function AtlasPage(): React.JSX.Element {
   const [eras, setEras] = useState<AtlasEraRecord[]>([]);
   const [entities, setEntities] = useState<EntityRecord[]>([]);
   const [baseMediaOpfsPath, setBaseMediaOpfsPath] = useState<string | null>(null);
+  const [overlayMeta, setOverlayMeta] = useState<MapOverlayMetadata>(() => createEmptyOverlayMeta());
+  const overlayMetaRef = useRef<MapOverlayMetadata>(overlayMeta);
+  useEffect(() => {
+    overlayMetaRef.current = overlayMeta;
+  }, [overlayMeta]);
 
   const [tool, setTool] = useState<AtlasTool>('select');
   const [regionMode, setRegionMode] = useState<'corners' | 'freeform'>('corners');
@@ -133,6 +167,16 @@ export function AtlasPage(): React.JSX.Element {
   const [strokeColor, setStrokeColor] = useState<string>(CARTOGRAPHY_COLORS[0]);
   const [strokeWidth, setStrokeWidth] = useState<number>(3);
   const [fillOpacity, setFillOpacity] = useState<number>(0.2);
+
+  // Phase B: Zoom tiers, Stamps, Labels
+  const [showAllZoomTiers, setShowAllZoomTiers] = useState(false);
+  const [activeStampKind, setActiveStampKind] = useState<StampKind>('mountain');
+  const [activeStampSize, setActiveStampSize] = useState<StampSize>('m');
+  const [activeStampZoomTier, setActiveStampZoomTier] = useState<ZoomTier>('world');
+  const [activeLabelPreset, setActiveLabelPreset] = useState<LabelPreset>('region');
+  const [activeLabelSize, setActiveLabelSize] = useState<StampSize>('m');
+  const [activeLabelRotation, setActiveLabelRotation] = useState<number>(0);
+  const [activeLabelZoomTier, setActiveLabelZoomTier] = useState<ZoomTier>('world');
 
   const [layerOverrides, setLayerOverrides] = useState<Record<string, boolean>>({});
   const [activeEraId, setActiveEraId] = useState<string | null>(null);
@@ -258,6 +302,9 @@ export function AtlasPage(): React.JSX.Element {
       setStrokes([]);
       setBaseMediaOpfsPath(null);
       setActiveMapTerrainRecipe(null);
+      const empty = createEmptyOverlayMeta();
+      overlayMetaRef.current = empty;
+      setOverlayMeta(empty);
       return;
     }
 
@@ -271,13 +318,16 @@ export function AtlasPage(): React.JSX.Element {
       listMapStrokes(activeMap.id, activeBranch.id),
       activeMap.baseMediaId ? getMediaAsset(activeMap.baseMediaId) : Promise.resolve(null),
       loadMapTerrainRecipe(activeMap.id),
-    ]).then(([mapLayers, mapPins, mapStrokes, media, savedRecipe]) => {
+      loadMapOverlayMeta(activeMap.id),
+    ]).then(([mapLayers, mapPins, mapStrokes, media, savedRecipe, savedMeta]) => {
       if (cancelled) return;
       setLayers(mapLayers);
       setPins(mapPins);
       setStrokes(mapStrokes);
       setBaseMediaOpfsPath(media?.opfsPath ?? null);
       setActiveMapTerrainRecipe(savedRecipe);
+      overlayMetaRef.current = savedMeta;
+      setOverlayMeta(savedMeta);
 
       if (requestedPinId) {
         const target = mapPins.find(
@@ -342,6 +392,56 @@ export function AtlasPage(): React.JSX.Element {
   const selectedStroke = useMemo(
     () => strokes.find((s) => s.id === selectedStrokeId) ?? null,
     [strokes, selectedStrokeId],
+  );
+
+  const selectedStrokeMeta = useMemo(
+    () =>
+      selectedStroke
+        ? getStrokeMeta(overlayMeta, selectedStroke.id, selectedStroke.overridesStrokeId)
+        : undefined,
+    [overlayMeta, selectedStroke],
+  );
+
+  const entitiesById = useMemo(() => {
+    const map = new Map<string, EntityRecord>();
+    for (const ent of entities) {
+      map.set(ent.id, ent);
+      if (ent.overridesEntityId) {
+        map.set(ent.overridesEntityId, ent);
+      }
+    }
+    return map;
+  }, [entities]);
+
+  const persistOverlayMeta = useCallback(
+    async (next: MapOverlayMetadata) => {
+      if (!activeMap) return;
+      overlayMetaRef.current = next;
+      setOverlayMeta(next);
+      await saveMapOverlayMeta(activeMap.id, next);
+    },
+    [activeMap],
+  );
+
+  const handleUpdateStrokeMeta = useCallback(
+    async (strokeId: string, patch: StrokeOverlayMeta) => {
+      const next = setStrokeMeta(overlayMetaRef.current, strokeId, patch);
+      await persistOverlayMeta(next);
+    },
+    [persistOverlayMeta],
+  );
+
+  const handleUpdateStrokeColor = useCallback(
+    async (strokeId: string, color: string) => {
+      const updated = await updateMapStroke(strokeId, { color }, activeBranch?.id);
+      if (updated) {
+        setStrokes((prev) => prev.map((s) => (s.id === strokeId ? updated : s)));
+        if (selectedStrokeId === strokeId && updated.id !== strokeId) {
+          setSelectedStrokeId(updated.id);
+        }
+      }
+    },
+    [activeBranch?.id, selectedStrokeId],
   );
 
   useEffect(() => {
@@ -439,8 +539,95 @@ export function AtlasPage(): React.JSX.Element {
       setStrokes((prev) => prev.filter((s) => s.id !== strokeId));
       setUndoHistory((prev) => prev.filter((u) => !(u.kind === 'stroke' && u.id === strokeId)));
       if (selectedStrokeId === strokeId) setSelectedStrokeId(null);
+      if (strokeId in overlayMetaRef.current.strokes) {
+        await persistOverlayMeta(removeStrokeMeta(overlayMetaRef.current, strokeId));
+      }
     },
-    [activeBranch?.id, selectedStrokeId],
+    [activeBranch?.id, persistOverlayMeta, selectedStrokeId],
+  );
+
+  const handlePlaceStamp = useCallback(
+    async (xNorm: number, yNorm: number) => {
+      if (!activeMap || !activeBranch) return;
+      const layer = await ensureLayerForTool('stamp');
+      if (!layer) return;
+
+      const created = await createMapStroke({
+        mapId: activeMap.id,
+        layerId: layer.id,
+        branchId: activeBranch.id,
+        tool: 'freehand',
+        color: strokeColor,
+        strokeWidth: 2,
+        fillOpacity: 0,
+        points: [{ x: xNorm, y: yNorm }],
+        label: getStampDef(activeStampKind).label,
+      });
+      setStrokes((prev) => [...prev, created]);
+      setUndoHistory((prev) => [...prev, { kind: 'stroke', id: created.id }]);
+      const nextMeta = setStrokeMeta(overlayMetaRef.current, created.id, {
+        kind: 'stamp',
+        stampKind: activeStampKind,
+        stampSize: activeStampSize,
+        zoomTier: activeStampZoomTier,
+      });
+      await persistOverlayMeta(nextMeta);
+    },
+    [
+      activeMap,
+      activeBranch,
+      ensureLayerForTool,
+      strokeColor,
+      activeStampKind,
+      activeStampSize,
+      activeStampZoomTier,
+      persistOverlayMeta,
+    ],
+  );
+
+  const handlePlaceLabel = useCallback(
+    async (xNorm: number, yNorm: number) => {
+      if (!activeMap || !activeBranch) return;
+      const layer = await ensureLayerForTool('label');
+      if (!layer) return;
+
+      const presetDef = getLabelPresetDef(activeLabelPreset);
+      const created = await createMapStroke({
+        mapId: activeMap.id,
+        layerId: layer.id,
+        branchId: activeBranch.id,
+        tool: 'freehand',
+        color: strokeColor,
+        strokeWidth: 2,
+        fillOpacity: 0,
+        points: [{ x: xNorm, y: yNorm }],
+        label: presetDef.id === 'ocean' ? 'Sea Name' : presetDef.id === 'region' ? 'Realm Name' : 'Place Name',
+      });
+      setStrokes((prev) => [...prev, created]);
+      setUndoHistory((prev) => [...prev, { kind: 'stroke', id: created.id }]);
+      const nextMeta = setStrokeMeta(overlayMetaRef.current, created.id, {
+        kind: 'label',
+        labelPreset: activeLabelPreset,
+        labelSize: activeLabelSize,
+        labelRotation: activeLabelRotation,
+        zoomTier: activeLabelZoomTier,
+      });
+      await persistOverlayMeta(nextMeta);
+      setSelectedPinId(null);
+      setSelectedStrokeId(created.id);
+      setTool('select');
+    },
+    [
+      activeMap,
+      activeBranch,
+      ensureLayerForTool,
+      strokeColor,
+      activeLabelPreset,
+      activeLabelSize,
+      activeLabelRotation,
+      activeLabelZoomTier,
+      persistOverlayMeta,
+    ],
   );
 
   const handleClearCanvas = useCallback(async () => {
@@ -489,12 +676,18 @@ export function AtlasPage(): React.JSX.Element {
       await deleteMapPin(last.id, activeBranch?.id);
       setPins((prev) => prev.filter((p) => p.id !== last.id));
       if (selectedPinId === last.id) setSelectedPinId(null);
+      if (last.id in overlayMetaRef.current.pins) {
+        await persistOverlayMeta(removePinMeta(overlayMetaRef.current, last.id));
+      }
       return;
     }
     await deleteMapStroke(last.id, activeBranch?.id);
     setStrokes((prev) => prev.filter((s) => s.id !== last.id));
     if (selectedStrokeId === last.id) setSelectedStrokeId(null);
-  }, [isDraftingPoints, undoHistory, activeBranch?.id, selectedPinId, selectedStrokeId]);
+    if (last.id in overlayMetaRef.current.strokes) {
+      await persistOverlayMeta(removeStrokeMeta(overlayMetaRef.current, last.id));
+    }
+  }, [isDraftingPoints, undoHistory, activeBranch?.id, persistOverlayMeta, selectedPinId, selectedStrokeId]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -512,13 +705,15 @@ export function AtlasPage(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [canUndo, handleUndo]);
 
-  const handleSavePin = async (pinId: string, patch: UpdateMapPinInput) => {
+  const handleSavePin = async (pinId: string, patch: UpdateMapPinInput, zoomTier: ZoomTier) => {
     const updated = await updateMapPin(pinId, patch, activeBranch?.id);
     if (updated) {
       setPins((prev) => prev.map((p) => (p.id === pinId ? updated : p)));
       if (selectedPinId === pinId && updated.id !== pinId) {
         setSelectedPinId(updated.id);
       }
+      const nextMeta = setPinMeta(overlayMetaRef.current, updated.id, { zoomTier });
+      await persistOverlayMeta(nextMeta);
     }
   };
 
@@ -527,6 +722,9 @@ export function AtlasPage(): React.JSX.Element {
     setPins((prev) => prev.filter((p) => p.id !== pinId));
     setUndoHistory((prev) => prev.filter((u) => !(u.kind === 'pin' && u.id === pinId)));
     if (selectedPinId === pinId) setSelectedPinId(null);
+    if (pinId in overlayMetaRef.current.pins) {
+      await persistOverlayMeta(removePinMeta(overlayMetaRef.current, pinId));
+    }
   };
 
   const handleOpenPinTarget = (pin: MapPinRecord) => {
@@ -539,31 +737,38 @@ export function AtlasPage(): React.JSX.Element {
     }
   };
 
-  const handleSaveStrokeLabel = async () => {
-    if (!selectedStroke) return;
-    const trimmed = strokeLabelDraft.trim();
-    if (trimmed === selectedStroke.label) return;
-    const prevId = selectedStroke.id;
-    const updated = await updateMapStroke(
-      prevId,
-      { label: trimmed },
-      activeBranch?.id,
-    );
+  const handleSaveStrokeLabelById = async (strokeId: string, rawLabel: string) => {
+    const target = strokes.find((s) => s.id === strokeId);
+    if (!target) return;
+    const trimmed = rawLabel.trim();
+    if (trimmed === target.label) return;
+    const updated = await updateMapStroke(strokeId, { label: trimmed }, activeBranch?.id);
     if (updated) {
-      setStrokes((prev) => prev.map((s) => (s.id === prevId ? updated : s)));
-      if (selectedStrokeId === prevId && updated.id !== prevId) {
+      setStrokes((prev) => prev.map((s) => (s.id === strokeId ? updated : s)));
+      if (selectedStrokeId === strokeId && updated.id !== strokeId) {
         setSelectedStrokeId(updated.id);
       }
     }
   };
 
-  const handleDeleteSelectedStroke = async () => {
+  const handleSaveStrokeLabel = async () => {
     if (!selectedStroke) return;
-    const id = selectedStroke.id;
+    await handleSaveStrokeLabelById(selectedStroke.id, strokeLabelDraft);
+  };
+
+  const handleDeleteStrokeById = async (id: string) => {
     await deleteMapStroke(id, activeBranch?.id);
     setStrokes((prev) => prev.filter((s) => s.id !== id));
     setUndoHistory((prev) => prev.filter((u) => !(u.kind === 'stroke' && u.id === id)));
-    setSelectedStrokeId(null);
+    if (selectedStrokeId === id) setSelectedStrokeId(null);
+    if (id in overlayMetaRef.current.strokes) {
+      await persistOverlayMeta(removeStrokeMeta(overlayMetaRef.current, id));
+    }
+  };
+
+  const handleDeleteSelectedStroke = async () => {
+    if (!selectedStroke) return;
+    await handleDeleteStrokeById(selectedStroke.id);
   };
 
   const handleAddLayer = async (e: React.FormEvent) => {
@@ -915,6 +1120,36 @@ export function AtlasPage(): React.JSX.Element {
                   </button>
                 </div>
 
+                <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--ww-border)] pb-2.5">
+                  <span className="text-[11px] font-medium text-[var(--ww-text-muted)]">
+                    Zoom Visibility
+                  </span>
+                  <div className="flex rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] p-0.5 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => setShowAllZoomTiers(false)}
+                      className={`rounded-md px-2 py-0.5 font-medium cursor-pointer ${
+                        !showAllZoomTiers
+                          ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                          : 'text-[var(--ww-text-muted)]'
+                      }`}
+                    >
+                      Auto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllZoomTiers(true)}
+                      className={`rounded-md px-2 py-0.5 font-medium cursor-pointer ${
+                        showAllZoomTiers
+                          ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                          : 'text-[var(--ww-text-muted)]'
+                      }`}
+                    >
+                      All Tiers
+                    </button>
+                  </div>
+                </div>
+
                 {eras.length > 0 && (
                   <div className="mb-3 border-b border-[var(--ww-border)] pb-2.5">
                     <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
@@ -963,7 +1198,37 @@ export function AtlasPage(): React.JSX.Element {
                           </span>
                         </button>
 
-                        {eras.length > 0 && (
+                        <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--ww-border)] pb-2.5">
+                  <span className="text-[11px] font-medium text-[var(--ww-text-muted)]">
+                    Zoom Visibility
+                  </span>
+                  <div className="flex rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] p-0.5 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => setShowAllZoomTiers(false)}
+                      className={`rounded-md px-2 py-0.5 font-medium cursor-pointer ${
+                        !showAllZoomTiers
+                          ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                          : 'text-[var(--ww-text-muted)]'
+                      }`}
+                    >
+                      Auto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllZoomTiers(true)}
+                      className={`rounded-md px-2 py-0.5 font-medium cursor-pointer ${
+                        showAllZoomTiers
+                          ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                          : 'text-[var(--ww-text-muted)]'
+                      }`}
+                    >
+                      All Tiers
+                    </button>
+                  </div>
+                </div>
+
+                {eras.length > 0 && (
                           <select
                             aria-label={`Era filter for ${layer.name}`}
                             value={layer.eraFilterId ?? ''}
@@ -1157,6 +1422,55 @@ export function AtlasPage(): React.JSX.Element {
         </div>
       </div>
 
+      {/* Quick One-Tap Layer Peeling Strip */}
+      <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-0.5 pb-0.5 [scrollbar-width:none]">
+        {layers.map((layer) => {
+          const isShown = layerOverrides[layer.id] ?? layer.visibleDefault;
+          return (
+            <button
+              key={layer.id}
+              type="button"
+              onClick={() =>
+                setLayerOverrides((prev) => ({
+                  ...prev,
+                  [layer.id]: !isShown,
+                }))
+              }
+              title={isShown ? `Hide ${layer.name} layer` : `Show ${layer.name} layer`}
+              className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                isShown
+                  ? 'border-[var(--ww-accent)]/40 bg-[var(--ww-surface)] text-[var(--ww-text)] hover:border-[var(--ww-accent)]'
+                  : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] line-through opacity-70 hover:opacity-100'
+              }`}
+            >
+              {isShown ? (
+                <Eye className="h-3 w-3 text-[var(--ww-accent)]" />
+              ) : (
+                <EyeOff className="h-3 w-3" />
+              )}
+              <span>{layer.name}</span>
+            </button>
+          );
+        })}
+        <span className="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--ww-border)]" />
+        <button
+          type="button"
+          onClick={() => setShowAllZoomTiers((prev) => !prev)}
+          title={
+            showAllZoomTiers
+              ? 'Showing all zoom tiers — click to switch to Auto Zoom Tiers'
+              : 'Auto-hiding detailed pins & labels when zoomed out — click to show all'
+          }
+          className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+            showAllZoomTiers
+              ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
+              : 'border-[var(--ww-border)] bg-[var(--ww-surface)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+          }`}
+        >
+          <span>{showAllZoomTiers ? 'All Tiers' : 'Auto Zoom'}</span>
+        </button>
+      </div>
+
       {/* Interactive Cartographic Canvas */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <AtlasCanvas
@@ -1165,6 +1479,9 @@ export function AtlasPage(): React.JSX.Element {
           baseMediaOpfsPath={baseMediaOpfsPath}
           pins={visiblePins}
           strokes={visibleStrokes}
+          entitiesById={entitiesById}
+          overlayMeta={overlayMeta}
+          showAllZoomTiers={showAllZoomTiers}
           tool={tool}
           regionMode={regionMode}
           penOnly={penOnly}
@@ -1177,6 +1494,8 @@ export function AtlasPage(): React.JSX.Element {
           onOpenPinTarget={handleOpenPinTarget}
           onSelectStroke={setSelectedStrokeId}
           onPlacePin={(xNorm, yNorm) => void handlePlacePin(xNorm, yNorm)}
+          onPlaceStamp={(xNorm, yNorm) => void handlePlaceStamp(xNorm, yNorm)}
+          onPlaceLabel={(xNorm, yNorm) => void handlePlaceLabel(xNorm, yNorm)}
           onCommitStroke={(t, pts) => void handleCommitStroke(t, pts)}
           onUpdateStrokePoints={(strokeId, pts) => void handleUpdateStrokePoints(strokeId, pts)}
           onEraseStroke={(strokeId) => void handleEraseStroke(strokeId)}
@@ -1188,6 +1507,7 @@ export function AtlasPage(): React.JSX.Element {
         {selectedPin && (
           <PinPopover
             pin={selectedPin}
+            zoomTier={getPinMeta(overlayMeta, selectedPin.id, selectedPin.overridesPinId)?.zoomTier ?? 'always'}
             layers={layers}
             entities={entities}
             maps={maps}
@@ -1215,10 +1535,211 @@ export function AtlasPage(): React.JSX.Element {
           />
         )}
 
+        {/* Selected Region (Polygon) Floating Wiki-Linked Card */}
+        {selectedStroke &&
+          tool === 'select' &&
+          selectedStroke.tool === 'polygon' &&
+          selectedStrokeMeta?.kind !== 'stamp' &&
+          selectedStrokeMeta?.kind !== 'label' && (
+            <RegionCardPopover
+              stroke={selectedStroke}
+              meta={selectedStrokeMeta}
+              entities={entities}
+              onClose={() => setSelectedStrokeId(null)}
+              onSaveLabel={handleSaveStrokeLabelById}
+              onUpdateMeta={handleUpdateStrokeMeta}
+              onDelete={handleDeleteStrokeById}
+              onOpenEntity={(entityId) => navigate(`/wiki?entity=${entityId}`)}
+              onDropIn={(_stroke, entity) => {
+                const params = new URLSearchParams();
+                params.set('map', activeMap.id);
+                if (entity) {
+                  params.set('entity', entity.overridesEntityId ?? entity.id);
+                }
+                if (activeDateOrder !== null) {
+                  params.set('date', String(activeDateOrder));
+                }
+                navigate(`/play?${params.toString()}`);
+              }}
+            />
+          )}
+
         {/* Bottom Floating Dock & Contextual Strip */}
         <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3">
-          {/* Selected Stroke Pill */}
-          {selectedStroke && tool === 'select' && (
+          {/* Selected Stamp Pill */}
+          {selectedStroke && tool === 'select' && selectedStrokeMeta?.kind === 'stamp' && (
+            <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur-sm">
+              <Badge tone="neutral">{getStampDef(selectedStrokeMeta.stampKind).label}</Badge>
+              <div className="flex items-center gap-0.5">
+                {(['s', 'm', 'l'] as const).map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => void handleUpdateStrokeMeta(selectedStroke.id, { stampSize: sz })}
+                    className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium uppercase cursor-pointer ${
+                      (selectedStrokeMeta.stampSize ?? 'm') === sz
+                        ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                        : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                    }`}
+                  >
+                    {sz}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1">
+                {CARTOGRAPHY_COLORS.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-label={`Color ${hex}`}
+                    onClick={() => void handleUpdateStrokeColor(selectedStroke.id, hex)}
+                    style={{ backgroundColor: hex }}
+                    className={`h-4 w-4 rounded-full border cursor-pointer ${
+                      selectedStroke.color === hex
+                        ? 'scale-110 border-[var(--ww-text)] ring-2 ring-[var(--ww-accent)]/40'
+                        : 'border-white/50'
+                    }`}
+                  />
+                ))}
+              </div>
+              <select
+                aria-label="Stamp zoom tier"
+                value={selectedStrokeMeta.zoomTier ?? 'always'}
+                onChange={(e) =>
+                  void handleUpdateStrokeMeta(selectedStroke.id, {
+                    zoomTier: e.target.value as ZoomTier,
+                  })
+                }
+                className="rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-1.5 py-0.5 text-[11px] focus:outline-none"
+              >
+                {ZOOM_TIERS.map((tier) => (
+                  <option key={tier} value={tier}>
+                    {ZOOM_TIER_LABELS[tier]}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => void handleDeleteSelectedStroke()}
+                title="Delete Stamp"
+                className="rounded-lg p-1 text-[var(--ww-danger)] hover:bg-[var(--ww-danger)]/10 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Selected Map Label Pill */}
+          {selectedStroke && tool === 'select' && selectedStrokeMeta?.kind === 'label' && (
+            <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur-sm">
+              <input
+                type="text"
+                value={strokeLabelDraft}
+                onChange={(e) => setStrokeLabelDraft(e.target.value)}
+                onBlur={() => void handleSaveStrokeLabel()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleSaveStrokeLabel();
+                }}
+                placeholder="Map label text…"
+                className="w-36 rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1 text-xs focus:border-[var(--ww-accent)] focus:outline-none"
+              />
+              <select
+                aria-label="Label style preset"
+                value={selectedStrokeMeta.labelPreset ?? 'settlement'}
+                onChange={(e) =>
+                  void handleUpdateStrokeMeta(selectedStroke.id, {
+                    labelPreset: e.target.value as LabelPreset,
+                  })
+                }
+                className="rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-1.5 py-0.5 text-[11px] focus:outline-none"
+              >
+                {LABEL_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+              <div className="flex items-center gap-0.5">
+                {(['s', 'm', 'l'] as const).map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => void handleUpdateStrokeMeta(selectedStroke.id, { labelSize: sz })}
+                    className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium uppercase cursor-pointer ${
+                      (selectedStrokeMeta.labelSize ?? 'm') === sz
+                        ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                        : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                    }`}
+                  >
+                    {sz}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1">
+                {CARTOGRAPHY_COLORS.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-label={`Color ${hex}`}
+                    onClick={() => void handleUpdateStrokeColor(selectedStroke.id, hex)}
+                    style={{ backgroundColor: hex }}
+                    className={`h-4 w-4 rounded-full border cursor-pointer ${
+                      selectedStroke.color === hex
+                        ? 'scale-110 border-[var(--ww-text)] ring-2 ring-[var(--ww-accent)]/40'
+                        : 'border-white/50'
+                    }`}
+                  />
+                ))}
+              </div>
+              <label className="flex items-center gap-1 text-[10px] text-[var(--ww-text-muted)]">
+                <span>Tilt</span>
+                <input
+                  type="range"
+                  min={-45}
+                  max={45}
+                  step={5}
+                  value={selectedStrokeMeta.labelRotation ?? 0}
+                  onChange={(e) =>
+                    void handleUpdateStrokeMeta(selectedStroke.id, {
+                      labelRotation: Number(e.target.value),
+                    })
+                  }
+                  className="w-16 accent-[var(--ww-accent)]"
+                />
+              </label>
+              <select
+                aria-label="Label zoom tier"
+                value={selectedStrokeMeta.zoomTier ?? 'always'}
+                onChange={(e) =>
+                  void handleUpdateStrokeMeta(selectedStroke.id, {
+                    zoomTier: e.target.value as ZoomTier,
+                  })
+                }
+                className="rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-1.5 py-0.5 text-[11px] focus:outline-none"
+              >
+                {ZOOM_TIERS.map((tier) => (
+                  <option key={tier} value={tier}>
+                    {ZOOM_TIER_LABELS[tier]}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => void handleDeleteSelectedStroke()}
+                title="Delete Label"
+                className="rounded-lg p-1 text-[var(--ww-danger)] hover:bg-[var(--ww-danger)]/10 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Selected Stroke Pill (Routes, Freehand, Ruler) */}
+          {selectedStroke &&
+            tool === 'select' &&
+            selectedStroke.tool !== 'polygon' &&
+            selectedStrokeMeta?.kind !== 'stamp' &&
+            selectedStrokeMeta?.kind !== 'label' && (
             <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur-sm">
               <Badge tone="neutral">{selectedStroke.tool}</Badge>
               {selectedStroke.tool === 'ruler' && (
@@ -1253,6 +1774,161 @@ export function AtlasPage(): React.JSX.Element {
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
+            </div>
+          )}
+
+          {/* Contextual Stamp Picker Strip */}
+          {tool === 'stamp' && (
+            <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur-sm">
+              <div className="flex max-w-full items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+                {STAMP_DEFS.map((def) => (
+                  <button
+                    key={def.id}
+                    type="button"
+                    title={def.label}
+                    onClick={() => {
+                      setActiveStampKind(def.id);
+                      setActiveStampZoomTier(def.defaultZoomTier);
+                    }}
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                      activeStampKind === def.id
+                        ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
+                        : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                    }`}
+                  >
+                    <StampIcon kind={def.id} className="h-4 w-4" />
+                  </button>
+                ))}
+              </div>
+              <span className="h-4 w-px bg-[var(--ww-border)]" />
+              <div className="flex items-center gap-0.5">
+                {(['s', 'm', 'l'] as const).map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => setActiveStampSize(sz)}
+                    className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium uppercase cursor-pointer ${
+                      activeStampSize === sz
+                        ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                        : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                    }`}
+                  >
+                    {sz}
+                  </button>
+                ))}
+              </div>
+              <span className="h-4 w-px bg-[var(--ww-border)]" />
+              <div className="flex items-center gap-1">
+                {CARTOGRAPHY_COLORS.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-label={`Color ${hex}`}
+                    onClick={() => setStrokeColor(hex)}
+                    style={{ backgroundColor: hex }}
+                    className={`h-4 w-4 rounded-full border transition-transform cursor-pointer ${
+                      strokeColor === hex
+                        ? 'scale-110 border-[var(--ww-text)] ring-2 ring-[var(--ww-accent)]/40'
+                        : 'border-white/50'
+                    }`}
+                  />
+                ))}
+              </div>
+              <select
+                aria-label="New stamp zoom tier"
+                value={activeStampZoomTier}
+                onChange={(e) => setActiveStampZoomTier(e.target.value as ZoomTier)}
+                className="rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-1.5 py-0.5 text-[11px] focus:outline-none"
+              >
+                {ZOOM_TIERS.map((tier) => (
+                  <option key={tier} value={tier}>
+                    {ZOOM_TIER_LABELS[tier]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Contextual Map Label Style Strip */}
+          {tool === 'label' && (
+            <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur-sm">
+              <div className="flex items-center gap-1">
+                {LABEL_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveLabelPreset(preset.id);
+                      setActiveLabelZoomTier(preset.defaultZoomTier);
+                    }}
+                    className={`rounded-lg px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
+                      activeLabelPreset === preset.id
+                        ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                        : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                    }`}
+                  >
+                    {preset.shortLabel}
+                  </button>
+                ))}
+              </div>
+              <span className="h-4 w-px bg-[var(--ww-border)]" />
+              <div className="flex items-center gap-0.5">
+                {(['s', 'm', 'l'] as const).map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => setActiveLabelSize(sz)}
+                    className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium uppercase cursor-pointer ${
+                      activeLabelSize === sz
+                        ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                        : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                    }`}
+                  >
+                    {sz}
+                  </button>
+                ))}
+              </div>
+              <span className="h-4 w-px bg-[var(--ww-border)]" />
+              <div className="flex items-center gap-1">
+                {CARTOGRAPHY_COLORS.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-label={`Color ${hex}`}
+                    onClick={() => setStrokeColor(hex)}
+                    style={{ backgroundColor: hex }}
+                    className={`h-4 w-4 rounded-full border transition-transform cursor-pointer ${
+                      strokeColor === hex
+                        ? 'scale-110 border-[var(--ww-text)] ring-2 ring-[var(--ww-accent)]/40'
+                        : 'border-white/50'
+                    }`}
+                  />
+                ))}
+              </div>
+              <label className="flex items-center gap-1 text-[10px] text-[var(--ww-text-muted)]">
+                <span>Tilt</span>
+                <input
+                  type="range"
+                  min={-45}
+                  max={45}
+                  step={5}
+                  value={activeLabelRotation}
+                  onChange={(e) => setActiveLabelRotation(Number(e.target.value))}
+                  className="w-16 accent-[var(--ww-accent)]"
+                />
+              </label>
+              <select
+                aria-label="New label zoom tier"
+                value={activeLabelZoomTier}
+                onChange={(e) => setActiveLabelZoomTier(e.target.value as ZoomTier)}
+                className="rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-1.5 py-0.5 text-[11px] focus:outline-none"
+              >
+                {ZOOM_TIERS.map((tier) => (
+                  <option key={tier} value={tier}>
+                    {ZOOM_TIER_LABELS[tier]}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
 
@@ -1384,6 +2060,8 @@ export function AtlasPage(): React.JSX.Element {
               [
                 { id: 'select', label: 'Browse', icon: MousePointer2 },
                 { id: 'pin', label: 'Pin', icon: MapPin },
+                { id: 'stamp', label: 'Stamp', icon: Stamp },
+                { id: 'label', label: 'Label', icon: Type },
                 { id: 'freehand', label: 'Draw', icon: PenTool },
                 { id: 'polyline', label: 'Route', icon: Route },
                 { id: 'polygon', label: 'Region', icon: Hexagon },

@@ -16,7 +16,7 @@ export const STROKE_TOOLS: readonly StrokeTool[] = [
   'ruler',
 ];
 
-export type AtlasTool = 'select' | 'pin' | 'eraser' | StrokeTool;
+export type AtlasTool = 'select' | 'pin' | 'stamp' | 'label' | 'eraser' | StrokeTool;
 
 export interface StrokePoint {
   x: number;
