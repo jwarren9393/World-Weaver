@@ -19,9 +19,9 @@ If you're into deep worldbuilding, alternate timelines, and character-driven rol
 
 ### Atlas (Interactive Maps & Stylus Cartography)
 
-- **Nested maps:** Import your own map images (reused from a shared library without duplicate uploads) or start from a blank canvas, then nest regional or city maps inside world pins with breadcrumb navigation.
+- **Nested maps:** Import your own map images (reused from a shared library without duplicate uploads), start from a blank canvas, or generate a fresh base map from scratch, then nest regional or city maps inside world pins with breadcrumb navigation.
 - **Pan, zoom, and stylus drawing:** Draw borders, routes, regions (**Corners** or **Freeform** mode with draggable corner handles), freehand notes, and aspect-ratio-accurate travel rulers with mouse, touch, or pen (`Pen only` mode, tap/swipe **Eraser**, **Clear** canvas, context-aware Undo, and fullscreen mode on mobile/tablet).
-- **Sketch-to-Map ("Render Sketch"):** Flatten rough canvas sketches and translate visible stroke labels, layer names, and pins into illustrated cartography via NanoGPT or OpenRouter image-to-image, saving non-destructively as a new map or base image.
+- **AI Map Generation ("Generate / Render"):** Create a base map **From Scratch** (text-to-image with geography description, scale selector, and full NanoGPT/OpenRouter model catalogs) or run **Render Sketch** (image-to-image flattening visible layers, stroke labels, and optional subtle pin guide dots). Includes **10 top-down style presets** (Parchment, Hand-Drawn, Painted Fantasy, Black & White Line Art, Medieval Political, Modern / Contemporary, Realistic Terrain, Post-Apocalyptic, Tactical Sci-Fi, and World Default), a **Text-Free / No Labels** toggle (default ON so interactive Atlas pins handle naming cleanly), and non-destructive saving as a new map or base image.
 - **Layers, eras, and Drop In:** Toggle map layers, filter pins and strokes by era or timeline date, and click any pin to jump to its Wiki entry, inspect its Chronicle link, or **Drop In** directly into Play Mode at that exact place and time.
 
 ### Chronicle & Branching (Timelines & Relationships)
@@ -96,7 +96,7 @@ Open your local or deployed World Weaver URL in Chrome, Edge, or Safari and choo
 | Routing & Icons | React Router 7, Lucide React |
 | Offline & Storage | Vite PWA (Workbox), `@sqlite.org/sqlite-wasm` (`opfs-sahpool` + FTS5), OPFS media store |
 | Hosting & Sync (Optional) | Cloudflare Workers Static Assets + Cloudflare R2 Two-Lane Sync Worker |
-| Testing | Vitest 5 (`npm test` — 103 tests) |
+| Testing | Vitest 5 (`npm test` — 107 tests) |
 
 ### CLI Commands
 
@@ -120,5 +120,5 @@ Open your local or deployed World Weaver URL in Chrome, Edge, or Safari and choo
 ## Honest Scope
 
 - World Weaver is built for **narrative & lore**—it intentionally excludes RPG stat sheets, dice rollers, inventories, economies, and long-form book manuscript editors.
-- Portable `.ww-backup` file export/restore, native OpenAI/Gemini image adapters, base map generation from scratch, and map-aware AI lenses are planned on the roadmap and not yet implemented.
+- Portable `.ww-backup` file export/restore, native OpenAI/Gemini image adapters, and map-aware AI lenses are planned on the roadmap and not yet implemented.
 - Clearing your browser's site data for World Weaver's origin wipes local storage—set up Two-Lane R2 Sync (or keep your own backups once available) before clearing browser data.

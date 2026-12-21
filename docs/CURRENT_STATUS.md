@@ -1,12 +1,19 @@
 # World Weaver — Current Status
 
 **Last updated:** 2026-12-20  
-**Active Milestone:** Phase 6 Rounds 1 & 2 (**Multi-Provider Text & Image AI Backends**) Complete · Open: **`.ww-backup` local export/restore** & Phase 2 deferred map items  
+**Active Milestone:** Version `0.7.2` — **Atlas Map Generation Overhaul** (From-Scratch + Sketch-to-Map Polish) & Phase 6 Rounds 1 & 2 Complete · Open: **`.ww-backup` local export/restore** & Map-aware AI Lenses  
 **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)  
 **Hosting & Deploy:** Cloudflare Workers Static Assets (`wrangler.toml` serving `dist/` with SPA fallback; build command `npm run build`, deploy `npx wrangler deploy`) + optional `world-weaver-sync` R2 Worker (`worker/wrangler.toml`, deploy `npm run deploy:sync`)  
-**Verification:** `npm test` — **28 files, 103 tests passing** · `npm run typecheck` — **passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
+**Verification:** `npm test` — **28 files, 107 tests passing** · `npm run typecheck` — **passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
 
-## What Was Just Completed (Phase 6 Round 2 — Multi-Provider Image Generation & Sketch-to-Map Routing)
+## What Was Just Completed (Atlas Map Generation Overhaul — v0.7.2)
+- **From-Scratch Base Map Generation (`src/modules/atlas/sketchRender.ts`, `RenderSketchModal.tsx`, `MapModal.tsx`, `AtlasPage.tsx`):** Added **From Scratch (Text-to-Image)** mode alongside **Render Sketch (Img2Img)** with `buildBaseMapPrompt()` (geography description, scale selector: World / Continent / Region / City / Site, orientation matching, world art style, genre/tone), reachable from the empty-state **Generate Base Map** button, `MapModal`'s new **Generate** tab, or the header **Generate / Render** button (which defaults to Sketch mode when non-ruler strokes exist or Scratch mode on blank maps). From-scratch requests skip sketch flattening, omit `imageDataUrl`/`strength`/Img2Img parameters, and open the full text-to-image catalog on NanoGPT and OpenRouter (retaining `subscriptionOnly`, `imageProvider === 'none'`, and paid-model confirmation).
+- **Expanded Map Style Presets (`MAP_STYLE_PRESETS`):** Expanded from 5 to **10 flat top-down presets**: *World Default Style*, *2D Tolkien Parchment / Ink*, *Hand-Drawn Atlas*, *Painted Fantasy*, *Black & White Line Art*, *Medieval Political Map*, *Modern / Contemporary Map*, *Realistic Top-Down Terrain*, *Post-Apocalyptic Survey*, and *Tactical Blueprint / Sci-Fi*.
+- **Text-Free / No Labels Toggle (default ON):** Added `textFree` (default `true`) to both `buildSketchMapPrompt()` and `buildBaseMapPrompt()`, omitting `titled "${mapTitle}"` and appending an explicit unlabeled-cartography instruction so interactive Atlas pins handle naming cleanly.
+- **All-Layers-Hidden Fix & Pin Guide Dots:** Extracted `filterVisibleSketchStrokes()` and `filterVisibleSketchPins()` so hiding every layer draws zero strokes/pins instead of bypassing the filter when `visibleLayerIds.size === 0` (keeping empty `layers` arrays working cleanly). Added optional `includePinMarkers` toggle drawing subtle unlabeled dot/ring guides at visible pin positions in Sketch-to-Map mode.
+- **Tests:** Expanded `tests/atlas.sketchRender.test.ts` (2 → 6 tests), bringing the suite to **28 files, 107 tests passing**.
+
+## Previously Completed (Phase 6 Round 2 — Multi-Provider Image Generation & Sketch-to-Map Routing)
 - **Decoupled `imageProvider` (`src/core/ai/types.ts`, `settings.ts`, `index.ts`):** Added `imageProvider` (`'nanogpt'` default, `'openrouter'`, `'none'`), `IMAGE_PROVIDER_PRESETS`, `getImageProviderApiKey()`, `getActiveImageApiKey()`, `hasActiveImageAiConfig()`, and modular `ImageProviderAdapter` interface. Completely independent of `textProvider` and reuses existing `ww_secret_nanogpt_api_key` / `ww_secret_openrouter_api_key` in `localStorage` without key leakage.
 - **OpenRouter Unified Image API (`src/core/ai/openrouterImages.ts`, `client.ts`):** Implemented `GET https://openrouter.ai/api/v1/images/models` (parsing `supported_parameters`, `input_references`, `input_modalities`, `resolutions`/`aspect_ratio`/`size`, and `pricing`) and `POST https://openrouter.ai/api/v1/images` (`input_references` gated to `data:image/...;base64,` on compatible models, strict guard against combining `size` with `resolution`/`aspect_ratio`, `b64_json` → `Blob` decoding, and plain-English HTTP `402`/`403` credit-balance errors). Kept NanoGPT image behavior unchanged.
 - **Settings & Image Modals (`SettingsPage.tsx`, `ArtGeneratorModal.tsx`, `RenderSketchModal.tsx`):** Added a separate **Image Provider & Catalog** section (with OpenRouter paid-credit note, manual image model ID input, `Img2Img` badge, and clean `Off (Disabled)` state), updated modals to check `hasActiveImageAiConfig()`, and disabled Sketch-to-Map model options lacking `supportsImageToImage` on OpenRouter.
@@ -64,8 +71,8 @@
 
 ## Planned Next
 - Phase 6 Rounds 1 & 2 are complete. Optional native OpenAI/Gemini image adapters can be plugged into `ImageProviderAdapter` later without touching UI callers.
-- Remaining roadmap items: `.ww-backup` local export/restore (Phase 5), NanoGPT base map generation, and Map-aware AI Lenses (Phase 2).
+- Remaining roadmap items: `.ww-backup` local export/restore (Phase 5) and Map-aware AI Lenses (Phase 2).
 
 ## Known Limits & Remaining Phase 5 Items
 - `.ww-backup` local export/restore remains open in Phase 5.
-- NanoGPT base map generation and Map-aware AI Lenses remain deferred from Phase 2.
+- Map-aware AI Lenses remain deferred from Phase 2.

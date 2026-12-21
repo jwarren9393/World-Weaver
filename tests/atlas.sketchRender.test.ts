@@ -49,13 +49,144 @@ import {
   updateMap,
 } from '../src/modules/atlas/repository';
 import {
+  buildBaseMapPrompt,
+  buildMapImageGenerationRequest,
   buildSketchMapPrompt,
   computeExportDimensions,
   describeNormalizedPosition,
+  filterVisibleSketchPins,
+  filterVisibleSketchStrokes,
+  MAP_SCALE_OPTIONS,
+  MAP_STYLE_PRESETS,
+  selectMapImageSizing,
+  TEXT_FREE_MAP_INSTRUCTION,
+  type MapStylePresetId,
 } from '../src/modules/atlas/sketchRender';
 import type { MapLayerRecord, MapPinRecord, MapStrokeRecord } from '../src/modules/atlas/types';
 
-describe('Atlas Sketch-to-Map helpers & non-destructive saving', () => {
+function makeFixtureData(): {
+  layers: MapLayerRecord[];
+  strokes: MapStrokeRecord[];
+  pins: MapPinRecord[];
+} {
+  const layers: MapLayerRecord[] = [
+    {
+      id: 'layer-terrain',
+      mapId: 'map-1',
+      name: 'Terrain',
+      kind: 'borders',
+      visibleDefault: true,
+      eraFilterId: null,
+    },
+    {
+      id: 'layer-hidden',
+      mapId: 'map-1',
+      name: 'GM Secrets',
+      kind: 'annotations',
+      visibleDefault: false,
+      eraFilterId: null,
+    },
+  ];
+
+  const strokes: MapStrokeRecord[] = [
+    {
+      id: 'stroke-1',
+      mapId: 'map-1',
+      layerId: 'layer-terrain',
+      branchId: 'branch-canon',
+      overridesStrokeId: null,
+      isDeleted: false,
+      tool: 'polyline',
+      color: '#2d3748',
+      strokeWidth: 4,
+      fillOpacity: 0,
+      label: 'Ironspine Mountains',
+      points: [
+        { x: 0.15, y: 0.2 },
+        { x: 0.25, y: 0.25 },
+      ],
+      validFromOrder: null,
+      validToOrder: null,
+    },
+    {
+      id: 'stroke-hidden',
+      mapId: 'map-1',
+      layerId: 'layer-hidden',
+      branchId: 'branch-canon',
+      overridesStrokeId: null,
+      isDeleted: false,
+      tool: 'freehand',
+      color: '#000',
+      strokeWidth: 2,
+      fillOpacity: 0,
+      label: 'Secret Tunnel',
+      points: [
+        { x: 0.5, y: 0.5 },
+        { x: 0.6, y: 0.6 },
+      ],
+      validFromOrder: null,
+      validToOrder: null,
+    },
+    {
+      id: 'stroke-ruler',
+      mapId: 'map-1',
+      layerId: 'layer-terrain',
+      branchId: 'branch-canon',
+      overridesStrokeId: null,
+      isDeleted: false,
+      tool: 'ruler',
+      color: '#b45309',
+      strokeWidth: 2,
+      fillOpacity: 0,
+      label: 'Distance check',
+      points: [
+        { x: 0.1, y: 0.1 },
+        { x: 0.9, y: 0.1 },
+      ],
+      validFromOrder: null,
+      validToOrder: null,
+    },
+  ];
+
+  const pins: MapPinRecord[] = [
+    {
+      id: 'pin-1',
+      mapId: 'map-1',
+      layerId: 'layer-terrain',
+      branchId: 'branch-canon',
+      overridesPinId: null,
+      isDeleted: false,
+      entityId: null,
+      linkedChildMapId: null,
+      label: 'Port Cinder',
+      icon: 'port',
+      xNorm: 0.85,
+      yNorm: 0.8,
+      validFromOrder: null,
+      validToOrder: null,
+    },
+    {
+      id: 'pin-hidden',
+      mapId: 'map-1',
+      layerId: 'layer-hidden',
+      branchId: 'branch-canon',
+      overridesPinId: null,
+      isDeleted: false,
+      entityId: null,
+      linkedChildMapId: null,
+      label: 'Hidden Vault',
+      icon: 'skull',
+      xNorm: 0.4,
+      yNorm: 0.4,
+      validFromOrder: null,
+      validToOrder: null,
+    },
+  ];
+
+  return { layers, strokes, pins };
+}
+
+describe('Atlas Map Generation (From Scratch + Sketch-to-Map) & non-destructive saving', () => {
   beforeEach(() => {
     memDb = new DatabaseSync(':memory:');
     applyMigrations({
@@ -88,87 +219,40 @@ describe('Atlas Sketch-to-Map helpers & non-destructive saving', () => {
       .run('branch-canon', 'world-1', now);
   });
 
-  it('builds a structured cartography prompt from visible strokes, layers, and pins', () => {
-    const layers: MapLayerRecord[] = [
-      {
-        id: 'layer-terrain',
-        mapId: 'map-1',
-        name: 'Terrain',
-        kind: 'borders',
-        visibleDefault: true,
-        eraFilterId: null,
-      },
-      {
-        id: 'layer-hidden',
-        mapId: 'map-1',
-        name: 'GM Secrets',
-        kind: 'annotations',
-        visibleDefault: false,
-        eraFilterId: null,
-      },
+  it('exposes all 10 genre-diverse top-down map style presets', () => {
+    const expectedIds: MapStylePresetId[] = [
+      'world-default',
+      'tolkien-parchment',
+      'hand-drawn',
+      'painted-fantasy',
+      'bw-line-art',
+      'medieval-political',
+      'modern-roadmap',
+      'realistic-terrain',
+      'post-apocalyptic',
+      'tactical-scifi',
     ];
 
-    const strokes: MapStrokeRecord[] = [
-      {
-        id: 'stroke-1',
-        mapId: 'map-1',
-        layerId: 'layer-terrain',
-        branchId: 'branch-canon',
-        overridesStrokeId: null,
-        isDeleted: false,
-        tool: 'polyline',
-        color: '#2d3748',
-        strokeWidth: 4,
-        fillOpacity: 0,
-        label: 'Ironspine Mountains',
-        points: [
-          { x: 0.15, y: 0.2 },
-          { x: 0.25, y: 0.25 },
-        ],
-        validFromOrder: null,
-        validToOrder: null,
-      },
-      {
-        id: 'stroke-hidden',
-        mapId: 'map-1',
-        layerId: 'layer-hidden',
-        branchId: 'branch-canon',
-        overridesStrokeId: null,
-        isDeleted: false,
-        tool: 'freehand',
-        color: '#000',
-        strokeWidth: 2,
-        fillOpacity: 0,
-        label: 'Secret Tunnel',
-        points: [
-          { x: 0.5, y: 0.5 },
-          { x: 0.6, y: 0.6 },
-        ],
-        validFromOrder: null,
-        validToOrder: null,
-      },
-    ];
+    const ids = MAP_STYLE_PRESETS.map((p) => p.id);
+    expect(ids).toEqual(expectedIds);
 
-    const pins: MapPinRecord[] = [
-      {
-        id: 'pin-1',
-        mapId: 'map-1',
-        layerId: 'layer-terrain',
-        branchId: 'branch-canon',
-        overridesPinId: null,
-        isDeleted: false,
-        entityId: null,
-        linkedChildMapId: null,
-        label: 'Port Cinder',
-        icon: 'port',
-        xNorm: 0.85,
-        yNorm: 0.8,
-        validFromOrder: null,
-        validToOrder: null,
-      },
-    ];
+    for (const preset of MAP_STYLE_PRESETS) {
+      expect(preset.label.trim().length).toBeGreaterThan(0);
+      expect(preset.prompt.toLowerCase()).toContain('top-down');
+      const prompt = buildBaseMapPrompt({
+        mapTitle: 'Test Map',
+        worldName: 'Test World',
+        stylePresetId: preset.id,
+        geographyPrompt: 'Twin bays with a wooded peninsula',
+      });
+      expect(prompt).toContain(preset.prompt);
+    }
+  });
 
-    const prompt = buildSketchMapPrompt({
+  it('builds sketch prompts with textFree default ON (omits title) and toggleable OFF (includes title)', () => {
+    const { layers, strokes, pins } = makeFixtureData();
+
+    const defaultPrompt = buildSketchMapPrompt({
       mapTitle: 'Western Coast',
       worldName: 'Shattered Reach',
       worldArtStylePrompt: 'sepia ink & vellum',
@@ -178,15 +262,152 @@ describe('Atlas Sketch-to-Map helpers & non-destructive saving', () => {
       layers,
       strokes,
       pins,
+      includePinMarkers: true,
     });
 
-    expect(prompt).toContain('Western Coast');
-    expect(prompt).toContain('sepia ink & vellum');
-    expect(prompt).toContain('"Ironspine Mountains" (polyline on Terrain (borders) layer, near top-left)');
-    expect(prompt).toContain('Port Cinder (port marker, at bottom-right)');
-    expect(prompt).not.toContain('Secret Tunnel');
+    expect(defaultPrompt).not.toContain('titled "Western Coast"');
+    expect(defaultPrompt).not.toContain('Western Coast');
+    expect(defaultPrompt).toContain(TEXT_FREE_MAP_INSTRUCTION);
+    expect(defaultPrompt).toContain('sepia ink & vellum');
+    expect(defaultPrompt).toContain('Subtle circular guide dots');
+    expect(defaultPrompt).toContain('"Ironspine Mountains" (polyline on Terrain (borders) layer, near top-left)');
+    expect(defaultPrompt).toContain('Port Cinder (port marker, at bottom-right)');
+    expect(defaultPrompt).not.toContain('Secret Tunnel');
+    expect(defaultPrompt).not.toContain('Hidden Vault');
+    expect(defaultPrompt).not.toContain('Distance check');
     expect(describeNormalizedPosition(0.5, 0.5)).toBe('center');
     expect(computeExportDimensions(1600, 1000, 1024)).toEqual({ width: 1024, height: 640 });
+
+    const labeledPrompt = buildSketchMapPrompt({
+      mapTitle: 'Western Coast',
+      worldName: 'Shattered Reach',
+      stylePresetId: 'bw-line-art',
+      adherence: 'balanced',
+      layers,
+      strokes,
+      pins,
+      textFree: false,
+    });
+
+    expect(labeledPrompt).toContain('titled "Western Coast"');
+    expect(labeledPrompt).not.toContain(TEXT_FREE_MAP_INSTRUCTION);
+  });
+
+  it('builds clean text-to-image base map prompts from scratch', () => {
+    const prompt = buildBaseMapPrompt({
+      mapTitle: 'Ember Archipelago',
+      worldName: 'Shattered Reach',
+      worldArtStylePrompt: 'muted ink and watercolor',
+      genreTone: 'Maritime mystery',
+      stylePresetId: 'realistic-terrain',
+      scaleHint: 'region',
+      geographyPrompt: 'Island archipelago with a central volcano and two sheltered coastal bays',
+      customInstructions: 'Shallow turquoise reefs around the outer islands',
+    });
+
+    const regionScale = MAP_SCALE_OPTIONS.find((s) => s.id === 'region')!;
+    expect(prompt).not.toContain('Ember Archipelago');
+    expect(prompt).toContain(regionScale.prompt);
+    expect(prompt).toContain('Island archipelago with a central volcano and two sheltered coastal bays');
+    expect(prompt).toContain('muted ink and watercolor');
+    expect(prompt).toContain('Maritime mystery');
+    expect(prompt).toContain('Shallow turquoise reefs around the outer islands');
+    expect(prompt).toContain(TEXT_FREE_MAP_INSTRUCTION);
+
+    const titledScratch = buildBaseMapPrompt({
+      mapTitle: 'Ember Archipelago',
+      worldName: 'Shattered Reach',
+      stylePresetId: 'modern-roadmap',
+      geographyPrompt: 'Harbor city grid with three bridges',
+      textFree: false,
+    });
+
+    expect(titledScratch).toContain('titled "Ember Archipelago"');
+    expect(titledScratch).not.toContain(TEXT_FREE_MAP_INSTRUCTION);
+  });
+
+  it('respects all-layers-hidden without leaking strokes or pins into flattened sketches', () => {
+    const { layers, strokes, pins } = makeFixtureData();
+
+    // Mixed visibility: only terrain layer visible, ruler excluded
+    expect(filterVisibleSketchStrokes(layers, strokes).map((s) => s.id)).toEqual(['stroke-1']);
+    expect(filterVisibleSketchPins(layers, pins).map((p) => p.id)).toEqual(['pin-1']);
+
+    // All layers hidden: must draw ZERO strokes and ZERO pins (regression for size === 0 bug)
+    const allHidden = layers.map((l) => ({ ...l, visibleDefault: false }));
+    expect(filterVisibleSketchStrokes(allHidden, strokes)).toEqual([]);
+    expect(filterVisibleSketchPins(allHidden, pins)).toEqual([]);
+
+    // Empty layers array fallback: still excludes rulers
+    expect(filterVisibleSketchStrokes([], strokes).map((s) => s.id)).toEqual([
+      'stroke-1',
+      'stroke-hidden',
+    ]);
+    expect(filterVisibleSketchPins([], pins).map((p) => p.id)).toEqual(['pin-1', 'pin-hidden']);
+  });
+
+  it('omits Img2Img parameters in From Scratch mode and includes them in Render Sketch mode', () => {
+    const openRouterTextModel = {
+      id: 'vendor/txt-only-map',
+      name: 'Text Map Model',
+      provider: 'openrouter' as const,
+      isPaid: true,
+      supportsImageToImage: false,
+      supportedParameters: ['aspect_ratio', 'resolution'],
+      aspectRatios: ['16:9', '1:1', '9:16'],
+    };
+
+    const scratchReq = buildMapImageGenerationRequest({
+      mode: 'scratch',
+      prompt: 'Clean top-down archipelago',
+      modelId: openRouterTextModel.id,
+      model: openRouterTextModel,
+      targetWidth: 1600,
+      targetHeight: 1000,
+      sketchDataUrl: 'data:image/png;base64,AAA=',
+      strength: 0.65,
+    });
+
+    expect(scratchReq.imageDataUrl).toBeUndefined();
+    expect(scratchReq.strength).toBeUndefined();
+    expect(scratchReq.supportsImageToImage).toBeUndefined();
+    expect(scratchReq.inputModalities).toBeUndefined();
+    expect(scratchReq.aspectRatio).toBe('16:9');
+    expect(scratchReq.size).toBeUndefined();
+
+    const nanoGptModel = {
+      id: 'flux-img2img',
+      name: 'Flux Img2Img',
+      provider: 'nanogpt' as const,
+      supportsImageToImage: true,
+      resolutions: ['1024x1024', '1344x768', '768x1344'],
+    };
+
+    const sketchReq = buildMapImageGenerationRequest({
+      mode: 'sketch',
+      prompt: 'Illustrated coast',
+      modelId: nanoGptModel.id,
+      model: nanoGptModel,
+      targetWidth: 1600,
+      targetHeight: 1000,
+      sketchDataUrl: 'data:image/png;base64,BBB=',
+      strength: 0.45,
+    });
+
+    expect(sketchReq.imageDataUrl).toBe('data:image/png;base64,BBB=');
+    expect(sketchReq.strength).toBe(0.45);
+    expect(sketchReq.supportsImageToImage).toBe(true);
+    expect(sketchReq.size).toBe('1344x768');
+
+    expect(
+      selectMapImageSizing(1200, 1600, {
+        id: 'or-size',
+        name: 'OR Size',
+        provider: 'openrouter',
+        supportedParameters: ['size'],
+        sizes: ['1536x1024', '1024x1024', '1024x1536'],
+      }),
+    ).toEqual({ size: '1024x1536' });
   });
 
   it('saves rendered maps non-destructively without overwriting the original sketch or its media asset', async () => {

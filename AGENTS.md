@@ -3,7 +3,7 @@
 > **Owner profile:** Non-technical creative director. Keep all user-facing explanations in plain, jargon-free English. Keep all technical plumbing, schemas, and invariants detailed in `PROJECT_REFERENCE.md` for the external Gemini Checkpoint Agent.
 
 ## Active Phase Pointer
-- **Current Status:** Phase 6 Rounds 1 & 2 (**Multi-Provider Text & Image AI Backends**: NanoGPT, OpenRouter, OpenAI, Gemini, Custom text + NanoGPT/OpenRouter/Off images) complete; `.ww-backup` local export/restore remains open in `docs/ROADMAP.md`.
+- **Current Status:** Version `0.7.2` — **Atlas Map Generation Overhaul** (**From-Scratch Text-to-Image** + **Sketch-to-Map** polish, 10 style presets, Text-Free default toggle, pin guide dots, all-layers-hidden fix) & Phase 6 Rounds 1 & 2 (**Multi-Provider Text & Image AI Backends**) complete; **28 Vitest files / 107 tests passing**. `.ww-backup` local export/restore and Map-aware AI Lenses remain open in `docs/ROADMAP.md`.
 - **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)
 - See [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) for the exact next-phase kickoff checklist and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full phased roadmap.
 

@@ -1,11 +1,19 @@
+import type { ImageGenerationRequest, NanoGptImageModel } from '../../core/ai';
 import type { EntityRecord } from '../entities';
 import type { MapLayerRecord, MapPinRecord, MapStrokeRecord, StrokePoint } from './types';
+
+export type MapGenerationMode = 'scratch' | 'sketch';
 
 export type MapStylePresetId =
   | 'world-default'
   | 'tolkien-parchment'
   | 'hand-drawn'
   | 'painted-fantasy'
+  | 'bw-line-art'
+  | 'medieval-political'
+  | 'modern-roadmap'
+  | 'realistic-terrain'
+  | 'post-apocalyptic'
   | 'tactical-scifi';
 
 export interface MapStylePreset {
@@ -18,33 +26,100 @@ export const MAP_STYLE_PRESETS: readonly MapStylePreset[] = [
   {
     id: 'world-default',
     label: 'World Default Style',
-    prompt: 'detailed top-down illustrated cartographic map',
+    prompt: 'detailed flat top-down illustrated cartographic map',
   },
   {
     id: 'tolkien-parchment',
     label: '2D Tolkien Parchment / Ink',
     prompt:
-      '2D antique parchment cartography, fine sepia ink coastlines, hand-drawn mountain ranges, subtle compass rose motifs, aged vellum texture, top-down flat map',
+      '2D antique parchment cartography, fine sepia ink coastlines, hand-drawn mountain ranges, subtle aged vellum texture, flat top-down map',
   },
   {
     id: 'hand-drawn',
     label: 'Hand-Drawn Atlas',
     prompt:
-      'hand-drawn fantasy atlas illustration, crisp pen-and-ink linework, gentle watercolor terrain washes, top-down cartographic map',
+      'hand-drawn atlas illustration, crisp pen-and-ink linework, gentle watercolor terrain washes, flat top-down cartographic map',
   },
   {
     id: 'painted-fantasy',
     label: 'Painted Fantasy',
     prompt:
-      'richly painted top-down fantasy world map, lush forested valleys, snow-capped peaks, atmospheric coastal shading, detailed cartography',
+      'richly painted full-color top-down fantasy map, lush forested valleys, snow-capped peaks, atmospheric coastal shading, flat orthographic cartography',
+  },
+  {
+    id: 'bw-line-art',
+    label: 'Black & White Line Art',
+    prompt:
+      'strict monochrome black-and-white ink cartography, clean black linework on white paper, cross-hatching for elevation and coastlines, no color washes, flat top-down map',
+  },
+  {
+    id: 'medieval-political',
+    label: 'Medieval Political Map',
+    prompt:
+      'medieval political map on antique paper, clean kingdom and province borders, muted heraldic color fills, crisp inked coastlines, flat top-down historical cartography',
+  },
+  {
+    id: 'modern-roadmap',
+    label: 'Modern / Contemporary Map',
+    prompt:
+      'clean modern vector street and regional map, crisp roads, highways, green parks, flat blue water bodies, built-up blocks, minimalist flat top-down cartography',
+  },
+  {
+    id: 'realistic-terrain',
+    label: 'Realistic Top-Down Terrain',
+    prompt:
+      'realistic top-down satellite-style terrain map, natural elevation relief, distinct biomes, crisp coastlines, rivers, natural overhead lighting, flat orthographic view',
+  },
+  {
+    id: 'post-apocalyptic',
+    label: 'Post-Apocalyptic Survey',
+    prompt:
+      'weathered post-apocalyptic survey map, faded muted ink on stained paper, scarred wasteland zones, ruined districts, hazard contours, flat top-down cartography',
   },
   {
     id: 'tactical-scifi',
     label: 'Tactical Blueprint / Sci-Fi',
     prompt:
-      'clean tactical sci-fi cartographic blueprint, crisp vector contour lines, muted slate and cyan grid aesthetics, top-down orbital survey map',
+      'clean tactical sci-fi cartographic blueprint, crisp vector contour lines, slate and cyan contour grid, flat top-down orbital survey map',
   },
 ];
+
+export type MapScaleHint = 'world' | 'continent' | 'region' | 'city' | 'site';
+
+export const MAP_SCALE_OPTIONS: ReadonlyArray<{
+  id: MapScaleHint;
+  label: string;
+  prompt: string;
+}> = [
+  {
+    id: 'world',
+    label: 'World / Planet',
+    prompt: 'world-scale flat map showing continents, major oceans, archipelagos, and broad biomes',
+  },
+  {
+    id: 'continent',
+    label: 'Continent',
+    prompt: 'continent-scale map showing distinct regions, mountain ranges, major river basins, and coastlines',
+  },
+  {
+    id: 'region',
+    label: 'Region / Kingdom',
+    prompt: 'regional map showing valleys, forests, roads, rivers, coastlines, and settlements',
+  },
+  {
+    id: 'city',
+    label: 'City / District',
+    prompt: 'overhead city map showing street networks, districts, plazas, walls, and waterways',
+  },
+  {
+    id: 'site',
+    label: 'Dungeon / Site',
+    prompt: 'top-down site or floorplan map showing walls, rooms, corridors, courtyards, and terrain features',
+  },
+];
+
+export const TEXT_FREE_MAP_INSTRUCTION =
+  'No text, no labels, no city names, no legend, no title banner, no watermark; render clean unlabeled cartographic terrain and features only.';
 
 export type SketchAdherence = 'tight' | 'balanced' | 'creative';
 
@@ -102,6 +177,25 @@ function getStrokeCentroid(points: readonly StrokePoint[]): { xNorm: number; yNo
   };
 }
 
+export function filterVisibleSketchStrokes(
+  layers: readonly MapLayerRecord[],
+  strokes: readonly MapStrokeRecord[],
+): MapStrokeRecord[] {
+  const nonRuler = strokes.filter((s) => s.tool !== 'ruler');
+  if (layers.length === 0) return nonRuler;
+  const visibleLayerIds = new Set(layers.filter((l) => l.visibleDefault).map((l) => l.id));
+  return nonRuler.filter((s) => visibleLayerIds.has(s.layerId));
+}
+
+export function filterVisibleSketchPins(
+  layers: readonly MapLayerRecord[],
+  pins: readonly MapPinRecord[],
+): MapPinRecord[] {
+  if (layers.length === 0) return [...pins];
+  const visibleLayerIds = new Set(layers.filter((l) => l.visibleDefault).map((l) => l.id));
+  return pins.filter((p) => visibleLayerIds.has(p.layerId));
+}
+
 export interface BuildSketchMapPromptInput {
   mapTitle: string;
   worldName: string;
@@ -114,6 +208,8 @@ export interface BuildSketchMapPromptInput {
   pins: readonly MapPinRecord[];
   entitiesById?: ReadonlyMap<string, EntityRecord>;
   customInstructions?: string;
+  textFree?: boolean;
+  includePinMarkers?: boolean;
 }
 
 export function buildSketchMapPrompt(input: BuildSketchMapPromptInput): string {
@@ -121,13 +217,20 @@ export function buildSketchMapPrompt(input: BuildSketchMapPromptInput): string {
     MAP_STYLE_PRESETS.find((p) => p.id === input.stylePresetId) ?? MAP_STYLE_PRESETS[0]!;
   const adherenceOpt =
     SKETCH_ADHERENCE_OPTIONS.find((a) => a.id === input.adherence) ?? SKETCH_ADHERENCE_OPTIONS[1]!;
+  const textFree = input.textFree !== false;
 
   const layerById = new Map(input.layers.map((l) => [l.id, l]));
   const lines: string[] = [];
 
-  lines.push(
-    `Top-down illustrated cartographic map titled "${input.mapTitle}" for the world "${input.worldName}".`,
-  );
+  if (textFree) {
+    lines.push(
+      `Top-down flat illustrated cartographic map for the world "${input.worldName}".`,
+    );
+  } else {
+    lines.push(
+      `Top-down flat illustrated cartographic map titled "${input.mapTitle}" for the world "${input.worldName}".`,
+    );
+  }
 
   const styleParts: string[] = [preset.prompt];
   if (input.worldArtStylePrompt?.trim()) {
@@ -142,12 +245,18 @@ export function buildSketchMapPrompt(input: BuildSketchMapPromptInput): string {
     'Transform rough sketched shapes, lines, and symbols into finished cartographic terrain and features (for example, mountain triangles into illustrated mountain ranges, winding lines into rivers or roads, enclosed shapes into regions or forests). Do not render raw UI boxes or literal placeholder labels.',
   );
 
-  const featureHints: string[] = [];
+  if (input.includePinMarkers) {
+    lines.push(
+      'Subtle circular guide dots on the reference sketch mark key landmark positions; place natural settlements or notable features at those spots without drawing literal marker pins or rings.',
+    );
+  }
 
-  for (const stroke of input.strokes) {
-    if (stroke.tool === 'ruler') continue;
+  const featureHints: string[] = [];
+  const visibleStrokes = filterVisibleSketchStrokes(input.layers, input.strokes);
+  const visiblePins = filterVisibleSketchPins(input.layers, input.pins);
+
+  for (const stroke of visibleStrokes) {
     const layer = layerById.get(stroke.layerId);
-    if (layer && !layer.visibleDefault) continue;
     const label = stroke.label.trim();
     const layerLabel = layer ? `${layer.name} (${layer.kind})` : 'sketch';
     const centroid = getStrokeCentroid(stroke.points);
@@ -159,9 +268,7 @@ export function buildSketchMapPrompt(input: BuildSketchMapPromptInput): string {
     }
   }
 
-  for (const pin of input.pins) {
-    const layer = layerById.get(pin.layerId);
-    if (layer && !layer.visibleDefault) continue;
+  for (const pin of visiblePins) {
     const entity = pin.entityId ? input.entitiesById?.get(pin.entityId) : undefined;
     const label = pin.label.trim() || entity?.name || 'Landmark';
     const pos = describeNormalizedPosition(pin.xNorm, pin.yNorm);
@@ -177,7 +284,201 @@ export function buildSketchMapPrompt(input: BuildSketchMapPromptInput): string {
     lines.push(`Additional direction: ${input.customInstructions.trim()}`);
   }
 
+  if (textFree) {
+    lines.push(TEXT_FREE_MAP_INSTRUCTION);
+  }
+
   return lines.join('\n');
+}
+
+export interface BuildBaseMapPromptInput {
+  mapTitle: string;
+  worldName: string;
+  worldArtStylePrompt?: string;
+  genreTone?: string;
+  stylePresetId: MapStylePresetId;
+  geographyPrompt: string;
+  scaleHint?: MapScaleHint;
+  textFree?: boolean;
+  customInstructions?: string;
+}
+
+export function buildBaseMapPrompt(input: BuildBaseMapPromptInput): string {
+  const preset =
+    MAP_STYLE_PRESETS.find((p) => p.id === input.stylePresetId) ?? MAP_STYLE_PRESETS[0]!;
+  const scaleOpt = input.scaleHint
+    ? MAP_SCALE_OPTIONS.find((s) => s.id === input.scaleHint)
+    : undefined;
+  const textFree = input.textFree !== false;
+
+  const lines: string[] = [];
+  const trimmedTitle = input.mapTitle.trim();
+  const trimmedWorld = input.worldName.trim();
+
+  if (textFree) {
+    lines.push(
+      trimmedWorld
+        ? `Top-down flat cartographic base map for the world "${trimmedWorld}".`
+        : 'Top-down flat cartographic base map.',
+    );
+  } else if (trimmedTitle && trimmedWorld) {
+    lines.push(
+      `Top-down flat cartographic map titled "${trimmedTitle}" for the world "${trimmedWorld}".`,
+    );
+  } else if (trimmedTitle) {
+    lines.push(`Top-down flat cartographic map titled "${trimmedTitle}".`);
+  } else {
+    lines.push(
+      trimmedWorld
+        ? `Top-down flat cartographic map for the world "${trimmedWorld}".`
+        : 'Top-down flat cartographic map.',
+    );
+  }
+
+  if (scaleOpt) {
+    lines.push(`Map scale: ${scaleOpt.prompt}.`);
+  }
+
+  if (input.geographyPrompt.trim()) {
+    lines.push(`Geography & features: ${input.geographyPrompt.trim()}.`);
+  }
+
+  const styleParts: string[] = [preset.prompt];
+  if (input.worldArtStylePrompt?.trim()) {
+    styleParts.push(input.worldArtStylePrompt.trim());
+  }
+  if (input.genreTone?.trim()) {
+    styleParts.push(`Genre & tone: ${input.genreTone.trim()}`);
+  }
+  lines.push(`Art style: ${styleParts.join('. ')}.`);
+
+  lines.push(
+    'Strict overhead orthographic top-down view, flat 2D cartography filling the entire frame edge to edge. No 3D perspective tilt, no table or desk border, no UI icons.',
+  );
+
+  if (input.customInstructions?.trim()) {
+    lines.push(`Additional direction: ${input.customInstructions.trim()}`);
+  }
+
+  if (textFree) {
+    lines.push(TEXT_FREE_MAP_INSTRUCTION);
+  }
+
+  return lines.join('\n');
+}
+
+function parseAspectRatioString(raw: string): number | null {
+  const parts = raw.split(':');
+  if (parts.length !== 2) return null;
+  const w = Number(parts[0]);
+  const h = Number(parts[1]);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null;
+  return w / h;
+}
+
+function parseSizeString(raw: string): number | null {
+  const parts = raw.toLowerCase().split('x');
+  if (parts.length !== 2) return null;
+  const w = Number(parts[0]);
+  const h = Number(parts[1]);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null;
+  return w / h;
+}
+
+function pickClosestOption(
+  candidates: readonly string[],
+  targetRatio: number,
+  parseRatio: (raw: string) => number | null,
+): string | undefined {
+  let best: string | undefined;
+  let bestDiff = Number.POSITIVE_INFINITY;
+  for (const item of candidates) {
+    const ratio = parseRatio(item);
+    if (ratio === null) continue;
+    const diff = Math.abs(Math.log(ratio / targetRatio));
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = item;
+    }
+  }
+  return best;
+}
+
+export function selectMapImageSizing(
+  width: number,
+  height: number,
+  model?: NanoGptImageModel,
+): Pick<ImageGenerationRequest, 'size' | 'aspectRatio'> {
+  const safeW = Math.max(1, width);
+  const safeH = Math.max(1, height);
+  const ratio = safeW / safeH;
+
+  if (model?.provider === 'openrouter') {
+    const params = model.supportedParameters ?? [];
+    if (params.includes('aspect_ratio')) {
+      const pool =
+        model.aspectRatios && model.aspectRatios.length > 0
+          ? model.aspectRatios
+          : ['16:9', '3:2', '4:3', '1:1', '3:4', '2:3', '9:16'];
+      const chosen = pickClosestOption(pool, ratio, parseAspectRatioString);
+      return chosen ? { aspectRatio: chosen } : {};
+    }
+    if (params.includes('size')) {
+      const pool =
+        model.sizes && model.sizes.length > 0
+          ? model.sizes
+          : ['1536x1024', '1024x1024', '1024x1536'];
+      const chosen = pickClosestOption(pool, ratio, parseSizeString);
+      return chosen ? { size: chosen } : {};
+    }
+    return {};
+  }
+
+  if (model?.resolutions && model.resolutions.length > 0) {
+    const chosen = pickClosestOption(model.resolutions, ratio, parseSizeString);
+    if (chosen) return { size: chosen };
+  }
+
+  if (ratio > 1.25) return { size: '1344x768' };
+  if (ratio < 0.8) return { size: '768x1344' };
+  return { size: '1024x1024' };
+}
+
+export interface BuildMapImageRequestInput {
+  mode: MapGenerationMode;
+  prompt: string;
+  modelId: string;
+  model?: NanoGptImageModel;
+  targetWidth: number;
+  targetHeight: number;
+  sketchDataUrl?: string | null;
+  strength?: number;
+}
+
+export function buildMapImageGenerationRequest(
+  input: BuildMapImageRequestInput,
+): ImageGenerationRequest {
+  const sizing = selectMapImageSizing(input.targetWidth, input.targetHeight, input.model);
+  const base: ImageGenerationRequest = {
+    prompt: input.prompt.trim(),
+    model: input.modelId,
+    ...sizing,
+    ...(input.model?.supportedParameters
+      ? { supportedParameters: input.model.supportedParameters }
+      : {}),
+  };
+
+  if (input.mode === 'scratch') {
+    return base;
+  }
+
+  return {
+    ...base,
+    ...(input.sketchDataUrl ? { imageDataUrl: input.sketchDataUrl } : {}),
+    ...(input.strength !== undefined ? { strength: input.strength } : {}),
+    supportsImageToImage: input.model?.supportsImageToImage,
+    inputModalities: input.model?.inputModalities,
+  };
 }
 
 export function computeExportDimensions(
@@ -210,6 +511,8 @@ export interface FlattenMapSketchInput {
   baseImageUrl?: string | null;
   layers: readonly MapLayerRecord[];
   strokes: readonly MapStrokeRecord[];
+  pins?: readonly MapPinRecord[];
+  includePinMarkers?: boolean;
   maxDimension?: number;
 }
 
@@ -236,14 +539,10 @@ export async function flattenMapSketchToDataUrl(input: FlattenMapSketchInput): P
     }
   }
 
-  const visibleLayerIds = new Set(
-    input.layers.filter((l) => l.visibleDefault).map((l) => l.id),
-  );
+  const visibleStrokes = filterVisibleSketchStrokes(input.layers, input.strokes);
   const strokeScale = target.width / Math.max(1, input.width);
 
-  for (const stroke of input.strokes) {
-    if (stroke.tool === 'ruler') continue;
-    if (visibleLayerIds.size > 0 && !visibleLayerIds.has(stroke.layerId)) continue;
+  for (const stroke of visibleStrokes) {
     if (stroke.points.length < 2) continue;
 
     ctx.save();
@@ -271,6 +570,32 @@ export async function flattenMapSketchToDataUrl(input: FlattenMapSketchInput): P
     ctx.lineJoin = 'round';
     ctx.stroke();
     ctx.restore();
+  }
+
+  if (input.includePinMarkers && input.pins && input.pins.length > 0) {
+    const visiblePins = filterVisibleSketchPins(input.layers, input.pins);
+    const outerRadius = Math.max(5, Math.round(target.width * 0.008));
+    const innerRadius = Math.max(2.5, Math.round(target.width * 0.004));
+
+    for (const pin of visiblePins) {
+      const cx = pin.xNorm * target.width;
+      const cy = pin.yNorm * target.height;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerRadius, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 252, 245, 0.72)';
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(120, 53, 15, 0.55)';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerRadius, 0, Math.PI * 2);
+      ctx.fillStyle = '#b45309';
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   return canvas.toDataURL('image/png');

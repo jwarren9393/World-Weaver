@@ -7,6 +7,7 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -20,14 +21,26 @@ import { mediaStore } from '../../core/media';
 import { upsertMediaAssetRecord, type EntityRecord } from '../entities';
 import { Button } from '../../shared';
 import {
+  buildBaseMapPrompt,
+  buildMapImageGenerationRequest,
   buildSketchMapPrompt,
   flattenMapSketchToDataUrl,
+  MAP_SCALE_OPTIONS,
   MAP_STYLE_PRESETS,
   SKETCH_ADHERENCE_OPTIONS,
+  type MapGenerationMode,
+  type MapScaleHint,
   type MapStylePresetId,
   type SketchAdherence,
 } from './sketchRender';
-import type { MapLayerRecord, MapPinRecord, MapRecord, MapStrokeRecord } from './types';
+import {
+  DEFAULT_MAP_HEIGHT,
+  DEFAULT_MAP_WIDTH,
+  type MapLayerRecord,
+  type MapPinRecord,
+  type MapRecord,
+  type MapStrokeRecord,
+} from './types';
 
 export interface RenderSketchModalProps {
   open: boolean;
@@ -35,15 +48,34 @@ export interface RenderSketchModalProps {
   worldName: string;
   worldArtStylePrompt: string;
   worldGenreTone: string;
-  activeMap: MapRecord;
+  activeMap: MapRecord | null;
   baseMediaOpfsPath: string | null;
   layers: readonly MapLayerRecord[];
   strokes: readonly MapStrokeRecord[];
   pins: readonly MapPinRecord[];
   entities: readonly EntityRecord[];
+  initialMode?: MapGenerationMode;
+  defaultMapTitle?: string;
+  defaultWidth?: number;
+  defaultHeight?: number;
   onClose: () => void;
   onCreateNewMap: (mediaId: string, title: string, width: number, height: number) => Promise<void>;
-  onApplyAsBaseImage: (mediaId: string) => Promise<void>;
+  onApplyAsBaseImage?: (mediaId: string) => Promise<void>;
+}
+
+const ASPECT_PRESETS = [
+  { id: 'landscape', label: 'Landscape', width: 1600, height: 1000 },
+  { id: 'square', label: 'Square', width: 1024, height: 1024 },
+  { id: 'portrait', label: 'Portrait', width: 1200, height: 1600 },
+] as const;
+
+type AspectPresetId = (typeof ASPECT_PRESETS)[number]['id'];
+
+function detectAspectPreset(width: number, height: number): AspectPresetId {
+  const ratio = width / Math.max(1, height);
+  if (ratio > 1.2) return 'landscape';
+  if (ratio < 0.85) return 'portrait';
+  return 'square';
 }
 
 function fallbackDimensions(): { width: number; height: number } {
@@ -62,14 +94,31 @@ export function RenderSketchModal({
   strokes,
   pins,
   entities,
+  initialMode,
+  defaultMapTitle,
+  defaultWidth,
+  defaultHeight,
   onClose,
   onCreateNewMap,
   onApplyAsBaseImage,
 }: RenderSketchModalProps): React.JSX.Element | null {
   const entitiesById = useMemo(() => new Map(entities.map((e) => [e.id, e])), [entities]);
+  const canUseSketchMode = activeMap !== null;
 
+  const [mode, setMode] = useState<MapGenerationMode>(
+    canUseSketchMode ? (initialMode ?? 'sketch') : 'scratch',
+  );
   const [stylePresetId, setStylePresetId] = useState<MapStylePresetId>('tolkien-parchment');
   const [adherence, setAdherence] = useState<SketchAdherence>('balanced');
+  const [textFree, setTextFree] = useState(true);
+  const [includePinMarkers, setIncludePinMarkers] = useState(false);
+
+  // From-scratch state
+  const [geographyPrompt, setGeographyPrompt] = useState('');
+  const [scaleHint, setScaleHint] = useState<MapScaleHint>('region');
+  const [aspectPreset, setAspectPreset] = useState<AspectPresetId>('landscape');
+  const [newMapTitle, setNewMapTitle] = useState('');
+
   const [customInstructions, setCustomInstructions] = useState('');
   const [prompt, setPrompt] = useState('');
   const [promptEdited, setPromptEdited] = useState(false);
@@ -97,6 +146,8 @@ export function RenderSketchModal({
     height: number;
   } | null>(null);
 
+  const targetTitle = activeMap?.title ?? (newMapTitle.trim() || defaultMapTitle?.trim() || 'New Map');
+
   // Initialize modal state on open
   useEffect(() => {
     if (!open) return;
@@ -104,8 +155,24 @@ export function RenderSketchModal({
     setConfirmPaidOpen(false);
     setPromptEdited(false);
     setCustomInstructions('');
+    setGeographyPrompt('');
+    setScaleHint('region');
+    setTextFree(true);
+    setIncludePinMarkers(false);
+    setMode(activeMap ? (initialMode ?? 'sketch') : 'scratch');
     setStylePresetId(worldArtStylePrompt.trim() ? 'world-default' : 'tolkien-parchment');
     setAdherence('balanced');
+    setAspectPreset(
+      detectAspectPreset(
+        activeMap?.width ?? defaultWidth ?? DEFAULT_MAP_WIDTH,
+        activeMap?.height ?? defaultHeight ?? DEFAULT_MAP_HEIGHT,
+      ),
+    );
+    setNewMapTitle(
+      activeMap
+        ? `${activeMap.title} — ${initialMode === 'scratch' ? 'Generated' : 'Rendered'}`
+        : defaultMapTitle?.trim() || 'Generated Base Map',
+    );
     setRenderedPreview((prev) => {
       if (prev) URL.revokeObjectURL(prev.previewUrl);
       return null;
@@ -113,7 +180,7 @@ export function RenderSketchModal({
     const settings = getNanoGptSettings();
     setSubscriptionOnly(settings.subscriptionOnlyImages);
     setSelectedModelId(settings.defaultImageModel);
-  }, [open, worldArtStylePrompt]);
+  }, [open, activeMap, initialMode, worldArtStylePrompt, defaultMapTitle, defaultWidth, defaultHeight]);
 
   // Revoke preview URL on unmount
   useEffect(() => {
@@ -124,9 +191,12 @@ export function RenderSketchModal({
     };
   }, [renderedPreview]);
 
-  // Flatten active sketch to image data URL
+  // Flatten active sketch to image data URL (skipped in From Scratch mode)
   useEffect(() => {
-    if (!open) return;
+    if (!open || mode !== 'sketch' || !activeMap) {
+      setSketchLoading(false);
+      return;
+    }
     let cancelled = false;
     let baseObjectUrl: string | null = null;
     setSketchLoading(true);
@@ -143,6 +213,8 @@ export function RenderSketchModal({
           baseImageUrl: baseObjectUrl,
           layers,
           strokes,
+          pins,
+          includePinMarkers,
         });
         if (!cancelled) {
           setSketchDataUrl(dataUrl);
@@ -160,11 +232,27 @@ export function RenderSketchModal({
     return () => {
       cancelled = true;
     };
-  }, [open, activeMap.width, activeMap.height, baseMediaOpfsPath, layers, strokes]);
+  }, [open, mode, activeMap, baseMediaOpfsPath, layers, strokes, pins, includePinMarkers]);
 
   // Auto-update prompt when controls change unless manually edited
   useEffect(() => {
     if (!open || promptEdited) return;
+    if (mode === 'scratch' || !activeMap) {
+      setPrompt(
+        buildBaseMapPrompt({
+          mapTitle: targetTitle,
+          worldName,
+          worldArtStylePrompt,
+          genreTone: worldGenreTone,
+          stylePresetId,
+          geographyPrompt,
+          scaleHint,
+          textFree,
+          customInstructions,
+        }),
+      );
+      return;
+    }
     setPrompt(
       buildSketchMapPrompt({
         mapTitle: activeMap.title,
@@ -178,23 +266,54 @@ export function RenderSketchModal({
         pins,
         entitiesById,
         customInstructions,
+        textFree,
+        includePinMarkers,
       }),
     );
   }, [
     open,
+    mode,
     promptEdited,
-    activeMap.title,
+    activeMap,
+    targetTitle,
     worldName,
     worldArtStylePrompt,
     worldGenreTone,
     stylePresetId,
+    geographyPrompt,
+    scaleHint,
     adherence,
     layers,
     strokes,
     pins,
     entitiesById,
     customInstructions,
+    textFree,
+    includePinMarkers,
   ]);
+
+  const aiSettings = getNanoGptSettings();
+  const imageProvider = aiSettings.imageProvider;
+  const imagePreset = getImageProviderPreset(imageProvider);
+  const imageDisabled = imageProvider === 'none';
+  const imageConfigReady = hasActiveImageAiConfig(aiSettings);
+  const isNanoGptImage = imageProvider === 'nanogpt';
+  const isOpenRouterImage = imageProvider === 'openrouter';
+
+  const displayedModels = useMemo(() => {
+    if (mode === 'scratch' || !img2imgOnly) return models;
+    const compatible = models.filter((m) => m.supportsImageToImage);
+    // For OpenRouter, strictly filter to models that support input_references in Img2Img mode.
+    if (imageProvider === 'openrouter') return compatible;
+    return compatible.length > 0 ? compatible : models;
+  }, [models, mode, img2imgOnly, imageProvider]);
+
+  // Keep selected model valid when switching modes or filters
+  useEffect(() => {
+    if (!open || displayedModels.length === 0) return;
+    if (selectedModelId && displayedModels.some((m) => m.id === selectedModelId)) return;
+    setSelectedModelId(displayedModels[0]?.id ?? '');
+  }, [open, displayedModels, selectedModelId]);
 
   const loadModels = async (subOnly: boolean, preferredModelId?: string) => {
     const settings = getNanoGptSettings();
@@ -209,9 +328,10 @@ export function RenderSketchModal({
       const effectiveSubOnly = settings.imageProvider === 'nanogpt' ? subOnly : false;
       const list = await nanoGptClient.listImageModels({ subscriptionOnly: effectiveSubOnly });
       setModels(list);
-      const compatible = list.filter((m) => m.supportsImageToImage);
+      const needsImg2Img = mode === 'sketch' && img2imgOnly;
+      const compatible = needsImg2Img ? list.filter((m) => m.supportsImageToImage) : list;
       const pool =
-        settings.imageProvider === 'openrouter'
+        needsImg2Img && settings.imageProvider === 'openrouter'
           ? compatible
           : compatible.length > 0
             ? compatible
@@ -236,34 +356,41 @@ export function RenderSketchModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, subscriptionOnly]);
 
-  const aiSettings = getNanoGptSettings();
-  const imageProvider = aiSettings.imageProvider;
-  const imagePreset = getImageProviderPreset(imageProvider);
-  const imageDisabled = imageProvider === 'none';
-  const imageConfigReady = hasActiveImageAiConfig(aiSettings);
-  const isNanoGptImage = imageProvider === 'nanogpt';
-  const isOpenRouterImage = imageProvider === 'openrouter';
-
-  const displayedModels = useMemo(() => {
-    if (!img2imgOnly) return models;
-    const compatible = models.filter((m) => m.supportsImageToImage);
-    // For OpenRouter, strictly filter to models that support input_references (do not fall back to incompatible models).
-    if (imageProvider === 'openrouter') return compatible;
-    return compatible.length > 0 ? compatible : models;
-  }, [models, img2imgOnly, imageProvider]);
-
   if (!open) return null;
+
+  const isScratchMode = mode === 'scratch' || !activeMap;
+  const aspectConfig =
+    ASPECT_PRESETS.find((a) => a.id === aspectPreset) ?? ASPECT_PRESETS[0];
+  const targetWidth = isScratchMode ? aspectConfig.width : (activeMap?.width ?? DEFAULT_MAP_WIDTH);
+  const targetHeight = isScratchMode
+    ? aspectConfig.height
+    : (activeMap?.height ?? DEFAULT_MAP_HEIGHT);
 
   const selectedModel =
     displayedModels.find((m) => m.id === selectedModelId) ??
     models.find((m) => m.id === selectedModelId);
   const selectedLacksImg2Img =
-    isOpenRouterImage && Boolean(selectedModel && !selectedModel.supportsImageToImage);
+    !isScratchMode &&
+    isOpenRouterImage &&
+    Boolean(selectedModel && !selectedModel.supportsImageToImage);
   const adherenceConfig =
     SKETCH_ADHERENCE_OPTIONS.find((a) => a.id === adherence) ?? SKETCH_ADHERENCE_OPTIONS[1]!;
 
+  const handleSwitchMode = (nextMode: MapGenerationMode) => {
+    if (nextMode === 'sketch' && !canUseSketchMode) return;
+    setMode(nextMode);
+    setPromptEdited(false);
+    setError(null);
+    setConfirmPaidOpen(false);
+    if (activeMap && nextMode !== mode) {
+      setNewMapTitle(
+        `${activeMap.title} — ${nextMode === 'scratch' ? 'Generated' : 'Rendered'}`,
+      );
+    }
+  };
+
   const runGeneration = async () => {
-    if (!sketchDataUrl) {
+    if (!isScratchMode && !sketchDataUrl) {
       setError('Sketch preview is still preparing.');
       return;
     }
@@ -281,15 +408,18 @@ export function RenderSketchModal({
     setError(null);
 
     try {
-      const result = await nanoGptClient.generateImage({
-        prompt: prompt.trim(),
-        model: selectedModelId,
-        imageDataUrl: sketchDataUrl,
-        strength: adherenceConfig.strength,
-        supportedParameters: selectedModel?.supportedParameters,
-        supportsImageToImage: selectedModel?.supportsImageToImage,
-        inputModalities: selectedModel?.inputModalities,
+      const request = buildMapImageGenerationRequest({
+        mode: isScratchMode ? 'scratch' : 'sketch',
+        prompt,
+        modelId: selectedModelId,
+        model: selectedModel,
+        targetWidth,
+        targetHeight,
+        sketchDataUrl: isScratchMode ? undefined : sketchDataUrl,
+        strength: isScratchMode ? undefined : adherenceConfig.strength,
       });
+
+      const result = await nanoGptClient.generateImage(request);
 
       const stored = await mediaStore.put(result.blob, {
         kind: 'map',
@@ -340,7 +470,13 @@ export function RenderSketchModal({
         };
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sketch rendering failed.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : isScratchMode
+            ? 'Base map generation failed.'
+            : 'Sketch rendering failed.',
+      );
     } finally {
       setGenerating(false);
     }
@@ -354,16 +490,24 @@ export function RenderSketchModal({
     void runGeneration();
   };
 
+  const generateDisabled =
+    generating ||
+    (!isScratchMode && (sketchLoading || !sketchDataUrl)) ||
+    imageDisabled ||
+    !imageConfigReady ||
+    selectedLacksImg2Img ||
+    !selectedModelId;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Render Sketch to Illustrated Map"
+      aria-label="Generate or Render Map"
     >
       <button
         type="button"
-        aria-label="Close render sketch modal"
+        aria-label="Close map generator modal"
         onClick={onClose}
         className="fixed inset-0 bg-black/45 backdrop-blur-[1px]"
       />
@@ -372,9 +516,13 @@ export function RenderSketchModal({
           <div className="flex items-center gap-2.5">
             <Sparkles className="h-5 w-5 text-[var(--ww-accent)]" />
             <div>
-              <h2 className="font-literary text-lg font-semibold">Render Sketch</h2>
+              <h2 className="font-literary text-lg font-semibold">
+                {isScratchMode ? 'Generate Base Map' : 'Render Sketch'}
+              </h2>
               <p className="text-xs text-[var(--ww-text-muted)]">
-                Turn rough strokes &amp; labels on “{activeMap.title}” into an illustrated map (non-destructive)
+                {isScratchMode
+                  ? 'Create a fresh top-down base map from a description (non-destructive)'
+                  : `Turn rough strokes & labels on “${activeMap.title}” into an illustrated map (non-destructive)`}
               </p>
             </div>
           </div>
@@ -389,17 +537,47 @@ export function RenderSketchModal({
         </header>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-6">
+          {/* Mode Switcher */}
+          {canUseSketchMode && (
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-1">
+              <button
+                type="button"
+                onClick={() => handleSwitchMode('scratch')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                  isScratchMode
+                    ? 'bg-[var(--ww-surface-elevated)] text-[var(--ww-accent)] shadow-sm'
+                    : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                }`}
+              >
+                <Wand2 className="h-3.5 w-3.5" />
+                From Scratch (Text-to-Image)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchMode('sketch')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                  !isScratchMode
+                    ? 'bg-[var(--ww-surface-elevated)] text-[var(--ww-accent)] shadow-sm'
+                    : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Render Sketch (Img2Img)
+              </button>
+            </div>
+          )}
+
           {imageDisabled ? (
             <div className="rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-4 py-3 text-sm text-[var(--ww-text-muted)]">
               Image generation is currently turned off. Open{' '}
               <strong className="font-medium text-[var(--ww-text)]">Settings → Image Provider</strong>{' '}
-              and choose NanoGPT or OpenRouter to render sketches into illustrated maps.
+              and choose NanoGPT or OpenRouter to generate or render maps.
             </div>
           ) : !imageConfigReady ? (
             <div className="rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-4 py-2.5 text-xs text-[var(--ww-text-muted)]">
               Add your {imagePreset.label} API key under{' '}
               <strong className="font-medium text-[var(--ww-text)]">Settings → Image Provider</strong>{' '}
-              to render sketches into illustrated maps.
+              to generate or render maps.
             </div>
           ) : null}
 
@@ -409,52 +587,135 @@ export function RenderSketchModal({
             </div>
           )}
 
-          {/* Reference Sketch + Rendered Preview */}
-          <div className="grid gap-4 sm:grid-cols-2">
+          {/* Previews */}
+          {isScratchMode ? (
             <div className="space-y-1.5">
               <span className="block text-xs font-medium text-[var(--ww-text-muted)]">
-                Reference Sketch (Current Canvas)
+                Generated Map Preview
               </span>
-              <div className="flex h-44 items-center justify-center overflow-hidden rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)]">
-                {sketchLoading ? (
-                  <span className="text-xs text-[var(--ww-text-muted)]">Flattening sketch…</span>
-                ) : sketchDataUrl ? (
-                  <img
-                    src={sketchDataUrl}
-                    alt="Flattened map sketch"
-                    className="h-full w-full object-contain"
-                  />
-                ) : (
-                  <span className="text-xs text-[var(--ww-text-muted)]">No sketch preview</span>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <span className="block text-xs font-medium text-[var(--ww-text-muted)]">
-                Rendered Illustration
-              </span>
-              <div className="flex h-44 items-center justify-center overflow-hidden rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)]">
+              <div className="flex h-52 items-center justify-center overflow-hidden rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)]">
                 {generating ? (
-                  <span className="text-xs text-[var(--ww-accent)]">Rendering illustrated map…</span>
+                  <span className="text-xs text-[var(--ww-accent)]">Generating base map…</span>
                 ) : renderedPreview ? (
                   <img
                     src={renderedPreview.previewUrl}
-                    alt="Rendered map illustration"
+                    alt="Generated base map"
                     className="h-full w-full object-contain"
                   />
                 ) : (
                   <div className="flex flex-col items-center gap-1.5 px-4 text-center text-xs text-[var(--ww-text-muted)]">
                     <ImageIcon className="h-5 w-5 opacity-60" />
-                    <span>Choose a style and click Render Sketch to preview here.</span>
+                    <span>Describe your geography, pick a style, and click Generate Map.</span>
                   </div>
                 )}
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <span className="block text-xs font-medium text-[var(--ww-text-muted)]">
+                  Reference Sketch (Current Canvas)
+                </span>
+                <div className="flex h-44 items-center justify-center overflow-hidden rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)]">
+                  {sketchLoading ? (
+                    <span className="text-xs text-[var(--ww-text-muted)]">Flattening sketch…</span>
+                  ) : sketchDataUrl ? (
+                    <img
+                      src={sketchDataUrl}
+                      alt="Flattened map sketch"
+                      className="h-full w-full object-contain"
+                    />
+                  ) : (
+                    <span className="text-xs text-[var(--ww-text-muted)]">No sketch preview</span>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block text-xs font-medium text-[var(--ww-text-muted)]">
+                  Rendered Illustration
+                </span>
+                <div className="flex h-44 items-center justify-center overflow-hidden rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)]">
+                  {generating ? (
+                    <span className="text-xs text-[var(--ww-accent)]">Rendering illustrated map…</span>
+                  ) : renderedPreview ? (
+                    <img
+                      src={renderedPreview.previewUrl}
+                      alt="Rendered map illustration"
+                      className="h-full w-full object-contain"
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center gap-1.5 px-4 text-center text-xs text-[var(--ww-text-muted)]">
+                      <ImageIcon className="h-5 w-5 opacity-60" />
+                      <span>Choose a style and click Render Sketch to preview here.</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* From Scratch Inputs */}
+          {isScratchMode && (
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[var(--ww-text-muted)]">
+                  Geography &amp; Features Description
+                </label>
+                <textarea
+                  rows={3}
+                  value={geographyPrompt}
+                  onChange={(e) => setGeographyPrompt(e.target.value)}
+                  placeholder="e.g. Island archipelago with a central volcanic peak, dense pine forests along the western coast, winding river delta, and two natural harbors"
+                  className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] p-3 text-sm text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-[var(--ww-text-muted)]">
+                    Map Scale
+                  </label>
+                  <select
+                    value={scaleHint}
+                    onChange={(e) => setScaleHint(e.target.value as MapScaleHint)}
+                    className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-3 py-2 text-sm text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+                  >
+                    {MAP_SCALE_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-[var(--ww-text-muted)]">
+                    Orientation / Size
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {ASPECT_PRESETS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setAspectPreset(opt.id)}
+                        className={`rounded-xl border px-2 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                          aspectPreset === opt.id
+                            ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
+                            : 'border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Style Preset & Sketch Adherence */}
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className={`grid gap-4 ${isScratchMode ? 'sm:grid-cols-1' : 'sm:grid-cols-2'}`}>
             <div>
               <label className="mb-1.5 block text-xs font-medium text-[var(--ww-text-muted)]">
                 Map Style Preset
@@ -472,27 +733,64 @@ export function RenderSketchModal({
               </select>
             </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-[var(--ww-text-muted)]">
-                Sketch Adherence
-              </label>
-              <div className="grid grid-cols-3 gap-1.5">
-                {SKETCH_ADHERENCE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setAdherence(opt.id)}
-                    className={`rounded-xl border px-2 py-2 text-xs font-medium transition-colors cursor-pointer ${
-                      adherence === opt.id
-                        ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
-                        : 'border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+            {!isScratchMode && (
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-[var(--ww-text-muted)]">
+                  Sketch Adherence
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {SKETCH_ADHERENCE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setAdherence(opt.id)}
+                      className={`rounded-xl border px-2 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                        adherence === opt.id
+                          ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
+                          : 'border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
+          </div>
+
+          {/* Text-Free & Pin Guide Options */}
+          <div className="space-y-2 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)]/60 px-3.5 py-2.5">
+            <label className="flex items-start gap-2 text-xs text-[var(--ww-text)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={textFree}
+                onChange={(e) => setTextFree(e.target.checked)}
+                className="mt-0.5 accent-[var(--ww-accent)]"
+              />
+              <span>
+                <strong className="font-medium">Text-Free / No Labels</strong>
+                <span className="block text-[11px] text-[var(--ww-text-muted)]">
+                  Keeps generated maps unlabeled so real interactive Atlas pins handle naming cleanly without garbled AI text.
+                </span>
+              </span>
+            </label>
+
+            {!isScratchMode && (
+              <label className="flex items-start gap-2 border-t border-[var(--ww-border)] pt-2 text-xs text-[var(--ww-text)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includePinMarkers}
+                  onChange={(e) => setIncludePinMarkers(e.target.checked)}
+                  className="mt-0.5 accent-[var(--ww-accent)]"
+                />
+                <span>
+                  <strong className="font-medium">Include subtle pin guide dots on sketch</strong>
+                  <span className="block text-[11px] text-[var(--ww-text-muted)]">
+                    Draws small unlabeled dots at pin positions so tight renders keep settlements and landmarks aligned with your pins.
+                  </span>
+                </span>
+              </label>
+            )}
           </div>
 
           {/* Image Model Picker */}
@@ -500,15 +798,17 @@ export function RenderSketchModal({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-xs font-medium text-[var(--ww-text-muted)]">Image Model</label>
               <div className="flex flex-wrap items-center gap-3">
-                <label className="flex items-center gap-1.5 text-xs text-[var(--ww-text-muted)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={img2imgOnly}
-                    onChange={(e) => setImg2imgOnly(e.target.checked)}
-                    className="accent-[var(--ww-accent)]"
-                  />
-                  Img2Img compatible
-                </label>
+                {!isScratchMode && (
+                  <label className="flex items-center gap-1.5 text-xs text-[var(--ww-text-muted)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={img2imgOnly}
+                      onChange={(e) => setImg2imgOnly(e.target.checked)}
+                      className="accent-[var(--ww-accent)]"
+                    />
+                    Img2Img compatible
+                  </label>
+                )}
                 {isNanoGptImage && (
                   <label className="flex items-center gap-1.5 text-xs text-[var(--ww-text-muted)] cursor-pointer">
                     <input
@@ -547,13 +847,14 @@ export function RenderSketchModal({
                     ? 'Image generation disabled'
                     : loadingModels
                       ? 'Loading models…'
-                      : isOpenRouterImage
+                      : !isScratchMode && isOpenRouterImage
                         ? 'No Img2Img-compatible OpenRouter models found'
                         : 'No matching image models found'}
                 </option>
               )}
               {displayedModels.map((m) => {
-                const disabledOption = isOpenRouterImage && !m.supportsImageToImage;
+                const disabledOption =
+                  !isScratchMode && isOpenRouterImage && !m.supportsImageToImage;
                 return (
                   <option key={m.id} value={m.id} disabled={disabledOption}>
                     {m.name}{' '}
@@ -566,7 +867,7 @@ export function RenderSketchModal({
                           : ''}
                     {m.supportsImageToImage
                       ? ' · Img2Img'
-                      : isOpenRouterImage
+                      : !isScratchMode && isOpenRouterImage
                         ? ' · No Img2Img'
                         : ''}
                   </option>
@@ -588,7 +889,9 @@ export function RenderSketchModal({
           <div>
             <div className="mb-1.5 flex items-center justify-between">
               <label className="text-xs font-medium text-[var(--ww-text-muted)]">
-                Cartography Prompt (auto-translated from sketch labels &amp; pins)
+                {isScratchMode
+                  ? 'Cartography Prompt (auto-built from your description & style)'
+                  : 'Cartography Prompt (auto-translated from sketch labels & pins)'}
               </label>
               {promptEdited && (
                 <button
@@ -596,7 +899,8 @@ export function RenderSketchModal({
                   onClick={() => setPromptEdited(false)}
                   className="flex items-center gap-1 text-xs text-[var(--ww-accent)] hover:underline cursor-pointer"
                 >
-                  <RotateCcw className="h-3 w-3" /> Reset from sketch
+                  <RotateCcw className="h-3 w-3" />{' '}
+                  {isScratchMode ? 'Reset prompt' : 'Reset from sketch'}
                 </button>
               )}
             </div>
@@ -620,7 +924,22 @@ export function RenderSketchModal({
                 type="text"
                 value={customInstructions}
                 onChange={(e) => setCustomInstructions(e.target.value)}
-                placeholder="e.g. Add dramatic sea monsters in the eastern ocean"
+                placeholder="e.g. Subtle coastal shoals and shallow turquoise bays"
+                className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-3 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+              />
+            </div>
+          )}
+
+          {renderedPreview && (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--ww-text-muted)]">
+                Title (when saving as a new map)
+              </label>
+              <input
+                type="text"
+                value={newMapTitle}
+                onChange={(e) => setNewMapTitle(e.target.value)}
+                placeholder="e.g. Shattered Coast"
                 className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-3 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
               />
             </div>
@@ -653,10 +972,15 @@ export function RenderSketchModal({
                   variant="primary"
                   disabled={savingAction !== null}
                   onClick={() => {
+                    const finalTitle =
+                      newMapTitle.trim() ||
+                      (activeMap
+                        ? `${activeMap.title} — ${isScratchMode ? 'Generated' : 'Rendered'}`
+                        : 'Generated Base Map');
                     setSavingAction('new-map');
                     void onCreateNewMap(
                       renderedPreview.mediaId,
-                      `${activeMap.title} — Rendered`,
+                      finalTitle,
                       renderedPreview.width,
                       renderedPreview.height,
                     )
@@ -668,22 +992,24 @@ export function RenderSketchModal({
                   <Plus className="h-3.5 w-3.5" />
                   {savingAction === 'new-map' ? 'Creating…' : 'Create as New Map'}
                 </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={savingAction !== null}
-                  onClick={() => {
-                    setSavingAction('apply-base');
-                    void onApplyAsBaseImage(renderedPreview.mediaId)
-                      .then(onClose)
-                      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to apply base image.'))
-                      .finally(() => setSavingAction(null));
-                  }}
-                >
-                  <Check className="h-3.5 w-3.5" />
-                  {savingAction === 'apply-base' ? 'Applying…' : 'Apply as Base Image'}
-                </Button>
+                {activeMap && onApplyAsBaseImage && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={savingAction !== null}
+                    onClick={() => {
+                      setSavingAction('apply-base');
+                      void onApplyAsBaseImage(renderedPreview.mediaId)
+                        .then(onClose)
+                        .catch((err) => setError(err instanceof Error ? err.message : 'Failed to apply base image.'))
+                        .finally(() => setSavingAction(null));
+                    }}
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    {savingAction === 'apply-base' ? 'Applying…' : 'Apply as Base Image'}
+                  </Button>
+                )}
               </>
             )}
           </div>
@@ -695,19 +1021,19 @@ export function RenderSketchModal({
             <Button
               type="button"
               variant={renderedPreview ? 'secondary' : 'primary'}
-              disabled={
-                generating ||
-                sketchLoading ||
-                imageDisabled ||
-                !imageConfigReady ||
-                selectedLacksImg2Img ||
-                !sketchDataUrl ||
-                !selectedModelId
-              }
+              disabled={generateDisabled}
               onClick={handleGenerateClick}
             >
-              <Sparkles className="h-4 w-4" />
-              {generating ? 'Rendering…' : renderedPreview ? 'Regenerate' : 'Render Sketch'}
+              {isScratchMode ? <Wand2 className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
+              {generating
+                ? isScratchMode
+                  ? 'Generating…'
+                  : 'Rendering…'
+                : renderedPreview
+                  ? 'Regenerate'
+                  : isScratchMode
+                    ? 'Generate Map'
+                    : 'Render Sketch'}
             </Button>
           </div>
         </footer>

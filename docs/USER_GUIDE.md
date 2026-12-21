@@ -1,6 +1,6 @@
 # World Weaver — Complete User Guide & Tutorial
 
-> **Work in Progress:** World Weaver is actively under development. Its core tools—interactive maps, timelines and branching, the Wiki, competing perspectives, AI Wands, Drop-In Play, and optional Cloud Sync—are up and running today, while a few planned features (such as portable `.ww-backup` export files, generating base maps from scratch without a sketch, and map-aware AI lenses) are still on the roadmap and screens continue to be refined.
+> **Work in Progress:** World Weaver is actively under development. Its core tools—interactive maps (including AI base map generation and Sketch-to-Map), timelines and branching, the Wiki, competing perspectives, AI Wands, Drop-In Play, and optional Cloud Sync—are up and running today, while a few planned features (such as portable `.ww-backup` export files and map-aware AI lenses) are still on the roadmap and screens continue to be refined.
 
 > **A plain-English handbook for building living worlds, sketching and illustrating interactive maps, branching timelines, and playing inside your own lore.**  
 > **Platform:** Offline-First Web App & Installable App (Desktop, Tablet & Phone) · **AI Backends:** Bring-Your-Own Key (NanoGPT, OpenRouter, OpenAI, Google Gemini, or Custom)
@@ -105,7 +105,7 @@ You can sketch maps, write Wiki entries, build timelines, and map relationships 
 3. Paste your API key for the chosen provider and click **Save Key** (use the eye icon to peek or **Clear** to remove it). Each provider's key is stored separately in your browser's local storage and is never written into your world database, synced to the cloud, or saved in backups.
 4. When using **NanoGPT**, choose your **Billing Mode** (**Pay-as-you-go** or **Subscription**), optionally leave **Use local dev proxy** off unless developing locally, and click **Check Balance & Usage** to verify your balance or remaining allowance.
 5. Under **Default Text Model**, you can type or paste any **Model ID** directly (helpful if a provider's model list is unavailable from the browser), or click **Refresh Models** to search and pick from the provider's list. This model powers AI Wands, Play Mode, Living Memory, and Gap-Spotter's *Collide these*.
-6. Under **Image Provider & Catalog**, choose your image backend independently of your text provider: **NanoGPT** (Pay-as-you-go or Subscription), **OpenRouter** (uses paid credits — no free-tier image models), or **Off (Disabled)**. If your image provider differs from your text provider, a separate API key box appears right there; otherwise it reuses the key you saved above. Type a model ID directly or click **Browse Image Models** — models that support Sketch-to-Map show an **Img2Img** badge.
+6. Under **Image Provider & Catalog**, choose your image backend independently of your text provider: **NanoGPT** (Pay-as-you-go or Subscription), **OpenRouter** (uses paid credits — no free-tier image models), or **Off (Disabled)**. If your image provider differs from your text provider, a separate API key box appears right there; otherwise it reuses the key you saved above. Type a model ID directly or click **Browse Image Models** — **Generate Base Map (From Scratch)** can use any model in the list, while **Render Sketch (Img2Img)** uses models tagged **Img2Img**.
 
 ### Step 3: Create Your First World
 Every map, Wiki entry, timeline, and Play session belongs to a **World**. You can create your first world right on the **Atlas** welcome screen (just type a name and click **Create World & Start Mapping**), or click **New World** / **+** in the top bar (or in Wiki/Play empty states).
@@ -123,7 +123,7 @@ Every map, Wiki entry, timeline, and Play session belongs to a **World**. You ca
 The easiest way to burn out in a worldbuilding tool is treating it like homework—trying to fill in every single field before having any fun. Instead, follow the natural rhythm World Weaver is built for: **World → Map → Stuff → History → Play → Grow.**
 
 1. **Create a bare-minimum World (30 seconds):** Give it a name so Atlas, Wiki, and Chronicle unlock with **Main Canon**.
-2. **Start with a rough map (5 minutes):** Open **Atlas**, pick a blank canvas (or upload a map image), sketch rough shapes, and drop 3 to 5 pins for key places—a capital city, a mountain pass, a ruined fort. Optionally click **Render Sketch** to turn your rough drawing into an illustrated map.
+2. **Start with a rough or generated map (5 minutes):** Open **Atlas**, then either click **Generate Base Map** to create a clean unlabeled map from a short text description, upload an existing map image, or pick a blank canvas to sketch rough shapes and drop 3 to 5 pins for key places—a capital city, a mountain pass, a ruined fort. Click **Generate / Render** anytime to generate fresh art or turn a rough sketch into an illustrated map.
 3. **Create lightweight Wiki stubs (5 minutes):** Link pins to new **Location** or **Faction** entries. Write two sentences in the **Index Card Summary** and leave the deep fields blank for now.
 4. **Capture messy ideas in the Notebook:** Hit `Ctrl/Cmd + /` whenever inspiration strikes, then click **Promote to Wiki** on the ideas you want to keep.
 5. **Let AI Wands fill the gaps:** Open the **Wand** in the Wiki and use **Base On…** to spin up a rival faction or local character tied to a city you already created.
@@ -136,7 +136,7 @@ The easiest way to burn out in a worldbuilding tool is treating it like homework
 | Rename your world, edit the **World Spine**, **Art Style**, or **Calendar**, or delete a world | Top bar → **Edit** next to the World dropdown |
 | Switch to or return from an alternate **"What-If" timeline** | Top bar → **Branch** dropdown (or **Chronicle → Branches**) |
 | Fork, diff, merge, archive, or delete a timeline branch | **Chronicle → Branches** button |
-| Sketch a map, drop pins, nest a city map, or turn a sketch into art | **Atlas** |
+| Generate a fresh base map from scratch, sketch a map, drop pins, nest a city map, or turn a sketch into art | **Atlas** (**Generate Base Map** / **Generate / Render**) |
 | Change map title, parent map, map scale/units, or base image | **Atlas → Gear icon (Map Settings)** |
 | Set up a playable character (**Player Persona**) or import/export a `.png`/`.json` card | **Wiki** (type `Player Persona` or upload icon in sidebar) |
 | Record secrets, rumors, or competing beliefs on a Wiki entry | **Wiki → Competing Truth & Perspectives** (scroll below the entry body) |
@@ -229,7 +229,7 @@ The **Atlas** turns uploaded map art or blank sketch canvases into interactive, 
 Click **+** next to the map dropdown in the Atlas header (or **Create First Map** on an empty world, or the **Gear icon** for **Map Settings** on the current map):
 - **Map Title & Parent Map:** Name your map and optionally pick a **Parent Map** to nest it inside a larger world or continent map (cycle protection prevents circular links).
 - **Full Map Width (for Ruler):** Enter how wide the full map is and choose a unit (`km`, `mi`, `leagues`, `days`, `m`, or `ft`). The **Ruler** tool uses this scale—adjusted accurately for your map's aspect ratio—to calculate travel distances.
-- **Base Cartography (3 choices):** Choose **Upload** (pick a `PNG`, `JPG`, `WebP`, or `SVG` image from your device, stored locally in OPFS with a thumbnail), **Library** (reuse any map image already stored in this world without uploading duplicates), or **Blank** (start with a clean cartographic grid in **Landscape 1600×1000**, **Square 2000×2000**, or **Portrait 1200×1600**).
+- **Base Cartography (4 choices):** Choose **Upload** (pick a `PNG`, `JPG`, `WebP`, or `SVG` image from your device, stored locally in OPFS with a thumbnail), **Library** (reuse any map image already stored in this world without uploading duplicates), **Blank** (start with a clean cartographic grid in **Landscape 1600×1000**, **Square 2000×2000**, or **Portrait 1200×1600**), or **Generate** (jump straight into the AI Base Map Generator to create an unlabeled map from a description).
 
 ### Nesting, Breadcrumbs & Pin Popovers
 - Use the **Pin** tool in the bottom dock and click/tap anywhere on the map to drop a pin. Atlas automatically switches back to **Browse** and opens the **Map Pin** popover.
@@ -266,14 +266,29 @@ Atlas locks neatly to your viewport height so the bottom drawing dock never scro
 - **Desktop:** Scroll wheel zooms toward your cursor (or use the `- / 100% / +` zoom controls in the header, clicking the `%` to fit the map to screen). On any drawing or pin tool, **right-click and hold** to drag and pan the map without switching tools (a quick right-click still finishes a multi-point shape or deselects in Browse).
 - **Tablet & Stylus:** Use a two-finger pinch to zoom and pan (if the first finger accidentally places a stray point at the start of a pinch, Atlas automatically reverts it). On any drawing or pin tool, **tap and hold briefly (~320ms)** with one finger to pan until you lift. Turn on **Pen only** in the style strip so your stylus draws while single-finger touch always pans cleanly without leaving stray marks.
 
-### Sketch-to-Map ("Render Sketch")
-Turn a rough sketch on a blank canvas (for example, triangles labeled `"mountains"`, a squiggly route labeled `"Silver River"`, and a few named city pins) into an illustrated map:
-1. Make sure the layers you want included have their default visibility enabled, and optionally select strokes in **Browse** mode to give them descriptive labels (like `"Dragonspine Mountains"` or `"King's Road"`).
-2. Click **Render Sketch** in the Atlas header.
-3. World Weaver automatically flattens your base map and visible strokes into a reference image (rulers are excluded) and reads your visible stroke labels, layer names, and pin names/positions to write a structured **Cartography Prompt**.
-4. Pick a **Map Style Preset** (*World Default Style*, *2D Tolkien Parchment / Ink*, *Hand-Drawn Atlas*, *Painted Fantasy*, or *Tactical Blueprint / Sci-Fi*) and **Sketch Adherence** (*Tight to sketch*, *Balanced*, or *Creative polish*).
-5. Choose an **Image Model** (use **Img2Img compatible** and **Subscription included only** checkboxes to filter; paid models ask confirmation), optionally add **Extra Direction** or edit the prompt directly (**Reset from sketch** restores the auto-generated prompt), and click **Render Sketch**.
-6. Your original sketch is never overwritten. Once the preview appears, choose **Create as New Map** (creates a sibling map titled `Map Name — Rendered`) or **Apply as Base Image** (keeps your old image safely in the Map Library and replaces the current map's background).
+### AI Map Generation: From Scratch & Sketch-to-Map ("Generate / Render")
+Click **Generate Base Map** on an empty world, pick the **Generate** tab in **New Map**, or click **Generate / Render** in the Atlas header to open the map generator. You can switch cleanly between two modes (when viewing an existing map):
+
+**10 Top-Down Map Style Presets (Available in Both Modes):**
+- *World Default Style*, *2D Tolkien Parchment / Ink*, *Hand-Drawn Atlas*, *Painted Fantasy*, *Black & White Line Art* (strict monochrome ink with no color washes), *Medieval Political Map* (clean kingdom borders & muted heraldic fills), *Modern / Contemporary Map* (vector streets, roads, parks, and water), *Realistic Top-Down Terrain* (satellite-style elevation & biomes), *Post-Apocalyptic Survey* (weathered wasteland/ruined zones), and *Tactical Blueprint / Sci-Fi* (slate & cyan contour grid).
+
+**Text-Free / No Labels (Default ON):**
+- Checked by default in both modes. When enabled, World Weaver omits the map title and asks the model for clean unlabeled terrain only—letting your real interactive Atlas pins handle naming crisply without garbled AI gibberish text. Uncheck it only if you explicitly want baked-in lettering.
+
+**Mode 1: From Scratch (Text-to-Image)**
+1. Describe your geography in plain English (for example, *"Island archipelago with a central volcano, dense pine forests in the north, and two sheltered coastal bays"*).
+2. Choose a **Map Scale** (*World / Planet*, *Continent*, *Region / Kingdom*, *City / District*, or *Dungeon / Site*), **Orientation / Size** (*Landscape*, *Square*, or *Portrait*), and a **Map Style Preset**.
+3. Pick **any** text-to-image model from your configured **NanoGPT** or **OpenRouter** catalog (no `Img2Img` restriction applies in From Scratch mode; paid models still ask confirmation).
+4. Optionally add **Extra Direction** or edit the prompt directly (**Reset prompt** restores the auto-built version), then click **Generate Map**.
+
+**Mode 2: Render Sketch (Img2Img)**
+1. Make sure the layers you want included have their default visibility enabled (hiding every layer excludes all strokes and pins cleanly). Optionally select strokes in **Browse** mode to give them descriptive labels (like `"Dragonspine Mountains"` or `"King's Road"`).
+2. Switch to **Render Sketch (Img2Img)**. World Weaver flattens your base map and visible strokes into a reference image (rulers are excluded) and reads your visible stroke labels, layer names, and pin positions to write a structured **Cartography Prompt**.
+3. Optionally check **Include subtle pin guide dots on sketch** to draw tiny unlabeled dots at visible pin positions so tight renders keep settlements and landmarks aligned with your pins.
+4. Pick a **Map Style Preset**, **Sketch Adherence** (*Tight to sketch*, *Balanced*, or *Creative polish*), and an **Img2Img**-compatible **Image Model**, then click **Render Sketch**.
+
+**Non-Destructive Saving:**
+- Your original map and sketch are never overwritten. Once the preview appears, optionally tweak the **Title** and click **Create as New Map** (creates a sibling map) or **Apply as Base Image** (keeps your old background safely in the Map Library while swapping the current map's background).
 
 ---
 
@@ -374,8 +389,8 @@ Another tab on the same browser holds the database lock so your edits cannot col
 ### AI features say I need an API key or model, or fail to respond.
 Open **Settings → AI Providers & Models**, confirm the right **Text / Chat Provider** is selected, paste your API key (or check your Custom Base URL), click **Save Key**, and either type a **Model ID** directly or click **Refresh Models** to pick one. If using **NanoGPT**, also verify your **Billing Mode** (`Pay-as-you-go` vs. `Subscription`). If a browser CORS error appears for a third-party provider, check whether that provider permits direct browser calls or try **OpenRouter** / **NanoGPT** / a local server.
 
-### My "Render Sketch" or "Art" model list is empty or shows models as Paid.
-Check **Settings → Image Provider & Catalog** to confirm an image provider (**NanoGPT** or **OpenRouter**) is selected with a saved API key. On **NanoGPT**, try unchecking **Subscription-included only** and click **Refresh**. On **OpenRouter**, all image models require a paid credit balance (none are free), and **Render Sketch** only enables models tagged **Img2Img**.
+### My "Generate Base Map", "Render Sketch", or "Art" model list is empty or shows models as Paid.
+Check **Settings → Image Provider & Catalog** to confirm an image provider (**NanoGPT** or **OpenRouter**) is selected with a saved API key. On **NanoGPT**, try unchecking **Subscription-included only** and click **Refresh**. On **OpenRouter**, all image models require a paid credit balance (none are free): **Generate Base Map (From Scratch)** and Wiki **Art** can use any text-to-image model, while **Render Sketch (Img2Img)** only enables models tagged **Img2Img**.
 
 ### On a tablet, my finger keeps drawing stray lines when I try to zoom or pan.
 Turn on **Pen only** in the Atlas style strip so single-finger touch always pans while your stylus draws. Even without **Pen only**, you can **tap and hold briefly (~320ms)** with one finger to pan on any drawing tool, and two-finger pinch-zoom automatically reverts stray first-finger points.

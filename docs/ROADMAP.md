@@ -33,7 +33,7 @@
 
 ## Phase 2 — The Atlas (Interactive Maps & Stylus Cartography)
 - [x] Map import (shared map library, zero duplicate uploads) + blank cartographic canvas
-- [ ] NanoGPT base map generation
+- [x] Base map generation from scratch (multi-provider text-to-image via NanoGPT or OpenRouter) & Sketch-to-Map polish (10 style presets, Text-Free default toggle, pin guide dots)
 - [x] Pan/zoom canvas + Pointer Events API stylus drawing (Pin, Freehand, Polyline, Polygon, Travel Ruler)
 - [x] Nested maps with breadcrumbs
 - [x] Layer toggles + Era filters

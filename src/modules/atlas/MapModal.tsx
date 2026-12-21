@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Image as ImageIcon, Library, Trash2, Upload, X } from 'lucide-react';
+import { Image as ImageIcon, Library, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { mediaStore } from '../../core/media';
 import {
   listMediaAssetsForWorld,
@@ -27,9 +27,10 @@ export interface MapModalProps {
   onCreate: (input: CreateMapInput) => Promise<void>;
   onUpdate: (mapId: string, patch: UpdateMapInput) => Promise<void>;
   onDelete: (mapId: string) => Promise<void>;
+  onOpenGenerateFromScratch?: (options: { title: string; width: number; height: number }) => void;
 }
 
-type BaseImageMode = 'upload' | 'library' | 'blank';
+type BaseImageMode = 'upload' | 'library' | 'blank' | 'generate';
 
 const BLANK_PRESETS = [
   { label: 'Landscape (1600×1000)', width: 1600, height: 1000 },
@@ -47,6 +48,7 @@ export function MapModal({
   onCreate,
   onUpdate,
   onDelete,
+  onOpenGenerateFromScratch,
 }: MapModalProps): React.JSX.Element | null {
   const [title, setTitle] = useState('');
   const [parentMapId, setParentMapId] = useState<string>('');
@@ -209,6 +211,20 @@ export function MapModal({
           setSaving(false);
           return;
         }
+      } else if (mode === 'generate') {
+        if (onOpenGenerateFromScratch) {
+          onClose();
+          onOpenGenerateFromScratch({
+            title: trimmedTitle,
+            width: blankSize.width,
+            height: blankSize.height,
+          });
+          setSaving(false);
+          return;
+        }
+        baseMediaId = null;
+        width = blankSize.width;
+        height = blankSize.height;
       } else {
         baseMediaId = null;
         width = blankSize.width;
@@ -344,7 +360,11 @@ export function MapModal({
             <label className="block text-xs font-medium text-[var(--ww-text-muted)]">
               Base Cartography
             </label>
-            <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-1">
+            <div
+              className={`grid gap-1.5 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-1 ${
+                onOpenGenerateFromScratch ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => setMode('upload')}
@@ -378,6 +398,19 @@ export function MapModal({
               >
                 <ImageIcon className="h-3.5 w-3.5" /> Blank
               </button>
+              {onOpenGenerateFromScratch && (
+                <button
+                  type="button"
+                  onClick={() => setMode('generate')}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    mode === 'generate'
+                      ? 'bg-[var(--ww-surface-elevated)] text-[var(--ww-accent)] shadow-sm'
+                      : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" /> Generate
+                </button>
+              )}
             </div>
 
             {mode === 'upload' && (
@@ -462,6 +495,52 @@ export function MapModal({
                 })}
               </div>
             )}
+
+            {mode === 'generate' && (
+              <div className="space-y-3 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-3.5 text-xs">
+                <p className="text-[var(--ww-text-muted)]">
+                  Generate a clean, unlabeled top-down base map from a text description using your configured Image Provider (NanoGPT or OpenRouter).
+                </p>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                  {BLANK_PRESETS.map((preset) => {
+                    const active =
+                      blankSize.width === preset.width && blankSize.height === preset.height;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => setBlankSize({ width: preset.width, height: preset.height })}
+                        className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                          active
+                            ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/10 text-[var(--ww-accent)]'
+                            : 'border-[var(--ww-border)] bg-[var(--ww-surface)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {onOpenGenerateFromScratch && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    onClick={() => {
+                      const nextTitle = title.trim() || 'Generated Base Map';
+                      onClose();
+                      onOpenGenerateFromScratch({
+                        title: nextTitle,
+                        width: blankSize.width,
+                        height: blankSize.height,
+                      });
+                    }}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" /> Open Map Generator
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
 
           {error && (
@@ -514,7 +593,13 @@ export function MapModal({
               Cancel
             </Button>
             <Button type="submit" variant="primary" disabled={saving}>
-              {saving ? 'Saving…' : editingMap ? 'Save Changes' : 'Create Map'}
+              {saving
+                ? 'Saving…'
+                : mode === 'generate'
+                  ? 'Open Generator'
+                  : editingMap
+                    ? 'Save Changes'
+                    : 'Create Map'}
             </Button>
           </div>
         </div>

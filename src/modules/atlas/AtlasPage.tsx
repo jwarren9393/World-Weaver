@@ -39,6 +39,7 @@ import {
 import { MapModal } from './MapModal';
 import { PinPopover } from './PinPopover';
 import { RenderSketchModal } from './RenderSketchModal';
+import type { MapGenerationMode } from './sketchRender';
 import {
   createMap,
   createMapLayer,
@@ -142,6 +143,12 @@ export function AtlasPage(): React.JSX.Element {
   const [mapModalOpen, setMapModalOpen] = useState(false);
   const [editingMap, setEditingMap] = useState<MapRecord | null>(null);
   const [renderSketchOpen, setRenderSketchOpen] = useState(false);
+  const [generatorMode, setGeneratorMode] = useState<MapGenerationMode>('sketch');
+  const [generatorDefaults, setGeneratorDefaults] = useState<{
+    title?: string;
+    width?: number;
+    height?: number;
+  }>({});
   const [confirmClearCanvas, setConfirmClearCanvas] = useState(false);
   const [clearingCanvas, setClearingCanvas] = useState(false);
   const [quickWorldName, setQuickWorldName] = useState('');
@@ -667,7 +674,7 @@ export function AtlasPage(): React.JSX.Element {
               Import an existing map image or start with a blank cartographic canvas for pins, borders, and travel routes.
             </p>
           </div>
-          <div className="flex justify-center">
+          <div className="flex flex-wrap justify-center gap-2">
             <Button
               variant="primary"
               onClick={() => {
@@ -676,6 +683,16 @@ export function AtlasPage(): React.JSX.Element {
               }}
             >
               <Plus className="h-4 w-4" /> Create First Map
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setGeneratorMode('scratch');
+                setGeneratorDefaults({ title: `${activeWorld.name} Map` });
+                setRenderSketchOpen(true);
+              }}
+            >
+              <Sparkles className="h-4 w-4 text-[var(--ww-accent)]" /> Generate Base Map
             </Button>
           </div>
         </Card>
@@ -689,6 +706,40 @@ export function AtlasPage(): React.JSX.Element {
           onCreate={handleCreateMap}
           onUpdate={handleUpdateMap}
           onDelete={handleDeleteMap}
+          onOpenGenerateFromScratch={(opts) => {
+            setGeneratorMode('scratch');
+            setGeneratorDefaults(opts);
+            setRenderSketchOpen(true);
+          }}
+        />
+
+        <RenderSketchModal
+          open={renderSketchOpen}
+          worldId={activeWorld.id}
+          worldName={activeWorld.name}
+          worldArtStylePrompt={activeWorld.artStylePrompt}
+          worldGenreTone={activeWorld.genreTone}
+          activeMap={null}
+          baseMediaOpfsPath={null}
+          layers={[]}
+          strokes={[]}
+          pins={[]}
+          entities={entities}
+          initialMode="scratch"
+          defaultMapTitle={generatorDefaults.title}
+          defaultWidth={generatorDefaults.width}
+          defaultHeight={generatorDefaults.height}
+          onClose={() => setRenderSketchOpen(false)}
+          onCreateNewMap={async (mediaId, title, width, height) => {
+            await handleCreateMap({
+              worldId: activeWorld.id,
+              title,
+              parentMapId: null,
+              baseMediaId: mediaId,
+              width,
+              height,
+            });
+          }}
         />
       </div>
     );
@@ -934,11 +985,16 @@ export function AtlasPage(): React.JSX.Element {
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => setRenderSketchOpen(true)}
-            title="Render Sketch into Illustrated Map"
+            onClick={() => {
+              const hasSketchStrokes = strokes.some((s) => s.tool !== 'ruler');
+              setGeneratorMode(hasSketchStrokes ? 'sketch' : 'scratch');
+              setGeneratorDefaults({});
+              setRenderSketchOpen(true);
+            }}
+            title="Generate Base Map or Render Sketch"
           >
             <Sparkles className="h-3.5 w-3.5 text-[var(--ww-accent)]" />
-            <span className="hidden md:inline">Render Sketch</span>
+            <span className="hidden md:inline">Generate / Render</span>
           </Button>
 
           {strokes.length > 0 && (
@@ -1305,6 +1361,11 @@ export function AtlasPage(): React.JSX.Element {
         onCreate={handleCreateMap}
         onUpdate={handleUpdateMap}
         onDelete={handleDeleteMap}
+        onOpenGenerateFromScratch={(opts) => {
+          setGeneratorMode('scratch');
+          setGeneratorDefaults(opts);
+          setRenderSketchOpen(true);
+        }}
       />
 
       <RenderSketchModal
@@ -1319,6 +1380,10 @@ export function AtlasPage(): React.JSX.Element {
         strokes={strokes}
         pins={pins}
         entities={entities}
+        initialMode={generatorMode}
+        defaultMapTitle={generatorDefaults.title}
+        defaultWidth={generatorDefaults.width}
+        defaultHeight={generatorDefaults.height}
         onClose={() => setRenderSketchOpen(false)}
         onCreateNewMap={async (mediaId, title, width, height) => {
           await handleCreateMap({
