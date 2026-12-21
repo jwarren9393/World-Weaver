@@ -2,6 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Image as ImageIcon, Library, Mountain, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { mediaStore } from '../../core/media';
 import {
+  countMediaAssetReferences,
+  countMediaAssetsByOpfsPath,
+  deleteMediaAssetRecord,
+  getMediaAsset,
   listMediaAssetsForWorld,
   upsertMediaAssetRecord,
   type MediaAssetRecord,
@@ -67,6 +71,7 @@ export function MapModal({
   });
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -138,6 +143,62 @@ export function MapModal({
   }, [maps, editingMap]);
 
   if (!open) return null;
+
+  const handleDeleteLibraryAsset = async (
+    e: React.MouseEvent<HTMLButtonElement>,
+    asset: MediaAssetRecord,
+  ) => {
+    e.stopPropagation();
+    setError(null);
+    setDeletingAssetId(asset.id);
+    try {
+      const refs = await countMediaAssetReferences(asset.id);
+      if (refs.entityRefs > 0 || refs.mapRefs > 0) {
+        const parts: string[] = [];
+        if (refs.entityRefs > 0) {
+          parts.push(`${refs.entityRefs} Wiki ${refs.entityRefs === 1 ? 'entry' : 'entries'}`);
+        }
+        if (refs.mapRefs > 0) {
+          parts.push(`${refs.mapRefs} ${refs.mapRefs === 1 ? 'map' : 'maps'}`);
+        }
+        setError(
+          `Cannot delete this library image while it is still used by ${parts.join(' and ')}. Replace or delete that map first.`,
+        );
+        return;
+      }
+
+      await deleteMediaAssetRecord(asset.id);
+      if ((await countMediaAssetsByOpfsPath(asset.opfsPath)) === 0) {
+        await mediaStore.delete(asset.opfsPath);
+      }
+      if (asset.thumbMediaId) {
+        const thumb = await getMediaAsset(asset.thumbMediaId);
+        if (thumb) {
+          const thumbRefs = await countMediaAssetReferences(thumb.id);
+          if (thumbRefs.total === 0) {
+            await deleteMediaAssetRecord(thumb.id);
+            if ((await countMediaAssetsByOpfsPath(thumb.opfsPath)) === 0) {
+              await mediaStore.delete(thumb.opfsPath);
+            }
+          }
+        }
+      }
+
+      setLibraryAssets((prev) => prev.filter((item) => item.id !== asset.id));
+      setLibraryThumbs((prev) => {
+        const url = prev[asset.id];
+        if (url) URL.revokeObjectURL(url);
+        const next = { ...prev };
+        delete next[asset.id];
+        return next;
+      });
+      setSelectedLibraryId((prev) => (prev === asset.id ? null : prev));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete library image.');
+    } finally {
+      setDeletingAssetId(null);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -513,32 +574,47 @@ export function MapModal({
                     {libraryAssets.map((asset) => {
                       const active = selectedLibraryId === asset.id;
                       const thumbUrl = libraryThumbs[asset.id];
+                      const isDeleting = deletingAssetId === asset.id;
                       return (
-                        <button
+                        <div
                           key={asset.id}
-                          type="button"
-                          onClick={() => setSelectedLibraryId(asset.id)}
-                          className={`overflow-hidden rounded-lg border text-left transition-all cursor-pointer ${
+                          className={`group relative overflow-hidden rounded-lg border text-left transition-all ${
                             active
                               ? 'border-[var(--ww-accent)] ring-2 ring-[var(--ww-accent)]/40'
                               : 'border-[var(--ww-border)] hover:border-[var(--ww-accent)]/50'
                           }`}
                         >
-                          {thumbUrl ? (
-                            <img
-                              src={thumbUrl}
-                              alt="Map asset"
-                              className="h-20 w-full object-cover"
-                            />
-                          ) : (
-                            <div className="flex h-20 items-center justify-center bg-[var(--ww-surface)] text-[10px] text-[var(--ww-text-muted)]">
-                              Map
+                          <button
+                            type="button"
+                            onClick={() => setSelectedLibraryId(asset.id)}
+                            className="block w-full text-left cursor-pointer"
+                          >
+                            {thumbUrl ? (
+                              <img
+                                src={thumbUrl}
+                                alt="Map asset"
+                                className="h-20 w-full object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-20 items-center justify-center bg-[var(--ww-surface)] text-[10px] text-[var(--ww-text-muted)]">
+                                Map
+                              </div>
+                            )}
+                            <div className="truncate px-1.5 py-1 text-[10px] text-[var(--ww-text-muted)]">
+                              {asset.width ?? '?'}×{asset.height ?? '?'}
                             </div>
-                          )}
-                          <div className="truncate px-1.5 py-1 text-[10px] text-[var(--ww-text-muted)]">
-                            {asset.width ?? '?'}×{asset.height ?? '?'}
-                          </div>
-                        </button>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={(e) => void handleDeleteLibraryAsset(e, asset)}
+                            title="Delete image from library"
+                            aria-label="Delete image from library"
+                            className="absolute top-1 right-1 rounded-md border border-[var(--ww-border)]/80 bg-[var(--ww-surface)]/90 p-1 text-[var(--ww-text-muted)] opacity-90 shadow-sm transition-colors hover:border-[var(--ww-danger)]/50 hover:bg-[var(--ww-danger)]/15 hover:text-[var(--ww-danger)] disabled:opacity-40 cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
                       );
                     })}
                   </div>
@@ -636,7 +712,7 @@ export function MapModal({
                     void onDelete(editingMap.id).then(onClose);
                   }}
                 >
-                  Confirm Delete
+                  Confirm Delete Map
                 </Button>
                 <Button
                   type="button"
@@ -654,7 +730,7 @@ export function MapModal({
                 variant="ghost"
                 onClick={() => setConfirmDelete(true)}
               >
-                <Trash2 className="h-3.5 w-3.5 text-[var(--ww-danger)]" /> Delete
+                <Trash2 className="h-3.5 w-3.5 text-[var(--ww-danger)]" /> Delete Map
               </Button>
             )
           ) : (

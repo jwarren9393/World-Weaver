@@ -495,24 +495,38 @@ export function sampleSculptMaskBilinear(
 }
 
 export function cropSculptMask(
-  mask: TerrainSculptMask,
+  mask: TerrainSculptMask | null | undefined,
   cropRect: TerrainRegionBounds,
   targetWidth: number,
   targetHeight: number,
 ): TerrainSculptMask {
-  const out = createEmptySculptMask(targetWidth, targetHeight);
-  if (!hasSculptMaskEdits(mask)) return out;
+  const safeW = Number.isFinite(targetWidth) ? Math.max(1, Math.min(4096, Math.round(targetWidth))) : 1;
+  const safeH = Number.isFinite(targetHeight) ? Math.max(1, Math.min(4096, Math.round(targetHeight))) : 1;
+  const out = createEmptySculptMask(safeW, safeH);
+  if (
+    !mask ||
+    mask.width <= 0 ||
+    mask.height <= 0 ||
+    mask.elevation.length < mask.width * mask.height ||
+    mask.forest.length < mask.width * mask.height ||
+    !hasSculptMaskEdits(mask)
+  ) {
+    return out;
+  }
   const c = normalizeRegionBounds(cropRect);
   const spanX = c.x1 - c.x0;
   const spanY = c.y1 - c.y0;
-  for (let y = 0; y < targetHeight; y++) {
-    const v = c.y0 + (y / Math.max(1, targetHeight - 1)) * spanY;
-    const row = y * targetWidth;
-    for (let x = 0; x < targetWidth; x++) {
-      const u = c.x0 + (x / Math.max(1, targetWidth - 1)) * spanX;
+  if (!Number.isFinite(spanX) || !Number.isFinite(spanY) || spanX <= 0 || spanY <= 0) {
+    return out;
+  }
+  for (let y = 0; y < safeH; y++) {
+    const v = c.y0 + (y / Math.max(1, safeH - 1)) * spanY;
+    const row = y * safeW;
+    for (let x = 0; x < safeW; x++) {
+      const u = c.x0 + (x / Math.max(1, safeW - 1)) * spanX;
       const sample = sampleSculptMaskBilinear(mask, u, v);
-      out.elevation[row + x] = sample.elevDelta;
-      out.forest[row + x] = sample.forestBoost;
+      out.elevation[row + x] = Number.isFinite(sample.elevDelta) ? sample.elevDelta : 0;
+      out.forest[row + x] = Number.isFinite(sample.forestBoost) ? sample.forestBoost : 0;
     }
   }
   return out;
@@ -798,12 +812,12 @@ function traceRivers(
     [1, 1],
   ];
 
-  // Tiny deterministic elevation tie-breaker + coastal distance bias so rivers meander toward the sea
+  // Tiny deterministic elevation tie-breaker + coastal distance bias so rivers follow valleys downhill
   const effectiveElev = (x: number, y: number): number => {
     const idx = y * width + x;
     const e = elevation[idx]!;
-    const tie = tieNoise.noise2D(x * 0.085, y * 0.085) * 0.0045;
-    const coastBias = distToWater[idx]! * 0.0018;
+    const tie = tieNoise.noise2D(x * 0.085, y * 0.085) * 0.0022;
+    const coastBias = distToWater[idx]! * 0.0024;
     return e + tie + coastBias;
   };
 
@@ -816,6 +830,8 @@ function traceRivers(
 
     let cx = cand.x;
     let cy = cand.y;
+    let prevDx = 0;
+    let prevDy = 0;
     const visited = new Set<number>();
     const rawPts: Array<{ x: number; y: number }> = [{ x: cx, y: cy }];
     visited.add(cy * width + cx);
@@ -825,7 +841,8 @@ function traceRivers(
 
     for (let s = 0; s < maxSteps; s++) {
       const curIdx = cy * width + cx;
-      if (waterMask[curIdx] === 1 || elevation[curIdx]! <= seaLevelNorm) {
+      const curElev = elevation[curIdx]!;
+      if (waterMask[curIdx] === 1 || curElev <= seaLevelNorm) {
         reachedWaterOrJoin = true;
         break;
       }
@@ -833,7 +850,7 @@ function traceRivers(
       const curEff = effectiveElev(cx, cy);
       let bestX = -1;
       let bestY = -1;
-      let bestScore = curEff;
+      let bestScore = Infinity;
 
       for (const [dx, dy] of dirs) {
         const nx = cx + dx;
@@ -841,37 +858,39 @@ function traceRivers(
         if (nx < 1 || nx >= width - 1 || ny < 1 || ny >= height - 1) continue;
         const nIdx = ny * width + nx;
         if (visited.has(nIdx)) continue;
-        // Immediate reward for entering water or joining an existing river
-        const score =
-          waterMask[nIdx] === 1 || riverOccupancy[nIdx] === 1
-            ? -10
-            : effectiveElev(nx, ny);
-        if (score < bestScore) {
+
+        const nextElev = elevation[nIdx]!;
+        const isTerminal = waterMask[nIdx] === 1 || riverOccupancy[nIdx] === 1;
+
+        // Strictly non-increasing actual elevation prevents rivers from climbing uphill and curling into loops
+        if (!isTerminal && nextElev > curElev + 0.0001) continue;
+
+        // Forward-direction momentum tie-breaking (discourages sharp reversals)
+        let momentumBias = 0;
+        if (prevDx !== 0 || prevDy !== 0) {
+          const prevLen = Math.hypot(prevDx, prevDy);
+          const nextLen = Math.hypot(dx, dy);
+          const dot = (prevDx * dx + prevDy * dy) / (prevLen * nextLen);
+          if (dot < -0.5) continue;
+          momentumBias = -dot * 0.0028;
+        }
+
+        const score = isTerminal
+          ? -10 + momentumBias
+          : effectiveElev(nx, ny) + momentumBias;
+
+        if (score < bestScore && (isTerminal || score < curEff + 0.003)) {
           bestScore = score;
           bestX = nx;
           bestY = ny;
         }
       }
 
-      // If in a slight flat/depression, take at most a gentle step toward lowest coastal-biased neighbor
-      if (bestX === -1) {
-        let lowestScore = Infinity;
-        for (const [dx, dy] of dirs) {
-          const nx = cx + dx;
-          const ny = cy + dy;
-          if (nx < 1 || nx >= width - 1 || ny < 1 || ny >= height - 1) continue;
-          const nIdx = ny * width + nx;
-          if (visited.has(nIdx)) continue;
-          const score = effectiveElev(nx, ny);
-          if (score < lowestScore) {
-            lowestScore = score;
-            bestX = nx;
-            bestY = ny;
-          }
-        }
-        if (bestX === -1 || lowestScore > curEff + 0.015) break;
-      }
+      // Cleanly terminate at basin edge / local minimum instead of wandering flat plateaus
+      if (bestX === -1) break;
 
+      prevDx = bestX - cx;
+      prevDy = bestY - cy;
       cx = bestX;
       cy = bestY;
       const nextIdx = cy * width + cx;
@@ -884,8 +903,13 @@ function traceRivers(
       }
     }
 
-    // Discard short or stuck rivers so orphan lines never clutter the map
-    if (rawPts.length >= 10 && reachedWaterOrJoin) {
+    // Discard short, stuck, or overly curled stub rivers so orphan lines never clutter the map
+    const netDisp = Math.hypot(
+      rawPts[rawPts.length - 1]!.x - rawPts[0]!.x,
+      rawPts[rawPts.length - 1]!.y - rawPts[0]!.y,
+    );
+    const straightnessRatio = netDisp / Math.max(1, rawPts.length - 1);
+    if (rawPts.length >= 10 && reachedWaterOrJoin && straightnessRatio >= 0.28) {
       chosenSources.push({ x: cand.x, y: cand.y });
       for (const pt of rawPts) {
         riverOccupancy[pt.y * width + pt.x] = 1;
@@ -894,8 +918,8 @@ function traceRivers(
       // Subtle perpendicular meander jitter before Chaikin smoothing
       const jittered = rawPts.map((pt, idx) => {
         if (idx === 0 || idx === rawPts.length - 1) return { x: pt.x + 0.5, y: pt.y + 0.5 };
-        const mx = tieNoise.noise2D(pt.x * 0.22 + 5.1, pt.y * 0.22 - 3.4) * 0.42;
-        const my = tieNoise.noise2D(pt.x * 0.22 - 7.3, pt.y * 0.22 + 8.8) * 0.42;
+        const mx = tieNoise.noise2D(pt.x * 0.22 + 5.1, pt.y * 0.22 - 3.4) * 0.22;
+        const my = tieNoise.noise2D(pt.x * 0.22 - 7.3, pt.y * 0.22 + 8.8) * 0.22;
         return { x: pt.x + 0.5 + mx, y: pt.y + 0.5 + my };
       });
 

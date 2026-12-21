@@ -170,8 +170,19 @@ export function TerrainStudioModal({
   } | null>(null);
   const [canvasCssWidth, setCanvasCssWidth] = useState(800);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [previewQuality, setPreviewQuality] = useState<'crisp' | 'draft'>('crisp');
+  const [hasParentDraft, setHasParentDraft] = useState(false);
   const [savingAction, setSavingAction] = useState<'new-map' | 'apply-base' | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Saved parent draft snapshot when launching a nested child region map
+  const parentDraftSnapshotRef = useRef<{
+    recipe: TerrainRecipe;
+    sculptMask: TerrainSculptMask;
+    mapTitle: string;
+    parentMapId: string | null;
+    scaleOverride: { scaleValue: number; scaleUnits: string } | null;
+  } | null>(null);
 
   // Sculpt mask & undo state (stored in refs for zero-lag painting + version counter to trigger rAF redraw)
   const sculptMaskRef = useRef<TerrainSculptMask>(createEmptySculptMask(256, 160));
@@ -184,13 +195,19 @@ export function TerrainStudioModal({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const crispBufferCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const crispTimerRef = useRef<number | null>(null);
   const isSculptDraggingRef = useRef(false);
   const lastRiversRef = useRef<ReturnType<typeof generateTerrainField>['rivers']>([]);
+  const lastRenderedKeyRef = useRef<string | null>(null);
 
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const zoomRef = useRef(1);
+  const panRef = useRef({ x: 0, y: 0 });
+  zoomRef.current = zoom;
+  panRef.current = pan;
   const [spacePressed, setSpacePressed] = useState(false);
   const [hoverBrushPos, setHoverBrushPos] = useState<{
     x: number;
@@ -236,6 +253,14 @@ export function TerrainStudioModal({
     pinchStartPanY: 0,
   });
 
+  const exitCropMode = useCallback(() => {
+    setCropMode(false);
+    setCropRect(null);
+    if (interactionRef.current.mode === 'crop') {
+      interactionRef.current.mode = 'none';
+    }
+  }, []);
+
   // Initialize state when opened
   useEffect(() => {
     if (!open) return;
@@ -243,10 +268,14 @@ export function TerrainStudioModal({
     setSavingAction(null);
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    zoomRef.current = 1;
+    panRef.current = { x: 0, y: 0 };
     setStudioMode('scratch');
-    setCropMode(false);
-    setCropRect(null);
+    exitCropMode();
     setSessionScaleOverride(null);
+    parentDraftSnapshotRef.current = null;
+    setHasParentDraft(false);
+    lastRenderedKeyRef.current = null;
     setSidebarOpen(true);
 
     if (initialRecipe) {
@@ -334,7 +363,12 @@ export function TerrainStudioModal({
           }
         }
       } else if (e.key === 'Escape') {
-        onClose();
+        if (cropMode) {
+          e.preventDefault();
+          exitCropMode();
+        } else {
+          onClose();
+        }
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -346,11 +380,63 @@ export function TerrainStudioModal({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [open, onClose]);
+  }, [open, cropMode, exitCropMode, onClose]);
 
-  // Dual-resolution terrain preview: fast 60 FPS grid during drag/stroke, crisp ~1024px settle pass after ~150ms
+  // Cursor-anchored wheel zoom (non-passive so browser never intercepts or scrolls)
   useEffect(() => {
     if (!open) return;
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = vp.getBoundingClientRect();
+      const pointerFromCenterX = e.clientX - (rect.left + rect.width * 0.5);
+      const pointerFromCenterY = e.clientY - (rect.top + rect.height * 0.5);
+
+      const prevZoom = zoomRef.current;
+      const prevPan = panRef.current;
+      const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
+      const nextZoom = Math.max(0.5, Math.min(6, Number((prevZoom * factor).toFixed(3))));
+      if (nextZoom === prevZoom) return;
+
+      const scaleRatio = nextZoom / prevZoom;
+      const nextPan = {
+        x: pointerFromCenterX - (pointerFromCenterX - prevPan.x) * scaleRatio,
+        y: pointerFromCenterY - (pointerFromCenterY - prevPan.y) * scaleRatio,
+      };
+      zoomRef.current = nextZoom;
+      panRef.current = nextPan;
+      setZoom(nextZoom);
+      setPan(nextPan);
+    };
+    vp.addEventListener('wheel', onWheel, { passive: false });
+    return () => vp.removeEventListener('wheel', onWheel);
+  }, [open]);
+
+  // Dual-resolution terrain preview: fast grid during drag/stroke, offscreen-buffered crisp settle pass after 300ms
+  useEffect(() => {
+    if (!open) return;
+    const orient = getOrientationMeta(recipe.orientation);
+    const boundsKey = recipe.regionBounds
+      ? `${recipe.regionBounds.x0.toFixed(5)},${recipe.regionBounds.y0.toFixed(5)},${recipe.regionBounds.x1.toFixed(5)},${recipe.regionBounds.y1.toFixed(5)}`
+      : 'full';
+    const renderKey = [
+      recipe.seed,
+      recipe.template,
+      recipe.orientation,
+      recipe.style,
+      recipe.sliders.seaLevel,
+      recipe.sliders.roughness,
+      recipe.sliders.mountains,
+      recipe.sliders.moisture,
+      recipe.sliders.rivers,
+      boundsKey,
+      sculptRevision,
+      previewQuality,
+    ].join('|');
+    if (lastRenderedKeyRef.current === renderKey) return;
+    lastRenderedKeyRef.current = renderKey;
+
     if (rafRef.current !== null) {
       window.cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -360,7 +446,6 @@ export function TerrainStudioModal({
       crispTimerRef.current = null;
     }
 
-    const orient = getOrientationMeta(recipe.orientation);
     const mask =
       sculptMaskRef.current.width === orient.gridWidth &&
       sculptMaskRef.current.height === orient.gridHeight
@@ -389,21 +474,35 @@ export function TerrainStudioModal({
         scratchCanvas: scratchCanvasRef.current,
       });
 
-      if (!isDraggingSculpt) {
+      if (!isDraggingSculpt && previewQuality === 'crisp') {
         crispTimerRef.current = window.setTimeout(() => {
           crispTimerRef.current = null;
           if (isSculptDraggingRef.current) return;
           const targetCanvas = previewCanvasRef.current;
           if (!targetCanvas) return;
+
+          if (!crispBufferCanvasRef.current) {
+            crispBufferCanvasRef.current = document.createElement('canvas');
+          }
+          const crispBuf = crispBufferCanvasRef.current;
+          if (crispBuf.width !== orient.previewWidth) crispBuf.width = orient.previewWidth;
+          if (crispBuf.height !== orient.previewHeight) crispBuf.height = orient.previewHeight;
+
           const crispField = generateTerrainField(recipe, mask, {
             targetWidth: orient.previewWidth,
             targetHeight: orient.previewHeight,
             precomputedRivers: lastRiversRef.current,
           });
-          renderTerrainToCanvas(targetCanvas, crispField, recipe.style, recipe.seed, {
+          renderTerrainToCanvas(crispBuf, crispField, recipe.style, recipe.seed, {
             scratchCanvas: scratchCanvasRef.current,
           });
-        }, 150);
+
+          // Atomic single-frame blit from offscreen crisp buffer to visible canvas (no blanking/pop-in flash)
+          const targetCtx = targetCanvas.getContext('2d');
+          if (targetCtx) {
+            targetCtx.drawImage(crispBuf, 0, 0);
+          }
+        }, 300);
       }
     });
 
@@ -417,7 +516,7 @@ export function TerrainStudioModal({
         crispTimerRef.current = null;
       }
     };
-  }, [open, recipe, sculptRevision]);
+  }, [open, recipe, sculptRevision, previewQuality]);
 
   const handleOrientationChange = (nextOrient: TerrainOrientationId) => {
     if (nextOrient === recipe.orientation) return;
@@ -509,18 +608,16 @@ export function TerrainStudioModal({
     };
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
-    setZoom((prev) => Math.max(0.5, Math.min(6, Number((prev * factor).toFixed(3)))));
-  };
-
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button === 2) {
       e.preventDefault();
     }
     const el = e.currentTarget;
-    el.setPointerCapture(e.pointerId);
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic/detached pointer capture errors
+    }
     const inter = interactionRef.current;
     inter.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -707,6 +804,13 @@ export function TerrainStudioModal({
   };
 
   const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore capture release errors
+    }
     const inter = interactionRef.current;
     const wasSculpting = inter.mode === 'sculpt';
     inter.pointers.delete(e.pointerId);
@@ -725,50 +829,91 @@ export function TerrainStudioModal({
     }
   };
 
-  const handleCreateNestedRegionMap = () => {
-    if (!cropRect) return;
-    const spanW = cropRect.x1 - cropRect.x0;
-    const spanH = cropRect.y1 - cropRect.y0;
-    if (spanW < 0.04 || spanH < 0.04) return;
-
-    const orient = getOrientationMeta(recipe.orientation);
-    const currentScale =
-      sessionScaleOverride ??
-      (activeMap
-        ? { scaleValue: activeMap.scaleValue, scaleUnits: activeMap.scaleUnits }
-        : getDefaultScaleForTemplate(recipe.template));
-
-    const nextBounds = composeRegionBounds(recipe.regionBounds, cropRect);
-    const childScaleValue = Math.max(1, Number((currentScale.scaleValue * spanW).toFixed(1)));
-    const projectedMask = cropSculptMask(
-      sculptMaskRef.current,
-      cropRect,
-      orient.gridWidth,
-      orient.gridHeight,
-    );
-
-    sculptMaskRef.current = projectedMask;
+  const handleRestoreParentDraft = () => {
+    const snap = parentDraftSnapshotRef.current;
+    if (!snap) return;
+    exitCropMode();
+    setError(null);
+    sculptMaskRef.current = cloneSculptMask(snap.sculptMask);
     undoStackRef.current = [];
     setUndoCount(0);
-    setHasSculptEdits(hasSculptMaskEdits(projectedMask));
-
-    const parentId = sessionParentMapId ?? activeMap?.id ?? null;
-    setSessionParentMapId(parentId);
-    setSessionScaleOverride({ scaleValue: childScaleValue, scaleUnits: currentScale.scaleUnits });
-    setRecipe((prev) => ({
-      ...prev,
-      regionBounds: nextBounds,
-      parentMapId: parentId,
-    }));
-    setMapTitle((prev) => {
-      const base = prev.trim() || activeMap?.title || 'World';
-      return base.endsWith('Region') ? `${base} (Zoom)` : `${base} — Region`;
-    });
-    setCropMode(false);
-    setCropRect(null);
+    setHasSculptEdits(hasSculptMaskEdits(sculptMaskRef.current));
+    setRecipe({ ...snap.recipe, sliders: { ...snap.recipe.sliders } });
+    setMapTitle(snap.mapTitle);
+    setSessionParentMapId(snap.parentMapId);
+    setSessionScaleOverride(snap.scaleOverride);
+    parentDraftSnapshotRef.current = null;
+    setHasParentDraft(false);
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    lastRenderedKeyRef.current = null;
     setSculptRevision((r) => r + 1);
+  };
+
+  const handleCreateNestedRegionMap = () => {
+    setError(null);
+    try {
+      if (!cropRect) return;
+      const spanW = cropRect.x1 - cropRect.x0;
+      const spanH = cropRect.y1 - cropRect.y0;
+      if (!Number.isFinite(spanW) || !Number.isFinite(spanH) || spanW < 0.04 || spanH < 0.04) {
+        setError('Please drag a slightly larger region box before cropping.');
+        return;
+      }
+
+      const orient = getOrientationMeta(recipe.orientation);
+      const currentScale =
+        sessionScaleOverride ??
+        (activeMap
+          ? { scaleValue: activeMap.scaleValue, scaleUnits: activeMap.scaleUnits }
+          : getDefaultScaleForTemplate(recipe.template));
+
+      const nextBounds = composeRegionBounds(recipe.regionBounds, cropRect);
+      const childScaleValue = Math.max(1, Number((currentScale.scaleValue * spanW).toFixed(1)));
+      const projectedMask = cropSculptMask(
+        sculptMaskRef.current,
+        cropRect,
+        orient.gridWidth,
+        orient.gridHeight,
+      );
+
+      // Snapshot parent draft before entering nested region session so no work is ever lost
+      parentDraftSnapshotRef.current = {
+        recipe: { ...recipe, sliders: { ...recipe.sliders } },
+        sculptMask: cloneSculptMask(sculptMaskRef.current),
+        mapTitle,
+        parentMapId: sessionParentMapId,
+        scaleOverride: sessionScaleOverride,
+      };
+      setHasParentDraft(true);
+
+      sculptMaskRef.current = projectedMask;
+      undoStackRef.current = [];
+      setUndoCount(0);
+      setHasSculptEdits(hasSculptMaskEdits(projectedMask));
+
+      const parentId = sessionParentMapId ?? activeMap?.id ?? null;
+      setSessionParentMapId(parentId);
+      setSessionScaleOverride({ scaleValue: childScaleValue, scaleUnits: currentScale.scaleUnits });
+      setRecipe((prev) => ({
+        ...prev,
+        regionBounds: nextBounds,
+        parentMapId: parentId,
+      }));
+      setMapTitle((prev) => {
+        const base = prev.trim() || activeMap?.title || 'World';
+        return base.endsWith('Region') ? `${base} (Zoom)` : `${base} — Region`;
+      });
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+      lastRenderedKeyRef.current = null;
+      setSculptRevision((r) => r + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create nested region map.');
+    } finally {
+      // Always exit crop mode cleanly so button never stays stuck on "Cropping…"
+      exitCropMode();
+    }
   };
 
   const bakeAndSave = async (action: 'new-map' | 'apply-base') => {
@@ -886,6 +1031,16 @@ export function TerrainStudioModal({
                   Nested Region ({regionZoomFactor}×)
                 </span>
               )}
+              {hasParentDraft && (
+                <button
+                  type="button"
+                  onClick={handleRestoreParentDraft}
+                  title="Return to parent map draft without losing unsaved edits"
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-0.5 text-[10px] font-medium text-[var(--ww-text-muted)] hover:border-[var(--ww-accent)]/50 hover:text-[var(--ww-text)] cursor-pointer"
+                >
+                  <Undo2 className="h-2.5 w-2.5" /> Restore Parent
+                </button>
+              )}
             </div>
             <p className="hidden truncate text-[11px] text-[var(--ww-text-muted)] sm:block">
               100% offline, instant &amp; zero-AI · Bakes to {orientMeta.bakeWidth}×{orientMeta.bakeHeight}px flat map
@@ -894,11 +1049,35 @@ export function TerrainStudioModal({
         </div>
 
         <div className="flex items-center gap-2">
+          <div
+            className="hidden items-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-0.5 text-[10px] sm:flex"
+            title="Preview quality (Draft stays fast on lower-powered devices; bake is always full 2048px)"
+          >
+            {(['draft', 'crisp'] as const).map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => setPreviewQuality(q)}
+                className={`rounded-lg px-2 py-1 font-medium capitalize transition-colors cursor-pointer ${
+                  previewQuality === q
+                    ? 'bg-[var(--ww-surface-elevated)] text-[var(--ww-accent)] shadow-sm'
+                    : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                }`}
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             onClick={() => {
-              setCropMode((prev) => !prev);
-              setCropRect(null);
+              if (cropMode) {
+                exitCropMode();
+              } else {
+                setCropRect(null);
+                setCropMode(true);
+              }
             }}
             title="Drag a box on the map to crop & generate a nested child map"
             className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
@@ -949,7 +1128,6 @@ export function TerrainStudioModal({
         <div
           ref={viewportRef}
           onContextMenu={(e) => e.preventDefault()}
-          onWheel={handleWheel}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUpOrCancel}
@@ -966,7 +1144,7 @@ export function TerrainStudioModal({
               transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
               transformOrigin: 'center center',
             }}
-            className="flex items-center justify-center p-4 transition-transform duration-75 ease-out will-change-transform"
+            className="flex items-center justify-center p-4 will-change-transform"
           >
             <div className="relative">
               <canvas
@@ -1028,6 +1206,13 @@ export function TerrainStudioModal({
                 : 'Drag to pan · Scroll or pinch to inspect coastlines up close'}
           </div>
 
+          {/* Floating error toast when sidebar is hidden */}
+          {!sidebarOpen && error && (
+            <div className="absolute top-14 left-3 z-20 max-w-sm rounded-xl border border-[var(--ww-danger)]/40 bg-[var(--ww-surface)]/95 px-3 py-2 text-xs text-[var(--ww-danger)] shadow-lg backdrop-blur-sm">
+              {error}
+            </div>
+          )}
+
           {/* Crop Action Pill */}
           {cropMode && cropReady && (
             <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 px-3 py-2 shadow-xl backdrop-blur-sm">
@@ -1044,10 +1229,7 @@ export function TerrainStudioModal({
                 type="button"
                 size="sm"
                 variant="ghost"
-                onClick={() => {
-                  setCropMode(false);
-                  setCropRect(null);
-                }}
+                onClick={exitCropMode}
               >
                 Cancel
               </Button>
@@ -1113,7 +1295,10 @@ export function TerrainStudioModal({
               <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-1">
                 <button
                   type="button"
-                  onClick={() => setStudioMode('scratch')}
+                  onClick={() => {
+                    exitCropMode();
+                    setStudioMode('scratch');
+                  }}
                   className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                     studioMode === 'scratch'
                       ? 'bg-[var(--ww-surface-elevated)] text-[var(--ww-accent)] shadow-sm'
@@ -1124,7 +1309,10 @@ export function TerrainStudioModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setStudioMode('sculpt')}
+                  onClick={() => {
+                    exitCropMode();
+                    setStudioMode('sculpt');
+                  }}
                   className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                     studioMode === 'sculpt'
                       ? 'bg-[var(--ww-surface-elevated)] text-[var(--ww-accent)] shadow-sm'
@@ -1341,7 +1529,7 @@ export function TerrainStudioModal({
                     </div>
                     {key === 'rivers' && (
                       <p className="mt-1 text-[10px] leading-snug text-[var(--ww-text-muted)]/85">
-                        Traces smooth rivers downhill from peaks to sea; updates cleanly after each sculpt stroke.
+                        Baked into terrain image—set to 0 to remove. Traces rivers downhill from peaks to sea.
                       </p>
                     )}
                   </div>

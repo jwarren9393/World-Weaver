@@ -549,4 +549,86 @@ describe('Offline Procedural Terrain Studio Engine & Recipe Persistence', () => 
     expect(loadedNested?.regionBounds).toEqual({ x0: 0.2, y0: 0.3, x1: 0.6, y1: 0.7 });
     expect(loadedNested?.parentMapId).toBe('parent-map-1');
   });
+
+  it('guards composeRegionBounds and cropSculptMask against tiny, edge, NaN, and empty-mask inputs', () => {
+    // Degenerate / tiny / inverted / NaN crop rectangles normalize safely without NaN
+    const tiny = composeRegionBounds({ x0: 0.2, y0: 0.2, x1: 0.8, y1: 0.8 }, {
+      x0: 0.5,
+      y0: 0.5,
+      x1: 0.501,
+      y1: 0.501,
+    });
+    expect(Number.isFinite(tiny.x0)).toBe(true);
+    expect(Number.isFinite(tiny.y0)).toBe(true);
+    expect(tiny.x1 - tiny.x0).toBeGreaterThan(0.01);
+    expect(tiny.y1 - tiny.y0).toBeGreaterThan(0.01);
+
+    const nanRect = normalizeRegionBounds({ x0: Number.NaN, y0: -5, x1: 2, y1: Number.POSITIVE_INFINITY });
+    expect(nanRect).toEqual({ x0: 0, y0: 0, x1: 1, y1: 1 });
+
+    // Empty mask returns empty mask of target size
+    const emptyMask = createEmptySculptMask(64, 40);
+    const croppedEmpty = cropSculptMask(emptyMask, { x0: 0.1, y0: 0.1, x1: 0.9, y1: 0.9 }, 32, 20);
+    expect(croppedEmpty.width).toBe(32);
+    expect(croppedEmpty.height).toBe(20);
+    expect(hasSculptMaskEdits(croppedEmpty)).toBe(false);
+
+    // Null/tiny edge target dimensions never crash or emit NaN
+    const croppedNull = cropSculptMask(null, { x0: 0.2, y0: 0.2, x1: 0.8, y1: 0.8 }, 0, -5);
+    expect(croppedNull.width).toBe(1);
+    expect(croppedNull.height).toBe(1);
+    expect(Number.isFinite(croppedNull.elevation[0]!)).toBe(true);
+
+    // Tiny edge rect on populated mask yields finite values
+    const mask = createEmptySculptMask(64, 40);
+    applySculptBrush(mask, 0.99, 0.99, 'raise-peak', 0.15, 0.8, 'hard');
+    const edgeCrop = cropSculptMask(mask, { x0: 0.95, y0: 0.95, x1: 1, y1: 1 }, 16, 10);
+    for (let i = 0; i < edgeCrop.elevation.length; i++) {
+      expect(Number.isFinite(edgeCrop.elevation[i]!)).toBe(true);
+      expect(Number.isFinite(edgeCrop.forest[i]!)).toBe(true);
+    }
+  });
+
+  it('produces zero rivers when rivers slider is 0 and prevents duplicate visited cells / self-curling loops', () => {
+    const zeroRiversRecipe = createDefaultTerrainRecipe({
+      seed: 'no-rivers-84',
+      template: 'continents',
+      sliders: { seaLevel: 48, roughness: 55, mountains: 65, moisture: 55, rivers: 0 },
+    });
+    expect(generateTerrainField(zeroRiversRecipe).rivers).toEqual([]);
+
+    const seeds = ['river-a', 'river-b', 'river-c', 'river-d'];
+    for (const seed of seeds) {
+      const field = generateTerrainField(
+        createDefaultTerrainRecipe({
+          seed,
+          template: 'continents',
+          sliders: { seaLevel: 46, roughness: 55, mountains: 68, moisture: 55, rivers: 90 },
+        }),
+      );
+      for (const river of field.rivers) {
+        const seen = new Set<string>();
+        for (const pt of river.points) {
+          expect(Number.isFinite(pt.x)).toBe(true);
+          expect(Number.isFinite(pt.y)).toBe(true);
+          const key = `${pt.x.toFixed(5)},${pt.y.toFixed(5)}`;
+          expect(seen.has(key)).toBe(false);
+          seen.add(key);
+        }
+        // Check net displacement vs path length so no awkward tight curled loops slip through
+        let pathLen = 0;
+        for (let i = 1; i < river.points.length; i++) {
+          pathLen += Math.hypot(
+            river.points[i]!.x - river.points[i - 1]!.x,
+            river.points[i]!.y - river.points[i - 1]!.y,
+          );
+        }
+        const netDisp = Math.hypot(
+          river.points[river.points.length - 1]!.x - river.points[0]!.x,
+          river.points[river.points.length - 1]!.y - river.points[0]!.y,
+        );
+        expect(netDisp / Math.max(1e-6, pathLen)).toBeGreaterThan(0.22);
+      }
+    }
+  });
 });
