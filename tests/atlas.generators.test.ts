@@ -353,6 +353,31 @@ describe('Procedural Modern City & Sci-Fi Star-Sector Generators', () => {
         }
       }
     });
+
+    it('varies secondary highway topology across seeds instead of stamping the same centered oval', () => {
+      const ids = new Set<string>();
+      for (let i = 0; i < 16; i++) {
+        const layout = generateCityLayout(
+          createDefaultCityRecipe({
+            seed: `hw-variety-${i}`,
+            template: 'grid-metro',
+            sliders: {
+              density: 60,
+              gridRegularity: 65,
+              waterfront: 0,
+              greenSpace: 35,
+              highways: 80,
+            },
+          }),
+        );
+        for (const hw of layout.highwayPolylines) {
+          ids.add(hw.id);
+        }
+      }
+      // Should produce at least 2 distinct secondary highway topologies (e.g. bypass arc, diag expressway, ring loop)
+      const secondaryIds = [...ids].filter((id) => !id.startsWith('hw-corridor-'));
+      expect(secondaryIds.length).toBeGreaterThanOrEqual(2);
+    });
   });
 
   describe('Sci-Fi Star-Sector Generator', () => {

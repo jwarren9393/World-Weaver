@@ -433,7 +433,25 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                 return null;
               }
               const lenPx = polylineLengthPx(feat.points, mapWidth, mapHeight);
-              const minLen = feat.kind === 'river' ? 90 : feat.kind === 'highway' ? 140 : feat.kind === 'arterial' ? 95 : 75;
+              const baseFont =
+                feat.kind === 'river'
+                  ? 11
+                  : feat.kind === 'highway'
+                    ? 10.5
+                    : feat.kind === 'arterial'
+                      ? 8.8
+                      : 7.4;
+              const minForText = feat.name.length * baseFont * 0.72 + 28;
+              const minLen = Math.max(
+                minForText,
+                feat.kind === 'river'
+                  ? 100
+                  : feat.kind === 'highway'
+                    ? 150
+                    : feat.kind === 'arterial'
+                      ? 130
+                      : 120,
+              );
               if (lenPx < minLen) return null;
               const oriented = orientPointsLeftToRight(feat.points);
               const d = pointsToSmoothSvgPath(oriented, mapWidth, mapHeight);
@@ -721,14 +739,25 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               if (!visible) return null;
 
               const lenPx = polylineLengthPx(feat.points, mapWidth, mapHeight);
-              const minLen =
+              const baseFont =
                 feat.kind === 'river'
-                  ? 90
+                  ? 11
                   : feat.kind === 'highway'
-                    ? 140
+                    ? 10.5
                     : feat.kind === 'arterial'
-                      ? 95
-                      : 75;
+                      ? 8.8
+                      : 7.4;
+              const minForText = feat.name.length * baseFont * 0.72 + 28;
+              const minLen = Math.max(
+                minForText,
+                feat.kind === 'river'
+                  ? 100
+                  : feat.kind === 'highway'
+                    ? 150
+                    : feat.kind === 'arterial'
+                      ? 130
+                      : 120,
+              );
               if (lenPx < minLen) return null;
 
               if (feat.kind === 'river') {

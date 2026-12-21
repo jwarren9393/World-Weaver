@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-21 · **Version:** 0.10.0 · **Active Phase:** Interactive Vector Atlas Overhaul Slice 2 (`City Grid` rebuilt on live SVG `MapVectorData` overlay & LOD via `cityVectorGen.ts`, clean backdrop-only PNG split, unified offscreen water mask, smooth Catmull-Rom highways with zero dangling dead ends, `>= 35°` real bridges, curved `<textPath>` Terrain river names & organic lowland meandering) · **Tests:** 187 passing (39 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-21 · **Version:** 0.10.1 · **Active Phase:** Atlas `v0.10.1` Bugfix Pass (`deleteMap()` unreferenced `base_media_id` + thumb cleanup & labeled **Edit Map** header button, fantasy/urban naming cleanup removing raw GeoNames leakage, varied seed-driven `City Grid` highway topologies, continuous collinear-stitched arterial/street polylines matching Studio preview 1:1, tighter `<textPath>` length checks) · **Tests:** 191 passing (39 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 

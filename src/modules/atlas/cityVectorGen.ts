@@ -1,15 +1,9 @@
 import {
   createMulberry32,
-  generateNameFromCompiledProfile,
-  getCachedCorporaNamesPack,
-  getCachedPlacesCitiesPack,
-  getCachedProfileCorpus,
   getCachedStreetsEnPack,
   getCachedTerrainFeaturesPack,
   hashSeedString,
-  loadCorporaNamesPack,
   loadNameProfileCorpus,
-  loadPlacesCitiesPack,
   loadStreetsEnPack,
   loadTerrainFeaturesPack,
   type NameProfileId,
@@ -51,8 +45,16 @@ const FALLBACK_DISTRICTS: readonly string[] = [
   'Midtown', 'Docklands', 'Southport', 'Civic Row', 'Garden District',
 ];
 
+const URBAN_DISTRICT_STEMS: readonly string[] = [
+  'Harbor', 'Mercer', 'Oakwood', 'Foundry', 'Cedar', 'Alder', 'Westgate', 'Midtown',
+  'Canal', 'Mill', 'Beacon', 'Elmwood', 'Park', 'River', 'Station', 'Broad',
+  'Crown', 'Grove', 'Meadow', 'Willow', 'Union', 'Bridge', 'Market', 'North',
+  'South', 'East', 'West', 'Iron', 'Stone', 'Clocktower', 'High', 'Linden',
+  'Maple', 'Pine', 'Spruce', 'Hill', 'Civic', 'Garden', 'Rail', 'Pier',
+];
+
 const DISTRICT_SUFFIXES: readonly string[] = [
-  'Ward', 'District', 'Quarter', 'Heights', 'Gate', 'Side', 'Park', 'Landing',
+  'District', 'Ward', 'Heights', 'Quarter', 'Park', 'Commons', 'Side', 'Bay', 'Gate', 'Landing',
 ];
 
 const FALLBACK_STREET_STEMS: readonly string[] = [
@@ -81,10 +83,8 @@ const FALLBACK_LANDMARKS: Readonly<Record<Extract<VectorNodeKind, 'station' | 'h
  */
 export async function preloadCityVectorPacks(profileId?: NameProfileId): Promise<void> {
   const tasks: Promise<unknown>[] = [
-    loadPlacesCitiesPack(),
     loadStreetsEnPack(),
     loadTerrainFeaturesPack(),
-    loadCorporaNamesPack(),
   ];
   if (profileId) {
     tasks.push(loadNameProfileCorpus(profileId));
@@ -163,7 +163,7 @@ function isNearCityWater(x: number, y: number, layout: CityLayout): boolean {
   return false;
 }
 
-function makeCityNamePicker(rng: () => number, profileId?: NameProfileId) {
+function makeCityNamePicker(rng: () => number, _profileId?: NameProfileId) {
   const usedDistricts = new Set<string>();
   const usedStreets = new Set<string>();
   const usedLandmarks = new Set<string>();
@@ -188,32 +188,16 @@ function makeCityNamePicker(rng: () => number, profileId?: NameProfileId) {
       }
     }
 
-    const places = getCachedPlacesCitiesPack();
-    const corpora = getCachedCorporaNamesPack();
-    const profileCorpus = profileId ? getCachedProfileCorpus(profileId) : null;
-
-    if (profileId && profileCorpus && rng() < 0.35) {
-      for (let i = 0; i < 8; i++) {
-        const base = generateNameFromCompiledProfile(profileId, profileCorpus, 'place', rng);
-        const suffix = DISTRICT_SUFFIXES[Math.floor(rng() * DISTRICT_SUFFIXES.length)] ?? 'Ward';
-        const claimed = claim(usedDistricts, `${base} ${suffix}`);
-        if (claimed) return claimed;
-      }
-    }
-
-    const stemPool: string[] = [];
-    if (places?.english?.length) stemPool.push(...places.english.slice(0, 60));
-    if (corpora?.englishTownsCities?.length) stemPool.push(...corpora.englishTownsCities.slice(0, 40));
-
-    if (stemPool.length > 0 && rng() < 0.6) {
-      for (let i = 0; i < 16; i++) {
-        const base = stemPool[Math.floor(rng() * stemPool.length)] ?? '';
-        const cleanBase = base.split(/\s+/)[0] ?? '';
-        if (!cleanBase || cleanBase.length < 3) continue;
-        const suffix = DISTRICT_SUFFIXES[Math.floor(rng() * DISTRICT_SUFFIXES.length)] ?? 'Ward';
-        const claimed = claim(usedDistricts, `${cleanBase} ${suffix}`);
-        if (claimed) return claimed;
-      }
+    // Build clean district names strictly from neutral/urban stems + suffixes (never raw real-world city names)
+    for (let i = 0; i < 24; i++) {
+      const stem = URBAN_DISTRICT_STEMS[Math.floor(rng() * URBAN_DISTRICT_STEMS.length)] ?? 'Mercer';
+      const suffixPool = hasWater
+        ? DISTRICT_SUFFIXES
+        : DISTRICT_SUFFIXES.filter((s) => s !== 'Bay' && s !== 'Landing');
+      const suffix = suffixPool[Math.floor(rng() * suffixPool.length)] ?? 'District';
+      if (stem.toLowerCase() === suffix.toLowerCase()) continue;
+      const claimed = claim(usedDistricts, `${stem} ${suffix}`);
+      if (claimed) return claimed;
     }
 
     for (let i = 0; i < FALLBACK_DISTRICTS.length; i++) {
@@ -328,6 +312,139 @@ function clampSegmentToUnit(seg: CityRoadSegment): [VectorPoint, VectorPoint] | 
   ];
 }
 
+function polylineLength(pts: readonly VectorPoint[]): number {
+  let len = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    len += Math.hypot(pts[i + 1]![0] - pts[i]![0], pts[i + 1]![1] - pts[i]![1]);
+  }
+  return len;
+}
+
+/**
+ * Stitches individual block-level road segments into full, continuous polylines
+ * running intersection-to-intersection or edge-to-edge by greedily continuing
+ * along the most collinear adjacent segment.
+ */
+function stitchSegmentsIntoPolylines(
+  segments: readonly CityRoadSegment[],
+  minLength: number,
+  maxCount: number,
+): VectorPoint[][] {
+  if (segments.length === 0) return [];
+
+  const valid: Array<{ p0: VectorPoint; p1: VectorPoint; len: number; k0: string; k1: string }> = [];
+  const keyOf = (x: number, y: number): string =>
+    `${Math.round(x * 400)},${Math.round(y * 400)}`;
+
+  for (const seg of segments) {
+    const pair = clampSegmentToUnit(seg);
+    if (!pair) continue;
+    const len = Math.hypot(pair[1][0] - pair[0][0], pair[1][1] - pair[0][1]);
+    if (len < 0.004) continue;
+    valid.push({
+      p0: pair[0],
+      p1: pair[1],
+      len,
+      k0: keyOf(pair[0][0], pair[0][1]),
+      k1: keyOf(pair[1][0], pair[1][1]),
+    });
+  }
+
+  const adj = new Map<string, number[]>();
+  const pushAdj = (key: string, idx: number) => {
+    const list = adj.get(key);
+    if (list) list.push(idx);
+    else adj.set(key, [idx]);
+  };
+  for (let i = 0; i < valid.length; i++) {
+    pushAdj(valid[i]!.k0, i);
+    pushAdj(valid[i]!.k1, i);
+  }
+
+  const used = new Uint8Array(valid.length);
+  const MIN_COLLINEAR_DOT = 0.72; // ~44 deg max turn keeps continuous streets straight
+
+  const extendFrom = (
+    startPt: VectorPoint,
+    startKey: string,
+    prevPt: VectorPoint,
+  ): VectorPoint[] => {
+    const chain: VectorPoint[] = [];
+    let currPt = startPt;
+    let currKey = startKey;
+    let dirX = startPt[0] - prevPt[0];
+    let dirY = startPt[1] - prevPt[1];
+    const dLen = Math.hypot(dirX, dirY);
+    if (dLen > 1e-6) {
+      dirX /= dLen;
+      dirY /= dLen;
+    }
+
+    for (let guard = 0; guard < 120; guard++) {
+      const candidates = adj.get(currKey);
+      if (!candidates) break;
+      let bestIdx = -1;
+      let bestDot = MIN_COLLINEAR_DOT;
+      let bestNextPt: VectorPoint | null = null;
+      let bestNextKey = '';
+
+      for (const idx of candidates) {
+        if (used[idx]) continue;
+        const s = valid[idx]!;
+        const nextPt = s.k0 === currKey ? s.p1 : s.p0;
+        const nextKey = s.k0 === currKey ? s.k1 : s.k0;
+        const vx = nextPt[0] - currPt[0];
+        const vy = nextPt[1] - currPt[1];
+        const vl = Math.hypot(vx, vy);
+        if (vl < 1e-6) continue;
+        const dot = (vx / vl) * dirX + (vy / vl) * dirY;
+        if (dot > bestDot) {
+          bestDot = dot;
+          bestIdx = idx;
+          bestNextPt = nextPt;
+          bestNextKey = nextKey;
+        }
+      }
+
+      if (bestIdx === -1 || !bestNextPt) break;
+      used[bestIdx] = 1;
+      const seg = valid[bestIdx]!;
+      const nx = bestNextPt[0] - currPt[0];
+      const ny = bestNextPt[1] - currPt[1];
+      const nl = Math.hypot(nx, ny);
+      if (nl > 1e-6) {
+        dirX = nx / nl;
+        dirY = ny / nl;
+      }
+      // Simplify nearly-collinear intermediate points only slightly by keeping endpoints cleanly
+      chain.push(bestNextPt);
+      currPt = bestNextPt;
+      currKey = bestNextKey;
+      // Avoid tiny loops
+      if (seg.k0 === seg.k1) break;
+    }
+    return chain;
+  };
+
+  const polylines: Array<{ points: VectorPoint[]; length: number }> = [];
+  for (let i = 0; i < valid.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const s = valid[i]!;
+    const forward = extendFrom(s.p1, s.k1, s.p0);
+    const backward = extendFrom(s.p0, s.k0, s.p1).reverse();
+    const pts: VectorPoint[] = [...backward, s.p0, s.p1, ...forward];
+    const totalLen = polylineLength(pts);
+    if (totalLen >= minLength) {
+      polylines.push({ points: pts, length: totalLen });
+    }
+  }
+
+  // Keep the longest continuous corridors first (never stride-skip random stubs!)
+  polylines.sort((a, b) => b.length - a.length);
+  return polylines.slice(0, maxCount).map((p) => p.points);
+}
+
 /**
  * Generates an interactive, deterministic, resolution-independent `MapVectorData`
  * directly from a `CityLayout` and `CityRecipe`.
@@ -389,17 +506,14 @@ export function generateCityVectorData(
     });
   }
 
-  // 3. Arterials (`kind: 'arterial'`, `tier: 2`)
+  // 3. Continuous Arterials (`kind: 'arterial'`, `tier: 2`)
+  // Stitch 1-block grid segments into full continuous polylines (zero floating stubs).
   const arterialSegs = layout.roads.filter((r) => r.kind === 'arterial' && !r.isBridge);
-  const maxArterials = 180;
-  const artStep = Math.max(1, Math.ceil(arterialSegs.length / maxArterials));
+  const stitchedArterials = stitchSegmentsIntoPolylines(arterialSegs, 0.045, 90);
   let artLabelCounter = 0;
-  for (let i = 0; i < arterialSegs.length; i += artStep) {
-    const seg = arterialSegs[i]!;
-    const pts = clampSegmentToUnit(seg);
-    if (!pts) continue;
-    const len = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
-    const name = len >= 0.055 ? names.pickStreetName(true) : `Arterial ${++artLabelCounter}`;
+  for (const pts of stitchedArterials) {
+    const len = polylineLength(pts);
+    const name = len >= 0.1 ? names.pickStreetName(true) : `Arterial ${++artLabelCounter}`;
     features.push({
       id: `vfeat-art-${features.length + 1}`,
       name,
@@ -410,17 +524,13 @@ export function generateCityVectorData(
     });
   }
 
-  // 4. Local Streets (`kind: 'street'`, `tier: 3`) — capped for snappy SVG zooming
+  // 4. Continuous Local Streets (`kind: 'street'`, `tier: 3`)
   const streetSegs = layout.roads.filter((r) => r.kind === 'street' && !r.isBridge);
-  const maxStreets = 320;
-  const stStep = Math.max(1, Math.ceil(streetSegs.length / maxStreets));
+  const stitchedStreets = stitchSegmentsIntoPolylines(streetSegs, 0.04, 160);
   let stLabelCounter = 0;
-  for (let i = 0; i < streetSegs.length; i += stStep) {
-    const seg = streetSegs[i]!;
-    const pts = clampSegmentToUnit(seg);
-    if (!pts) continue;
-    const len = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
-    const name = len >= 0.045 ? names.pickStreetName(false) : `Street ${++stLabelCounter}`;
+  for (const pts of stitchedStreets) {
+    const len = polylineLength(pts);
+    const name = len >= 0.11 ? names.pickStreetName(false) : `Street ${++stLabelCounter}`;
     features.push({
       id: `vfeat-st-${features.length + 1}`,
       name,

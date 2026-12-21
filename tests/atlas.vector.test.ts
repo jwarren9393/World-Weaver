@@ -493,4 +493,143 @@ describe('atlas interactive vector overlay (Slice 1)', () => {
     const loaded = await loadMapVectorData(map.id);
     expect(loaded).toEqual(vecA);
   });
+
+  it('cleans up unreferenced base_media_id on deleteMap() while preserving shared media', async () => {
+    const now = Date.now();
+    // Insert unreferenced media asset + thumb
+    memDb
+      .prepare(
+        `INSERT INTO media_assets (id, world_id, kind, mime_type, byte_size, width, height, opfs_path, thumb_media_id, prompt_used, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      )
+      .run('thumb-solo', WORLD_ID, 'thumb', 'image/webp', 100, 128, 80, 'thumbs/solo.webp', null, '', now);
+    memDb
+      .prepare(
+        `INSERT INTO media_assets (id, world_id, kind, mime_type, byte_size, width, height, opfs_path, thumb_media_id, prompt_used, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      )
+      .run('media-solo', WORLD_ID, 'map', 'image/png', 1000, 1600, 1000, 'maps/solo.png', 'thumb-solo', '', now);
+
+    // Insert shared media asset referenced by TWO maps
+    memDb
+      .prepare(
+        `INSERT INTO media_assets (id, world_id, kind, mime_type, byte_size, width, height, opfs_path, thumb_media_id, prompt_used, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      )
+      .run('media-shared', WORLD_ID, 'map', 'image/png', 1000, 1600, 1000, 'maps/shared.png', null, '', now);
+
+    const soloMap = await createMap({
+      worldId: WORLD_ID,
+      title: 'Solo Map',
+      baseMediaId: 'media-solo',
+    });
+    const sharedMapA = await createMap({
+      worldId: WORLD_ID,
+      title: 'Shared A',
+      baseMediaId: 'media-shared',
+    });
+    await createMap({
+      worldId: WORLD_ID,
+      title: 'Shared B',
+      baseMediaId: 'media-shared',
+    });
+
+    // Deleting soloMap removes both media-solo and its unreferenced thumb-solo
+    await deleteMap(soloMap.id);
+    const soloRow = memDb.prepare('SELECT id FROM media_assets WHERE id = ?;').get('media-solo');
+    const thumbRow = memDb.prepare('SELECT id FROM media_assets WHERE id = ?;').get('thumb-solo');
+    expect(soloRow).toBeUndefined();
+    expect(thumbRow).toBeUndefined();
+
+    // Deleting sharedMapA MUST preserve media-shared because Shared B still references it
+    await deleteMap(sharedMapA.id);
+    const sharedRow = memDb.prepare('SELECT id FROM media_assets WHERE id = ?;').get('media-shared');
+    expect(sharedRow).toBeDefined();
+  });
+
+  it('never leaks raw modern city names into Terrain settlements or City Grid districts', () => {
+    const forbiddenModernCities = [
+      'barcelona', 'las vegas', 'detroit', 'chicago', 'miami', 'tokyo',
+      'london', 'paris', 'berlin', 'sydney', 'toronto', 'boston', 'seattle',
+    ];
+
+    // Check Terrain settlements across multiple seeds
+    for (const seed of ['fant-1', 'fant-2', 'fant-3', 'fant-4']) {
+      const recipe = createDefaultTerrainRecipe({ seed, template: 'continents' });
+      const field = generateTerrainField(recipe);
+      const vec = generateTerrainVectorData(field, recipe);
+      for (const node of vec.nodes) {
+        const lower = node.name.toLowerCase();
+        for (const banned of forbiddenModernCities) {
+          expect(lower.includes(banned), `Terrain leaked modern city "${banned}" in "${node.name}"`).toBe(false);
+        }
+      }
+      for (const reg of vec.regions) {
+        const lower = reg.name.toLowerCase();
+        for (const banned of forbiddenModernCities) {
+          expect(lower.includes(banned), `Terrain region leaked "${banned}" in "${reg.name}"`).toBe(false);
+        }
+      }
+    }
+
+    // Check City Grid districts across multiple seeds
+    for (const seed of ['city-clean-1', 'city-clean-2', 'city-clean-3', 'city-clean-4']) {
+      const recipe = createDefaultCityRecipe({ seed, template: 'river-city' });
+      const layout = generateCityLayout(recipe);
+      const vec = generateCityVectorData(layout, recipe);
+      for (const reg of vec.regions) {
+        const lower = reg.name.toLowerCase();
+        for (const banned of forbiddenModernCities) {
+          expect(lower.includes(banned), `City district leaked "${banned}" in "${reg.name}"`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('emits every City Grid highway polyline 1:1 and stitches continuous arterials/streets without tiny stubs', () => {
+    for (const tpl of ['grid-metro', 'river-city', 'coastal-city'] as const) {
+      const recipe = createDefaultCityRecipe({
+        seed: `cont-roads-${tpl}`,
+        template: tpl,
+        sliders: {
+          density: 62,
+          gridRegularity: 68,
+          waterfront: 50,
+          greenSpace: 30,
+          highways: 80,
+        },
+      });
+      const layout = generateCityLayout(recipe);
+      const vec = generateCityVectorData(layout, recipe);
+
+      // Every highway polyline rendered in Studio preview MUST be emitted into MapVectorData.features
+      const hwFeatures = vec.features.filter((f) => f.kind === 'highway');
+      expect(hwFeatures.length).toBe(layout.highwayPolylines.length);
+      for (let i = 0; i < layout.highwayPolylines.length; i++) {
+        expect(hwFeatures[i]!.points.length).toBe(layout.highwayPolylines[i]!.points.length);
+      }
+
+      // Arterials and streets must be stitched continuous polylines (no tiny isolated stubs)
+      const calcLen = (pts: ReadonlyArray<readonly [number, number]>) => {
+        let len = 0;
+        for (let i = 0; i < pts.length - 1; i++) {
+          len += Math.hypot(pts[i + 1]![0] - pts[i]![0], pts[i + 1]![1] - pts[i]![1]);
+        }
+        return len;
+      };
+
+      const artFeatures = vec.features.filter((f) => f.kind === 'arterial');
+      expect(artFeatures.length).toBeGreaterThan(0);
+      for (const art of artFeatures) {
+        expect(calcLen(art.points)).toBeGreaterThanOrEqual(0.044);
+      }
+      // At least some stitched arterials should span multiple blocks (>= 3 vertices)
+      expect(artFeatures.some((f) => f.points.length >= 3)).toBe(true);
+
+      const stFeatures = vec.features.filter((f) => f.kind === 'street');
+      for (const st of stFeatures) {
+        expect(calcLen(st.points)).toBeGreaterThanOrEqual(0.039);
+      }
+    }
+  });
 });

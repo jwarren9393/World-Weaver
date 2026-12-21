@@ -1160,6 +1160,13 @@ export function AtlasPage(): React.JSX.Element {
         selectMap(nextMap.id);
       } else {
         setActiveMapId(null);
+        setLayers([]);
+        setPins([]);
+        setStrokes([]);
+        setBaseMediaOpfsPath(null);
+        setActiveMapTerrainRecipe(null);
+        setVectorData(null);
+        setSelectedVectorTarget(null);
         const next = new URLSearchParams(searchParams);
         next.delete('map');
         next.delete('pin');
@@ -1378,6 +1385,7 @@ export function AtlasPage(): React.JSX.Element {
           <div className="flex items-center gap-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1">
             <select
               aria-label="Select map"
+              title="Switch active map"
               value={activeMap.id}
               onChange={(e) => selectMap(e.target.value)}
               className="max-w-[180px] bg-transparent text-xs font-semibold text-[var(--ww-text)] focus:outline-none sm:max-w-[240px]"
@@ -1396,6 +1404,7 @@ export function AtlasPage(): React.JSX.Element {
                 setMapModalOpen(true);
               }}
               title="New Map"
+              aria-label="New Map"
               className="rounded p-0.5 text-[var(--ww-text-muted)] hover:bg-[var(--ww-surface-elevated)] hover:text-[var(--ww-accent)] cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -1864,9 +1873,11 @@ export function AtlasPage(): React.JSX.Element {
               setEditingMap(activeMap);
               setMapModalOpen(true);
             }}
-            title="Map Settings"
+            title="Edit Map, switch base image, manage Library, or delete map"
+            aria-label="Edit Map"
           >
             <Settings2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Edit Map</span>
           </Button>
 
           <div className="hidden items-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] sm:flex">

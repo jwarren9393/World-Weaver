@@ -702,7 +702,7 @@ export function MapModal({
         <div className="flex items-center justify-between gap-2 border-t border-[var(--ww-border)] px-5 py-3.5">
           {editingMap ? (
             confirmDelete ? (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="button"
                   size="sm"
@@ -722,6 +722,9 @@ export function MapModal({
                 >
                   Cancel
                 </Button>
+                <span className="text-[11px] text-[var(--ww-text-muted)]">
+                  Removes this map and its unreferenced base image.
+                </span>
               </div>
             ) : (
               <Button

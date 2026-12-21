@@ -8,6 +8,13 @@ import {
   type SqlRow,
   type SqlValue,
 } from '../../core/db';
+import { mediaStore } from '../../core/media';
+import {
+  countMediaAssetReferences,
+  countMediaAssetsByOpfsPath,
+  deleteMediaAssetRecord,
+  getMediaAsset,
+} from '../entities';
 import { clampNorm, parseStrokePoints, serializeStrokePoints } from './geometry';
 import {
   DEFAULT_MAP_HEIGHT,
@@ -239,12 +246,53 @@ export async function updateMap(
 }
 
 export async function deleteMap(mapId: string): Promise<void> {
+  const mapRows = await dbClient.query(
+    'SELECT base_media_id FROM maps WHERE id = ? LIMIT 1',
+    [mapId],
+  );
+  const baseMediaId =
+    typeof mapRows[0]?.['base_media_id'] === 'string' ? mapRows[0]['base_media_id'] : null;
+
   await dbClient.batch([
     { sql: 'DELETE FROM maps WHERE id = ?', bind: [mapId] },
     { sql: 'DELETE FROM app_kv WHERE key = ?', bind: [`map_terrain_recipe:${mapId}`] },
     { sql: 'DELETE FROM app_kv WHERE key = ?', bind: [`map_overlay_meta:${mapId}`] },
     { sql: 'DELETE FROM app_kv WHERE key = ?', bind: [`map_vector_data:${mapId}`] },
   ]);
+
+  if (!baseMediaId) return;
+
+  const asset = await getMediaAsset(baseMediaId);
+  if (!asset) return;
+
+  const refs = await countMediaAssetReferences(baseMediaId);
+  if (refs.total > 0) return;
+
+  await deleteMediaAssetRecord(baseMediaId);
+  if ((await countMediaAssetsByOpfsPath(asset.opfsPath)) === 0) {
+    try {
+      await mediaStore.delete(asset.opfsPath);
+    } catch {
+      // ignore OPFS cleanup errors in non-browser/test environments
+    }
+  }
+
+  if (asset.thumbMediaId) {
+    const thumb = await getMediaAsset(asset.thumbMediaId);
+    if (thumb) {
+      const thumbRefs = await countMediaAssetReferences(thumb.id);
+      if (thumbRefs.total === 0) {
+        await deleteMediaAssetRecord(thumb.id);
+        if ((await countMediaAssetsByOpfsPath(thumb.opfsPath)) === 0) {
+          try {
+            await mediaStore.delete(thumb.opfsPath);
+          } catch {
+            // ignore OPFS cleanup errors in non-browser/test environments
+          }
+        }
+      }
+    }
+  }
 }
 
 // --- Layers ---

@@ -1240,26 +1240,32 @@ function buildOrganicHighways(
     }
   }
 
-  // Smooth beltway loop when highways >= 0.42
+  // Varied secondary highway topology when highways >= 0.42:
+  // Avoid stamping the same centered oval every seed — alternate between:
+  // 0: offset bypass arc trimmed to corridor junctions
+  // 1: angled diagonal bypass / expressway running edge-to-edge or junction-to-edge
+  // 2: asymmetric offset ring road (only ~1/3 of inland seeds)
   if (highwaysSlider01 >= 0.42 && paths.length > 0) {
-    const baseRadX = Math.min(0.36, 0.2 + highwaysSlider01 * 0.14);
-    const baseRadY = Math.min(0.34, 0.18 + highwaysSlider01 * 0.13);
-    const ctrlRingCount = 10;
+    const baseRadX = Math.min(0.38, 0.18 + highwaysSlider01 * 0.16);
+    const baseRadY = Math.min(0.36, 0.16 + highwaysSlider01 * 0.14);
     const ctrlRing: CityPoint[] = [];
     const ringPhase = rng() * Math.PI * 2;
+    const topologyRoll = rng();
 
     if (isCoastal) {
-      // Determine which side the open ocean sits on (bottom or right) so C-loop hugs land cleanly
+      // Coastal C-shaped bypass hugging dry land cleanly
       const oceanBottom = water.isOpenOcean(0.5, 0.94);
-      const centerAngle = oceanBottom ? -Math.PI * 0.5 : Math.PI; // inland apex
-      const arcHalf = Math.PI * 0.68;
+      const centerAngle = oceanBottom ? -Math.PI * 0.5 : Math.PI;
+      const arcHalf = Math.PI * (0.58 + rng() * 0.18);
+      const offsetX = (rng() - 0.5) * 0.1;
+      const offsetY = (rng() - 0.5) * 0.08;
       for (let s = 0; s <= 7; s++) {
         const u = s / 7;
         const ang = centerAngle - arcHalf + u * (arcHalf * 2);
-        const mod = 1 + Math.sin(ang * 2 + ringPhase) * 0.06;
+        const mod = 1 + Math.sin(ang * 2 + ringPhase) * 0.09;
         const rawPt: CityPoint = {
-          x: clamp(landCenter.x + Math.cos(ang) * baseRadX * mod, 0.04, 0.96),
-          y: clamp(landCenter.y + Math.sin(ang) * baseRadY * mod, 0.04, 0.96),
+          x: clamp(landCenter.x + offsetX + Math.cos(ang) * baseRadX * mod, 0.04, 0.96),
+          y: clamp(landCenter.y + offsetY + Math.sin(ang) * baseRadY * mod, 0.04, 0.96),
         };
         const safePt = nudgeOutOfOpenOcean(rawPt, landCenter, water, 0.06);
         if (safePt && !water.isOpenOcean(safePt.x, safePt.y)) {
@@ -1286,14 +1292,78 @@ function buildOrganicHighways(
           });
         }
       }
+    } else if (topologyRoll < 0.42) {
+      // Offset bypass arc on one flank (N/S/E/W) trimmed cleanly to existing highway junctions
+      const flankAngles = [-Math.PI * 0.5, Math.PI * 0.5, 0, Math.PI];
+      const flankCenter = flankAngles[Math.floor(rng() * flankAngles.length)] ?? -Math.PI * 0.5;
+      const arcHalf = Math.PI * (0.52 + rng() * 0.2);
+      const offX = (rng() - 0.5) * 0.14;
+      const offY = (rng() - 0.5) * 0.14;
+      const radX = baseRadX * (0.85 + rng() * 0.35);
+      const radY = baseRadY * (0.8 + rng() * 0.35);
+      for (let s = 0; s <= 7; s++) {
+        const u = s / 7;
+        const ang = flankCenter - arcHalf + u * (arcHalf * 2);
+        const mod = 1 + Math.sin(ang * 2 + ringPhase) * 0.1;
+        const rawPt: CityPoint = {
+          x: clamp(landCenter.x + offX + Math.cos(ang) * radX * mod, 0.04, 0.96),
+          y: clamp(landCenter.y + offY + Math.sin(ang) * radY * mod, 0.04, 0.96),
+        };
+        const safePt = nudgeOutOfOpenOcean(rawPt, landCenter, water, 0.05);
+        if (safePt && !water.isOpenOcean(safePt.x, safePt.y)) {
+          ctrlRing.push(safePt);
+        }
+      }
+      if (ctrlRing.length >= 3) {
+        const smoothArc = sampleCatmullRom(ctrlRing, 6, false).filter((p) => !water.isOpenOcean(p.x, p.y));
+        const trimmed = trimBeltwayToJunctions(smoothArc, paths);
+        if (trimmed && trimmed.length >= 3) {
+          paths.push({
+            id: 'hw-bypass-1',
+            points: trimmed,
+            isLoop: false,
+            isCShape: true,
+          });
+        }
+      }
+    } else if (topologyRoll < 0.72) {
+      // Diagonal / L-curved bypass expressway crossing edge-to-edge
+      const flip = rng() < 0.5;
+      const curveShift = (rng() - 0.5) * 0.16;
+      const startY = flip ? 0.88 - rng() * 0.16 : 0.12 + rng() * 0.16;
+      const endY = flip ? 0.12 + rng() * 0.16 : 0.88 - rng() * 0.16;
+      const ctrlDiag: CityPoint[] = [
+        { x: -0.04, y: startY },
+        { x: 0.28, y: startY + (endY - startY) * 0.22 + curveShift * 0.6 },
+        { x: 0.52, y: (startY + endY) * 0.5 + curveShift },
+        { x: 0.76, y: startY + (endY - startY) * 0.78 + curveShift * 0.4 },
+        { x: 1.04, y: endY },
+      ];
+      const sampled = sampleCatmullRom(ctrlDiag, 7, false);
+      const clipped = clipPolylineToUnitSquare(sampled);
+      if (clipped.length >= 3 && clipped.every((p) => !water.isOpenOcean(p.x, p.y))) {
+        paths.push({
+          id: 'hw-expressway-diag',
+          points: clipped,
+          isLoop: false,
+          isCShape: false,
+        });
+      }
     } else {
-      // Closed smooth Catmull-Rom beltway loop on inland / river / island templates
+      // Asymmetric offset ring road (varied center, aspect, and harmonic wobble)
+      const ringCenterX = clamp(landCenter.x + (rng() - 0.5) * 0.14, 0.36, 0.64);
+      const ringCenterY = clamp(landCenter.y + (rng() - 0.5) * 0.14, 0.36, 0.64);
+      const radX = baseRadX * (0.78 + rng() * 0.38);
+      const radY = baseRadY * (0.76 + rng() * 0.36);
+      const wobbleFreq = rng() < 0.5 ? 2 : 3;
+      const wobbleAmp = 0.08 + rng() * 0.08;
+      const ctrlRingCount = 10;
       for (let s = 0; s < ctrlRingCount; s++) {
         const ang = (s / ctrlRingCount) * Math.PI * 2;
-        const mod = 1 + Math.sin(ang * 2 + ringPhase) * 0.07;
+        const mod = 1 + Math.sin(ang * wobbleFreq + ringPhase) * wobbleAmp;
         const rawPt: CityPoint = {
-          x: clamp(landCenter.x + Math.cos(ang) * baseRadX * mod, 0.05, 0.95),
-          y: clamp(landCenter.y + Math.sin(ang) * baseRadY * mod, 0.05, 0.95),
+          x: clamp(ringCenterX + Math.cos(ang) * radX * mod, 0.05, 0.95),
+          y: clamp(ringCenterY + Math.sin(ang) * radY * mod, 0.05, 0.95),
         };
         const safePt = nudgeOutOfOpenOcean(rawPt, landCenter, water, 0.05);
         if (safePt) ctrlRing.push(safePt);

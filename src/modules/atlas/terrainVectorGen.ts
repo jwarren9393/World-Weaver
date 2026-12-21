@@ -1,14 +1,10 @@
 import {
   createMulberry32,
   generateNameFromCompiledProfile,
-  getCachedCorporaNamesPack,
-  getCachedPlacesCitiesPack,
   getCachedProfileCorpus,
   getCachedTerrainFeaturesPack,
   hashSeedString,
-  loadCorporaNamesPack,
   loadNameProfileCorpus,
-  loadPlacesCitiesPack,
   loadTerrainFeaturesPack,
   type NameProfileId,
 } from '../generators';
@@ -51,6 +47,21 @@ const FALLBACK_SETTLEMENTS: readonly string[] = [
   'Newhaven', 'Oakridge', 'Portvale', 'Ravenwood', 'Silverbrook',
   'Tidewater', 'Uplands', 'Vanguard', 'Whitehall', 'Yewbridge',
   'Amberhold', 'Belmont', 'Cedarvale', 'Driftwood', 'Elmwood',
+];
+
+const TOPO_PREFIXES: readonly string[] = [
+  'Oak', 'Iron', 'High', 'Alder', 'Briar', 'Stone', 'Silver', 'Frost',
+  'Storm', 'Red', 'Grey', 'Dawn', 'Dusk', 'River', 'Wind', 'Crown',
+  'Sun', 'Moon', 'Ash', 'Pine', 'Cedar', 'Vale', 'West', 'East',
+  'North', 'South', 'Green', 'Cold', 'Black', 'White', 'Gold', 'Amber',
+  'Mist', 'Thorn', 'Elm', 'Fern', 'Hawk', 'Raven', 'Wolf', 'Hart',
+];
+
+const TOPO_SUFFIXES: readonly string[] = [
+  'haven', 'ford', 'watch', 'keep', 'bridge', 'well', 'crest', 'vale',
+  'wick', 'mere', 'gate', 'hold', 'port', 'brook', 'fall', 'ridge',
+  'shire', 'hall', 'hollow', 'field', 'wood', 'cliff', 'march', 'reach',
+  'stead', 'glen', 'burn', 'mark', 'hearth', 'spire',
 ];
 
 const FALLBACK_REALM_ROOTS: readonly string[] = [
@@ -104,15 +115,11 @@ const FALLBACK_RUINS: readonly string[] = [
 ];
 
 /**
- * Lazy-loads the compact offline geographic, corpora, and optional Markov name seed packs
+ * Lazy-loads the compact offline geographic terrain feature pack and optional Markov name seed pack
  * before generating vector world data. Gracefully ignores load failures (falls back to built-in arrays).
  */
 export async function preloadTerrainVectorPacks(profileId?: NameProfileId): Promise<void> {
-  const tasks: Promise<unknown>[] = [
-    loadPlacesCitiesPack(),
-    loadTerrainFeaturesPack(),
-    loadCorporaNamesPack(),
-  ];
+  const tasks: Promise<unknown>[] = [loadTerrainFeaturesPack()];
   if (profileId) {
     tasks.push(loadNameProfileCorpus(profileId));
   }
@@ -168,32 +175,28 @@ function makeUniqueNamePicker(rng: () => number, profileId?: NameProfileId) {
   };
 
   const pickSettlementName = (isCapitalOrCity: boolean): string => {
-    const places = getCachedPlacesCitiesPack();
-    const corpora = getCachedCorporaNamesPack();
     const profileCorpus = profileId ? getCachedProfileCorpus(profileId) : null;
 
-    // Prefer Markov profile names for flavor when cached (~40% of the time for capitals/cities, 50% otherwise)
-    if (profileId && profileCorpus && rng() < (isCapitalOrCity ? 0.42 : 0.5)) {
-      for (let i = 0; i < 12; i++) {
+    // Prefer Markov profile names when cached for cohesive linguistic world flavor
+    if (profileId && profileCorpus && rng() < (isCapitalOrCity ? 0.58 : 0.62)) {
+      for (let i = 0; i < 16; i++) {
         const generated = generateNameFromCompiledProfile(profileId, profileCorpus, 'place', rng);
         const claimed = claim(generated);
         if (claimed) return claimed;
       }
     }
 
-    const pool: string[] = [];
-    if (places) {
-      if (places.english.length > 0) pool.push(...places.english);
-      if (places.european.length > 0) pool.push(...places.european);
-      if (places.global.length > 0 && isCapitalOrCity) pool.push(...places.global);
+    // Build topographic compounds (e.g. Oak + haven, Iron + ford, High + watch)
+    for (let i = 0; i < 24; i++) {
+      const prefix = TOPO_PREFIXES[Math.floor(rng() * TOPO_PREFIXES.length)] ?? 'Oak';
+      const suffix = TOPO_SUFFIXES[Math.floor(rng() * TOPO_SUFFIXES.length)] ?? 'haven';
+      if (prefix.toLowerCase() === suffix.toLowerCase()) continue;
+      const compound = `${prefix}${suffix}`;
+      const claimed = claim(compound);
+      if (claimed) return claimed;
     }
-    if (corpora?.englishTownsCities?.length) {
-      pool.push(...corpora.englishTownsCities);
-    }
-    if (pool.length === 0) {
-      pool.push(...FALLBACK_SETTLEMENTS);
-    }
-    return pickFromPool(pool, 'Haven');
+
+    return pickFromPool(FALLBACK_SETTLEMENTS, 'Haven');
   };
 
   const pickRealmName = (): string => {
