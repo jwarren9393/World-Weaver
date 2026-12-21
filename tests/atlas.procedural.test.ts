@@ -587,6 +587,32 @@ describe('Offline Procedural Terrain Studio Engine & Recipe Persistence', () => 
       expect(Number.isFinite(edgeCrop.elevation[i]!)).toBe(true);
       expect(Number.isFinite(edgeCrop.forest[i]!)).toBe(true);
     }
+
+    // Small valid crop box (0.03 normalized width, e.g., ~12–20 km bay on an Island map)
+    // produces a genuinely zoomed-in, different terrain field from the full parent map
+    const islandRecipe = createDefaultTerrainRecipe({
+      seed: 'island-bay-crop',
+      template: 'island',
+      orientation: 'landscape',
+    });
+    const fullField = generateTerrainField(islandRecipe, null, { skipRivers: true });
+    const smallBounds = composeRegionBounds(islandRecipe.regionBounds, {
+      x0: 0.42,
+      y0: 0.42,
+      x1: 0.45,
+      y1: 0.45,
+    });
+    expect(smallBounds.x1 - smallBounds.x0).toBeCloseTo(0.03, 5);
+    const zoomedField = generateTerrainField(
+      { ...islandRecipe, regionBounds: smallBounds },
+      null,
+      { skipRivers: true },
+    );
+    let diffs = 0;
+    for (let i = 0; i < fullField.elevation.length; i += 13) {
+      if (Math.abs(fullField.elevation[i]! - zoomedField.elevation[i]!) > 0.01) diffs++;
+    }
+    expect(diffs).toBeGreaterThan(50);
   });
 
   it('produces zero rivers when rivers slider is 0 and prevents duplicate visited cells / self-curling loops', () => {

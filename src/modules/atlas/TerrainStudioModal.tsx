@@ -846,6 +846,8 @@ export function TerrainStudioModal({
     setHasParentDraft(false);
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    zoomRef.current = 1;
+    panRef.current = { x: 0, y: 0 };
     lastRenderedKeyRef.current = null;
     setSculptRevision((r) => r + 1);
   };
@@ -856,8 +858,8 @@ export function TerrainStudioModal({
       if (!cropRect) return;
       const spanW = cropRect.x1 - cropRect.x0;
       const spanH = cropRect.y1 - cropRect.y0;
-      if (!Number.isFinite(spanW) || !Number.isFinite(spanH) || spanW < 0.04 || spanH < 0.04) {
-        setError('Please drag a slightly larger region box before cropping.');
+      if (!Number.isFinite(spanW) || !Number.isFinite(spanH) || spanW < 0.01 || spanH < 0.01) {
+        setError('Please drag a slightly larger region box before cropping (at least 1% of the map).');
         return;
       }
 
@@ -906,12 +908,14 @@ export function TerrainStudioModal({
       });
       setZoom(1);
       setPan({ x: 0, y: 0 });
+      zoomRef.current = 1;
+      panRef.current = { x: 0, y: 0 };
       lastRenderedKeyRef.current = null;
       setSculptRevision((r) => r + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create nested region map.');
     } finally {
-      // Always exit crop mode cleanly so button never stays stuck on "Cropping…"
+      // Always exit crop mode cleanly so button never stays stuck
       exitCropMode();
     }
   };
@@ -1007,8 +1011,8 @@ export function TerrainStudioModal({
   );
   const cropReady =
     Boolean(cropRect) &&
-    cropRect!.x1 - cropRect!.x0 >= 0.04 &&
-    cropRect!.y1 - cropRect!.y0 >= 0.04;
+    cropRect!.x1 - cropRect!.x0 >= 0.01 &&
+    cropRect!.y1 - cropRect!.y0 >= 0.01;
 
   return (
     <div
@@ -1028,7 +1032,7 @@ export function TerrainStudioModal({
               </h2>
               {isCroppedRegion && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-[var(--ww-accent)]/40 bg-[var(--ww-accent)]/12 px-2 py-0.5 text-[10px] font-medium text-[var(--ww-accent)]">
-                  Nested Region ({regionZoomFactor}×)
+                  Child Region ({regionZoomFactor}×)
                 </span>
               )}
               {hasParentDraft && (
@@ -1038,7 +1042,7 @@ export function TerrainStudioModal({
                   title="Return to parent map draft without losing unsaved edits"
                   className="inline-flex items-center gap-1 rounded-full border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-0.5 text-[10px] font-medium text-[var(--ww-text-muted)] hover:border-[var(--ww-accent)]/50 hover:text-[var(--ww-text)] cursor-pointer"
                 >
-                  <Undo2 className="h-2.5 w-2.5" /> Restore Parent
+                  <Undo2 className="h-2.5 w-2.5" /> Back to Parent
                 </button>
               )}
             </div>
@@ -1087,7 +1091,7 @@ export function TerrainStudioModal({
             }`}
           >
             <Crop className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{cropMode ? 'Cropping…' : 'Crop Region'}</span>
+            <span className="hidden sm:inline">{cropMode ? 'Exit Crop' : 'Crop Region'}</span>
           </button>
 
           <button
@@ -1213,14 +1217,22 @@ export function TerrainStudioModal({
             </div>
           )}
 
-          {/* Crop Action Pill */}
+          {/* Crop Action Pill (stop propagation so viewport pointerdown never clears cropRect!) */}
           {cropMode && cropReady && (
-            <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 px-3 py-2 shadow-xl backdrop-blur-sm">
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              onPointerUp={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 px-3 py-2 shadow-xl backdrop-blur-sm"
+            >
               <Button
                 type="button"
                 size="sm"
                 variant="primary"
-                onClick={handleCreateNestedRegionMap}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleCreateNestedRegionMap();
+                }}
               >
                 <Crop className="h-3.5 w-3.5" />
                 Create Nested Region Map
@@ -1229,7 +1241,10 @@ export function TerrainStudioModal({
                 type="button"
                 size="sm"
                 variant="ghost"
-                onClick={exitCropMode}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  exitCropMode();
+                }}
               >
                 Cancel
               </Button>
@@ -1237,7 +1252,11 @@ export function TerrainStudioModal({
           )}
 
           {/* Bottom-Left Cartographic Scale Bar + Zoom Controls */}
-          <div className="absolute bottom-3 left-3 flex flex-col items-start gap-2">
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            className="absolute bottom-3 left-3 flex flex-col items-start gap-2"
+          >
             <div className="pointer-events-none rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface)]/90 px-2.5 py-1.5 shadow-sm backdrop-blur-sm">
               <div className="mb-1 text-[10px] font-semibold tracking-wide text-[var(--ww-text)]">
                 {scaleBar.label}
