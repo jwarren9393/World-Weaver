@@ -24,6 +24,18 @@ export {
   type CorporaWorldPack,
 } from './corporaPacks';
 export {
+  getCachedPlacesCitiesPack,
+  getCachedStreetsEnPack,
+  getCachedTerrainFeaturesPack,
+  loadPlacesCitiesPack,
+  loadStreetsEnPack,
+  loadTerrainFeaturesPack,
+  preloadAllGeoPacks,
+  type PlacesCitiesPack,
+  type StreetsEnPack,
+  type TerrainFeaturesPack,
+} from './geoPacks';
+export {
   generateNameFromCompiledProfile,
   generateNameFromCustomModel,
   getCachedProfileCorpus,

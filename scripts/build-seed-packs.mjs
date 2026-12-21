@@ -6,7 +6,22 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const SEEDS_DIR = path.join(ROOT, 'data-seeds');
+const NAMES_DIR = path.join(SEEDS_DIR, 'names');
+const CORPORA_DIR = path.join(SEEDS_DIR, 'corpora');
+const PLACES_DIR = path.join(SEEDS_DIR, 'places');
+const STREETS_DIR = path.join(SEEDS_DIR, 'streets');
+const TERRAIN_DIR = path.join(SEEDS_DIR, 'terrain');
+const BUILDINGS_DIR = path.join(SEEDS_DIR, 'buildings');
 const OUT_DIR = path.join(ROOT, 'src', 'modules', 'generators', 'data');
+
+/** Resolve a seed file inside its preferred subfolder with fallback to root data-seeds/. */
+function resolveSeedPath(subdir, filename) {
+  const preferred = path.join(SEEDS_DIR, subdir, filename);
+  if (fs.existsSync(preferred)) return preferred;
+  const fallback = path.join(SEEDS_DIR, filename);
+  if (fs.existsSync(fallback)) return fallback;
+  return preferred;
+}
 
 const VINTAGE_FILES = ['yob1886.txt', 'yob1910.txt', 'yob1930.txt'];
 const MODERN_FILES = ['yob1965.txt', 'yob1985.txt', 'yob2005.txt', 'yob2025.txt'];
@@ -93,7 +108,7 @@ function buildSsaPack(filenames, limitPerSex) {
 
   for (const filename of filenames) {
     const { firstMale: m, firstFemale: f } = parseSsaYearFile(
-      path.join(SEEDS_DIR, filename),
+      resolveSeedPath('names', filename),
       limitPerSex,
     );
     for (const name of m) {
@@ -174,8 +189,13 @@ const NUMERIC_ONLY_RE = /^[\d\s.,:/\-+()]+$/;
 const HAS_LETTER_RE = /[A-Za-z]/;
 
 function readCorporaJson(filename) {
-  const target = path.join(SEEDS_DIR, filename);
-  if (!fs.existsSync(target)) {
+  const candidates = [
+    path.join(CORPORA_DIR, filename),
+    path.join(NAMES_DIR, filename),
+    path.join(SEEDS_DIR, filename),
+  ];
+  const target = candidates.find((p) => fs.existsSync(p));
+  if (!target) {
     console.warn(`  [warn] Missing optional corpora file: ${filename}`);
     return null;
   }
@@ -459,19 +479,393 @@ function summarizePackCounts(pack) {
   return `${Object.keys(pack).length} lists, ${total} entries`;
 }
 
+// ---------------------------------------------------------------------------
+// Geographic / Street / Terrain Seed Pack Builders
+// ---------------------------------------------------------------------------
+
+const CLEAN_PLACE_RE = /^[A-Za-z][A-Za-z'\- ]{1,23}$/;
+const CLEAN_FEATURE_RE = /^[A-Za-z][A-Za-z'\- ]{2,27}$/;
+const CLEAN_STEM_RE = /^[A-Za-z][A-Za-z'\- ]{1,21}$/;
+
+const ENGLISH_COUNTRIES = new Set(['US', 'GB', 'CA', 'AU', 'NZ', 'IE']);
+const EUROPEAN_COUNTRIES = new Set([
+  'FR', 'DE', 'IT', 'ES', 'PT', 'NL', 'BE', 'AT', 'CH',
+  'SE', 'NO', 'DK', 'FI', 'IS', 'PL', 'CZ', 'SK', 'HU',
+  'RO', 'BG', 'GR', 'HR', 'RS', 'SI', 'BA', 'ME', 'MK',
+  'AL', 'LT', 'LV', 'EE', 'UA', 'BY', 'MD', 'LU', 'MT',
+]);
+
+const STREET_TYPE_MAP = new Map([
+  ['ST', 'St'],
+  ['STREET', 'St'],
+  ['AVE', 'Ave'],
+  ['AV', 'Ave'],
+  ['AVENUE', 'Ave'],
+  ['BLVD', 'Blvd'],
+  ['BOULEVARD', 'Blvd'],
+  ['RD', 'Rd'],
+  ['ROAD', 'Rd'],
+  ['LN', 'Ln'],
+  ['LANE', 'Ln'],
+  ['DR', 'Dr'],
+  ['DRIVE', 'Dr'],
+  ['WAY', 'Way'],
+  ['PKWY', 'Pkwy'],
+  ['PARKWAY', 'Pkwy'],
+  ['CT', 'Ct'],
+  ['COURT', 'Ct'],
+  ['PL', 'Pl'],
+  ['PLACE', 'Pl'],
+  ['ROW', 'Row'],
+  ['CIR', 'Cir'],
+  ['CIRCLE', 'Cir'],
+  ['TER', 'Ter'],
+  ['TERR', 'Ter'],
+  ['TERRACE', 'Ter'],
+  ['TRL', 'Trl'],
+  ['TRAIL', 'Trl'],
+  ['SQ', 'Sq'],
+  ['SQUARE', 'Sq'],
+  ['WALK', 'Walk'],
+  ['PASS', 'Pass'],
+  ['RUN', 'Run'],
+  ['CV', 'Cv'],
+  ['COVE', 'Cv'],
+  ['XING', 'Xing'],
+  ['CROSSING', 'Xing'],
+]);
+
+const STREET_SKIP_RE =
+  /\b(FM|RM|IH|SH|US|HWY|HIGHWAY|FRWY|FREEWAY|EXPY|EXPWY|LOOP|SPUR|INTERSTATE|RAMP|ACCESS|PRIVATE|ALLEY|UNNAMED|TBD|NB|SB|EB|WB|ROUTE|RTE|CR|COUNTY|STATE|OLD\s+FM|FRONTAGE)\b/i;
+
+const DIRECTIONAL_RE = /^(?:N|S|E|W|NE|NW|SE|SW|NORTH|SOUTH|EAST|WEST)\s+/i;
+const TRAILING_DIRECTIONAL_RE = /\s+(?:N|S|E|W|NE|NW|SE|SW)$/i;
+
+const TERRAIN_SKIP_RE = /\b(historical|unnamed|unknown|no\s+\d+|site|area)\b/i;
+
+const TERRAIN_CLASS_MAP = new Map([
+  ['stream', 'streams'],
+  ['lake', 'lakes'],
+  ['reservoir', 'lakes'],
+  ['summit', 'peaks'],
+  ['ridge', 'peaks'],
+  ['range', 'peaks'],
+  ['valley', 'valleys'],
+  ['basin', 'valleys'],
+  ['gap', 'valleys'],
+  ['flat', 'valleys'],
+  ['bay', 'coast'],
+  ['island', 'coast'],
+  ['cape', 'coast'],
+  ['peninsula', 'coast'],
+  ['channel', 'coast'],
+  ['forest', 'woods'],
+  ['woods', 'woods'],
+  ['swamp', 'woods'],
+]);
+
+function toTitleCasePhrase(raw) {
+  const cleaned = String(raw ?? '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  return cleaned
+    .split(' ')
+    .map((word) => {
+      if (!word) return '';
+      if (/^mc[a-z]{3,}$/i.test(word)) {
+        return `Mc${word.charAt(2).toUpperCase()}${word.slice(3).toLowerCase()}`;
+      }
+      if (word.includes('-')) {
+        return word
+          .split('-')
+          .map((part) => (part ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : ''))
+          .join('-');
+      }
+      return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+    })
+    .filter(Boolean)
+    .join(' ');
+}
+
+function parseCsvRow(line) {
+  const fields = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line.charAt(i);
+    if (ch === '"') {
+      if (inQuotes && line.charAt(i + 1) === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      fields.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  fields.push(current);
+  return fields;
+}
+
+function buildPlacesCitiesPack() {
+  const filePath = resolveSeedPath('places', 'cities15000.txt');
+  if (!fs.existsSync(filePath)) {
+    console.warn(`  [warn] Missing optional GeoNames file: ${filePath}`);
+    return { global: [], english: [], european: [], other: [] };
+  }
+
+  const text = fs.readFileSync(filePath, 'utf8');
+  const byName = new Map();
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    if (!rawLine) continue;
+    const cols = rawLine.split('\t');
+    if (cols.length < 15) continue;
+
+    const rawAscii = (cols[2] ?? '').trim();
+    const rawName = (cols[1] ?? '').trim();
+    const cc = (cols[8] ?? '').trim().toUpperCase();
+    const pop = Number.parseInt((cols[14] ?? '').trim(), 10) || 0;
+
+    let candidate = (rawAscii || rawName).replace(/\([^)]*\)/g, ' ').replace(/\s{2,}/g, ' ').trim();
+    if (!candidate || !CLEAN_PLACE_RE.test(candidate)) continue;
+    if (/\d/.test(candidate)) continue;
+    // Normalize weird leading/trailing punctuation
+    candidate = candidate.replace(/^['\- ]+|['\- ]+$/g, '').trim();
+    if (candidate.length < 2 || candidate.length > 24 || !CLEAN_PLACE_RE.test(candidate)) continue;
+
+    const key = candidate.toLowerCase();
+    const prev = byName.get(key);
+    if (!prev || pop > prev.pop) {
+      byName.set(key, { name: candidate, cc, pop });
+    }
+  }
+
+  const all = Array.from(byName.values()).sort((a, b) => b.pop - a.pop || a.name.localeCompare(b.name));
+
+  const english = [];
+  const european = [];
+  const other = [];
+  for (const entry of all) {
+    if (ENGLISH_COUNTRIES.has(entry.cc)) {
+      if (english.length < 500) english.push(entry.name);
+    } else if (EUROPEAN_COUNTRIES.has(entry.cc)) {
+      if (european.length < 550) european.push(entry.name);
+    } else if (other.length < 600) {
+      other.push(entry.name);
+    }
+  }
+
+  const global = all.slice(0, 500).map((e) => e.name);
+
+  return {
+    global: cleanAndCapList(global, 500, { sampleSpread: false }),
+    english: cleanAndCapList(english, 500, { sampleSpread: false }),
+    european: cleanAndCapList(european, 550, { sampleSpread: false }),
+    other: cleanAndCapList(other, 600, { sampleSpread: false }),
+  };
+}
+
+function buildStreetsPack() {
+  const empty = { streets: [], stems: [], types: [] };
+  if (!fs.existsSync(STREETS_DIR)) {
+    console.warn(`  [warn] Missing optional streets directory: ${STREETS_DIR}`);
+    return empty;
+  }
+
+  const csvFiles = fs
+    .readdirSync(STREETS_DIR)
+    .filter((f) => f.toLowerCase().endsWith('.csv'))
+    .sort((a, b) => a.localeCompare(b));
+  if (csvFiles.length === 0) {
+    console.warn(`  [warn] No CSV files found in ${STREETS_DIR}`);
+    return empty;
+  }
+
+  const fullStreets = [];
+  const stemList = [];
+  const observedTypes = new Set(['Row']);
+
+  for (const csvFile of csvFiles) {
+    const filePath = path.join(STREETS_DIR, csvFile);
+    const text = fs.readFileSync(filePath, 'utf8');
+    const lines = text.split(/\r?\n/);
+    if (lines.length < 2) continue;
+
+    const header = parseCsvRow(lines[0] ?? '').map((h) => h.trim().toLowerCase());
+    const nameIdx = header.findIndex((h) =>
+      ['msag_name', 'street_name', 'full_name', 'streetname', 'name'].includes(h),
+    );
+    const prefixIdx = header.findIndex((h) => ['prefix', 'dir_prefix', 'pre_dir'].includes(h));
+    const suffixIdx = header.findIndex((h) => ['suffix', 'street_type', 'type', 'suf_type'].includes(h));
+
+    if (nameIdx < 0) {
+      console.warn(`  [warn] Could not detect street name column in ${csvFile} (headers: ${header.join(', ')})`);
+      continue;
+    }
+
+    for (let i = 1; i < lines.length; i++) {
+      const line = lines[i];
+      if (!line) continue;
+      const cols = parseCsvRow(line);
+      let raw = [
+        prefixIdx >= 0 ? cols[prefixIdx] : '',
+        cols[nameIdx] ?? '',
+        suffixIdx >= 0 ? cols[suffixIdx] : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .replace(/\([^)]*\)/g, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+
+      if (!raw || raw.length < 3 || raw.length > 36) continue;
+      if (/\d/.test(raw)) continue;
+      if (STREET_SKIP_RE.test(raw)) continue;
+
+      // Strip leading/trailing directional tokens
+      raw = raw.replace(DIRECTIONAL_RE, '').replace(TRAILING_DIRECTIONAL_RE, '').trim();
+      if (!raw || raw.length < 3) continue;
+
+      const tokens = raw.split(' ').filter(Boolean);
+      if (tokens.length === 0 || tokens.length > 4) continue;
+
+      const lastUpper = (tokens[tokens.length - 1] ?? '').replace(/\.$/, '').toUpperCase();
+      const mappedType = STREET_TYPE_MAP.get(lastUpper);
+
+      if (mappedType && tokens.length >= 2) {
+        const rawStem = tokens.slice(0, -1).join(' ');
+        const stem = toTitleCasePhrase(rawStem);
+        if (stem && stem.length >= 3 && stem.length <= 22 && CLEAN_STEM_RE.test(stem)) {
+          observedTypes.add(mappedType);
+          stemList.push(stem);
+          const full = `${stem} ${mappedType}`;
+          if (full.length <= 28) fullStreets.push(full);
+        }
+      } else if (tokens.length >= 1 && tokens.length <= 2) {
+        const stem = toTitleCasePhrase(raw);
+        if (stem && stem.length >= 4 && stem.length <= 22 && CLEAN_STEM_RE.test(stem)) {
+          stemList.push(stem);
+        }
+      }
+    }
+  }
+
+  const orderedTypes = [
+    'St', 'Ave', 'Blvd', 'Rd', 'Ln', 'Dr', 'Way', 'Pkwy', 'Ct', 'Pl',
+    'Row', 'Cir', 'Ter', 'Trl', 'Sq', 'Walk', 'Pass', 'Run', 'Cv', 'Xing',
+  ].filter((t) => observedTypes.has(t));
+
+  return {
+    streets: cleanAndCapList(fullStreets, 700, { sampleSpread: true }).sort((a, b) => a.localeCompare(b)),
+    stems: cleanAndCapList(stemList, 900, { sampleSpread: true }).sort((a, b) => a.localeCompare(b)),
+    types: orderedTypes,
+  };
+}
+
+function buildTerrainFeaturesPack() {
+  const buckets = {
+    streams: [],
+    lakes: [],
+    peaks: [],
+    valleys: [],
+    coast: [],
+    woods: [],
+  };
+
+  if (!fs.existsSync(TERRAIN_DIR)) {
+    console.warn(`  [warn] Missing optional terrain directory: ${TERRAIN_DIR}`);
+    return buckets;
+  }
+
+  const files = fs
+    .readdirSync(TERRAIN_DIR)
+    .filter((f) => f.toLowerCase().endsWith('.txt'))
+    .sort((a, b) => a.localeCompare(b));
+
+  if (files.length === 0) {
+    console.warn(`  [warn] No GNIS .txt files found in ${TERRAIN_DIR}`);
+    return buckets;
+  }
+
+  for (const filename of files) {
+    const filePath = path.join(TERRAIN_DIR, filename);
+    const text = fs.readFileSync(filePath, 'utf8');
+    const lines = text.split(/\r?\n/);
+    if (lines.length < 2) continue;
+
+    const header = (lines[0] ?? '').split('|').map((h) => h.trim().toLowerCase());
+    const nameIdx = header.indexOf('feature_name');
+    const classIdx = header.indexOf('feature_class');
+
+    if (nameIdx < 0 || classIdx < 0) {
+      console.warn(`  [warn] Missing feature_name/feature_class header in ${filename}`);
+      continue;
+    }
+
+    for (let i = 1; i < lines.length; i++) {
+      const line = lines[i];
+      if (!line) continue;
+      const cols = line.split('|');
+      const rawClass = (cols[classIdx] ?? '').trim().toLowerCase();
+      const bucketKey = TERRAIN_CLASS_MAP.get(rawClass);
+      if (!bucketKey) continue;
+
+      const rawName = (cols[nameIdx] ?? '').trim();
+      if (!rawName || /\d/.test(rawName) || TERRAIN_SKIP_RE.test(rawName)) continue;
+
+      const cleaned = toTitleCasePhrase(rawName);
+      if (!cleaned || cleaned.length < 3 || cleaned.length > 28) continue;
+      if (!CLEAN_FEATURE_RE.test(cleaned)) continue;
+
+      buckets[bucketKey].push(cleaned);
+    }
+  }
+
+  const sortAlpha = (arr) => [...arr].sort((a, b) => a.localeCompare(b));
+
+  return {
+    streams: sortAlpha(cleanAndCapList(buckets.streams, 400, { sampleSpread: true })),
+    lakes: sortAlpha(cleanAndCapList(buckets.lakes, 400, { sampleSpread: true })),
+    peaks: sortAlpha(cleanAndCapList(buckets.peaks, 400, { sampleSpread: true })),
+    valleys: sortAlpha(cleanAndCapList(buckets.valleys, 350, { sampleSpread: true })),
+    coast: sortAlpha(cleanAndCapList(buckets.coast, 350, { sampleSpread: true })),
+    woods: sortAlpha(cleanAndCapList(buckets.woods, 300, { sampleSpread: true })),
+  };
+}
+
 function main() {
   if (!fs.existsSync(SEEDS_DIR)) {
     throw new Error(`Missing data-seeds directory at ${SEEDS_DIR}`);
   }
 
+  // Handle optional future data-seeds/buildings/ gracefully
+  if (fs.existsSync(BUILDINGS_DIR)) {
+    const buildingFiles = fs.readdirSync(BUILDINGS_DIR).filter((f) => !f.startsWith('.'));
+    if (buildingFiles.length === 0) {
+      console.log('  [info] data-seeds/buildings/ is empty — skipping building pack.');
+    }
+  }
+
   const vintage = buildSsaPack(VINTAGE_FILES, VINTAGE_TOP_PER_SEX);
   const modern = buildSsaPack(MODERN_FILES, MODERN_TOP_PER_SEX);
-  const surnames = parseCensusSurnames(path.join(SEEDS_DIR, CENSUS_FILE), CENSUS_TOP_SURNAMES);
+  const surnames = parseCensusSurnames(resolveSeedPath('names', CENSUS_FILE), CENSUS_TOP_SURNAMES);
 
   const corporaNames = buildCorporaNamesPack();
   const corporaWorld = buildCorporaWorldPack();
   const corporaItems = buildCorporaItemsPack();
   const corporaOracle = buildCorporaOraclePack();
+
+  const placesCities = buildPlacesCitiesPack();
+  const streetsEn = buildStreetsPack();
+  const terrainFeatures = buildTerrainFeaturesPack();
 
   const outputs = [
     {
@@ -509,6 +903,21 @@ function main() {
       summary: summarizePackCounts(corporaOracle),
       ...writeMinifiedJson('corpora-oracle.json', corporaOracle),
     },
+    {
+      label: 'places-cities.json',
+      summary: summarizePackCounts(placesCities),
+      ...writeMinifiedJson('places-cities.json', placesCities),
+    },
+    {
+      label: 'streets-en.json',
+      summary: summarizePackCounts(streetsEn),
+      ...writeMinifiedJson('streets-en.json', streetsEn),
+    },
+    {
+      label: 'terrain-features.json',
+      summary: summarizePackCounts(terrainFeatures),
+      ...writeMinifiedJson('terrain-features.json', terrainFeatures),
+    },
   ];
 
   console.log('\nWorld Weaver offline seed packs built cleanly:\n');
@@ -516,7 +925,7 @@ function main() {
   for (const out of outputs) {
     totalBytes += out.bytes;
     console.log(
-      `  • ${out.label.padEnd(22)} ${formatBytes(out.bytes).padStart(9)}  (${out.summary})`,
+      `  • ${out.label.padEnd(23)} ${formatBytes(out.bytes).padStart(9)}  (${out.summary})`,
     );
   }
   console.log(`\n  Total output size: ${formatBytes(totalBytes)}\n`);

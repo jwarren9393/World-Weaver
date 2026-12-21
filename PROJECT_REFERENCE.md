@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-21 · **Version:** 0.9.6 · **Active Phase:** CC0 `dariusk/corpora` Offline Seed-Pack Pipeline (`scripts/build-seed-packs.mjs`, `data-seeds/` gitignored, 4 lazy-loaded `corpora-*.json` packs + 3 SSA/Census packs = 104.3 KB total, wired into `corporaPacks.ts`, `nameProfiles.ts`, `names.ts`, `sparks.ts`, `oracleDecks.ts`, `historySim.ts`, `lineageGen.ts`) · **Tests:** 170 passing (38 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-21 · **Version:** 0.9.7 · **Active Phase:** GeoNames, Street & USGS GNIS Offline Seed-Pack Pipeline (`scripts/build-seed-packs.mjs`, organized `data-seeds/` subfolders, 3 new lazy-loaded packs `places-cities.json` / `streets-en.json` / `terrain-features.json` via `geoPacks.ts`, 10 built packs = 184.4 KB total) · **Tests:** 177 passing (38 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -89,7 +89,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   ├── modules/                     # Sealed-room domain modules (barrels ready)
 │   │   ├── worlds/                  # World CRUD, WorldContext, WorldModal, Main Canon branch auto-creation
 │   │   ├── entities/                # WikiPage (inline Name Roller, linked-culture lookup & Roll Offline Spark), templates, wikilinks, FTS5 SearchModal, ArtGeneratorModal, ArtHistoryModal
-│   │   ├── generators/              # Sealed-room offline procedural kit: prng.ts, markov.ts, nameProfiles.ts (17 profiles incl. vintage-en), customCultureStore.ts, NameStylePanel.tsx, names.ts, sparks.ts, shuffleBag.ts, oracleDecks.ts, competingTruth.ts, tensions.ts, historySim.ts, lineageGen.ts, corporaPacks.ts, data/*.json (10 lazy-loaded packs: fantasy/modern/scifi + 7 SSA/Census/corpora packs = 104.3 KB)
+│   │   ├── generators/              # Sealed-room offline procedural kit: prng.ts, markov.ts, nameProfiles.ts (17 profiles incl. vintage-en), customCultureStore.ts, NameStylePanel.tsx, names.ts, sparks.ts, shuffleBag.ts, oracleDecks.ts, competingTruth.ts, tensions.ts, historySim.ts, lineageGen.ts, corporaPacks.ts, geoPacks.ts, data/*.json (13 JSON files: fantasy/modern/scifi + 10 built SSA/Census/corpora/geo packs = 184.4 KB)
 │   │   ├── wands/                   # Universal AI Wand (Create / Edit / Base On)
 │   │   ├── knowledge/               # Competing Truth & Perspectives (objective/faction/region/character)
 │   │   ├── atlas/                   # Interactive maps, Offline Procedural Map Studio (Terrain, City Grid & Star Sector), zoom-tiered pins/labels, Wiki-linked Region Cards, 24 vector stamps, quick layer peeling, MapModal, PinPopover, RegionCardPopover, RenderSketchModal
@@ -100,7 +100,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer (Scratchpad + Spark Oracle + Name Roller), ProposalSheet
 ├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
-└── tests/                           # Vitest suites (38 files, 170 tests)
+└── tests/                           # Vitest suites (38 files, 177 tests)
 ```
 
 ---

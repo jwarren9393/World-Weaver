@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   generateProfileNameBatch,
   generateSpark,
+  getCachedPlacesCitiesPack,
+  getCachedStreetsEnPack,
+  getCachedTerrainFeaturesPack,
   isNameProfileId,
   loadCensusSurnamesPack,
   loadCorporaItemsPack,
@@ -9,10 +12,14 @@ import {
   loadCorporaOraclePack,
   loadCorporaWorldPack,
   loadNameProfileCorpus,
+  loadPlacesCitiesPack,
   loadSsaModernPack,
   loadSsaVintagePack,
+  loadStreetsEnPack,
+  loadTerrainFeaturesPack,
   NAME_PROFILE_IDS,
   preloadAllCorporaPacks,
+  preloadAllGeoPacks,
   rollOraclePair,
 } from '../src/modules/generators';
 
@@ -185,5 +192,74 @@ describe('Offline CC0 Corpora Seed Packs', () => {
     expect(pair.first.length).toBeGreaterThan(1);
     expect(pair.second.length).toBeGreaterThan(1);
     expect(pair.pairText).not.toMatch(/#/);
+  });
+});
+
+function assertCleanGeoList(items: readonly string[], label: string): void {
+  expect(items.length, `${label} should be non-empty`).toBeGreaterThan(0);
+  const seen = new Set<string>();
+  for (const item of items) {
+    expect(item, `${label} entry should be a string`).toBeTypeOf('string');
+    expect(item.trim(), `${label} entry should be trimmed`).toBe(item);
+    expect(item.length, `${label} entry "${item}" too short`).toBeGreaterThanOrEqual(2);
+    expect(item, `${label} entry "${item}" must not contain digits`).not.toMatch(/\d/);
+    expect(item, `${label} entry "${item}" must not contain parentheticals`).not.toMatch(/[()]/);
+    expect(item.charAt(0), `${label} entry "${item}" should start uppercase`).toMatch(/[A-Z]/);
+
+    const key = item.toLowerCase();
+    expect(seen.has(key), `${label} contains duplicate "${item}"`).toBe(false);
+    seen.add(key);
+  }
+}
+
+describe('Offline GeoNames, Street & USGS GNIS Terrain Seed Packs', () => {
+  it('loads places-cities.json cleanly with regional buckets', async () => {
+    const pack = await loadPlacesCitiesPack();
+    assertCleanGeoList(pack.global, 'places.global');
+    assertCleanGeoList(pack.english, 'places.english');
+    assertCleanGeoList(pack.european, 'places.european');
+    assertCleanGeoList(pack.other, 'places.other');
+    expect(pack.global.length).toBeGreaterThanOrEqual(400);
+    expect(pack.english.length).toBeGreaterThanOrEqual(400);
+    expect(pack.european.length).toBeGreaterThanOrEqual(400);
+    expect(pack.other.length).toBeGreaterThanOrEqual(400);
+    expect(pack.english).toContain('London');
+    expect(pack.european).toContain('Paris');
+  });
+
+  it('loads streets-en.json cleanly with Title Case streets, stems, and types', async () => {
+    const pack = await loadStreetsEnPack();
+    assertCleanGeoList(pack.streets, 'streets.streets');
+    assertCleanGeoList(pack.stems, 'streets.stems');
+    assertCleanGeoList(pack.types, 'streets.types');
+    expect(pack.streets.length).toBeGreaterThanOrEqual(600);
+    expect(pack.stems.length).toBeGreaterThanOrEqual(800);
+    expect(pack.types).toContain('St');
+    expect(pack.types).toContain('Ave');
+    expect(pack.types).toContain('Blvd');
+    expect(pack.types).toContain('Row');
+  });
+
+  it('loads terrain-features.json cleanly across all 6 GNIS categories', async () => {
+    const pack = await loadTerrainFeaturesPack();
+    assertCleanGeoList(pack.streams, 'terrain.streams');
+    assertCleanGeoList(pack.lakes, 'terrain.lakes');
+    assertCleanGeoList(pack.peaks, 'terrain.peaks');
+    assertCleanGeoList(pack.valleys, 'terrain.valleys');
+    assertCleanGeoList(pack.coast, 'terrain.coast');
+    assertCleanGeoList(pack.woods, 'terrain.woods');
+    expect(pack.streams.length).toBeGreaterThanOrEqual(300);
+    expect(pack.lakes.length).toBeGreaterThanOrEqual(300);
+    expect(pack.peaks.length).toBeGreaterThanOrEqual(300);
+    expect(pack.valleys.length).toBeGreaterThanOrEqual(300);
+    expect(pack.coast.length).toBeGreaterThanOrEqual(300);
+    expect(pack.woods.length).toBeGreaterThanOrEqual(250);
+  });
+
+  it('caches geo packs via preloadAllGeoPacks()', async () => {
+    await preloadAllGeoPacks();
+    expect(getCachedPlacesCitiesPack()).not.toBeNull();
+    expect(getCachedStreetsEnPack()).not.toBeNull();
+    expect(getCachedTerrainFeaturesPack()).not.toBeNull();
   });
 });
