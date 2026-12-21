@@ -1,5 +1,11 @@
 import { dbClient } from '../../core/db';
 import { createMulberry32, createSimplexNoise2D, hashSeedString } from './proceduralNoise';
+import type { CityRecipe, CityStyleId, CityTemplateId } from './proceduralCity';
+import type { SectorRecipe, SectorStyleId, SectorTemplateId } from './proceduralSector';
+
+export type MapGeneratorKind = 'terrain' | 'city' | 'sector';
+
+export type ProceduralMapRecipe = TerrainRecipe | CityRecipe | SectorRecipe;
 
 export type TerrainTemplateId =
   | 'island'
@@ -54,6 +60,7 @@ export interface SerializedSculptMask {
 
 export interface TerrainRecipe {
   version: 1;
+  generatorKind?: 'terrain';
   seed: string;
   template: TerrainTemplateId;
   orientation: TerrainOrientationId;
@@ -237,6 +244,7 @@ export function createDefaultTerrainRecipe(
 ): TerrainRecipe {
   return {
     version: 1,
+    generatorKind: 'terrain',
     seed: overrides?.seed ?? '421907',
     template: overrides?.template ?? 'continents',
     orientation: overrides?.orientation ?? 'landscape',
@@ -1762,7 +1770,10 @@ export function terrainRecipeKvKey(mapId: string): string {
   return `map_terrain_recipe:${mapId}`;
 }
 
-export async function saveMapTerrainRecipe(mapId: string, recipe: TerrainRecipe): Promise<void> {
+export async function saveProceduralMapRecipe(
+  mapId: string,
+  recipe: ProceduralMapRecipe,
+): Promise<void> {
   const payload = JSON.stringify(recipe);
   await dbClient.exec(
     `INSERT INTO app_kv (key, value, updated_at)
@@ -1772,47 +1783,115 @@ export async function saveMapTerrainRecipe(mapId: string, recipe: TerrainRecipe)
   );
 }
 
-export async function loadMapTerrainRecipe(mapId: string): Promise<TerrainRecipe | null> {
+export async function saveMapTerrainRecipe(mapId: string, recipe: TerrainRecipe): Promise<void> {
+  return saveProceduralMapRecipe(mapId, recipe);
+}
+
+export function getRecipeGeneratorKind(
+  recipe: ProceduralMapRecipe | null | undefined,
+): MapGeneratorKind {
+  if (!recipe) return 'terrain';
+  if (recipe.generatorKind === 'city') return 'city';
+  if (recipe.generatorKind === 'sector') return 'sector';
+  return 'terrain';
+}
+
+export function parseProceduralMapRecipe(raw: string): ProceduralMapRecipe | null {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (
+      parsed['version'] !== 1 ||
+      typeof parsed['seed'] !== 'string' ||
+      typeof parsed['template'] !== 'string' ||
+      typeof parsed['style'] !== 'string' ||
+      typeof parsed['orientation'] !== 'string' ||
+      !parsed['sliders'] ||
+      typeof parsed['sliders'] !== 'object'
+    ) {
+      return null;
+    }
+
+    const sliders = parsed['sliders'] as Record<string, unknown>;
+    const kind = parsed['generatorKind'];
+
+    if (kind === 'city') {
+      return {
+        version: 1,
+        generatorKind: 'city',
+        seed: parsed['seed'],
+        template: parsed['template'] as CityTemplateId,
+        orientation: parsed['orientation'] as TerrainOrientationId,
+        style: parsed['style'] as CityStyleId,
+        sliders: {
+          density: clamp(Number(sliders['density'] ?? 58), 0, 100),
+          gridRegularity: clamp(Number(sliders['gridRegularity'] ?? 72), 0, 100),
+          waterfront: clamp(Number(sliders['waterfront'] ?? 50), 0, 100),
+          greenSpace: clamp(Number(sliders['greenSpace'] ?? 38), 0, 100),
+          highways: clamp(Number(sliders['highways'] ?? 55), 0, 100),
+        },
+      };
+    }
+
+    if (kind === 'sector') {
+      return {
+        version: 1,
+        generatorKind: 'sector',
+        seed: parsed['seed'],
+        template: parsed['template'] as SectorTemplateId,
+        orientation: parsed['orientation'] as TerrainOrientationId,
+        style: parsed['style'] as SectorStyleId,
+        sliders: {
+          starCount: clamp(Number(sliders['starCount'] ?? 48), 0, 100),
+          laneConnectivity: clamp(Number(sliders['laneConnectivity'] ?? 36), 0, 100),
+          nebulaIntensity: clamp(Number(sliders['nebulaIntensity'] ?? 55), 0, 100),
+          sectorGrid: clamp(Number(sliders['sectorGrid'] ?? 48), 0, 100),
+          hazards: clamp(Number(sliders['hazards'] ?? 42), 0, 100),
+        },
+      };
+    }
+
+    // Legacy v0.8.x recipes omit generatorKind -> default to 'terrain'
+    return {
+      version: 1,
+      generatorKind: 'terrain',
+      seed: parsed['seed'],
+      template: parsed['template'] as TerrainTemplateId,
+      orientation: parsed['orientation'] as TerrainOrientationId,
+      style: parsed['style'] as TerrainStyleId,
+      sliders: {
+        seaLevel: clamp(Number(sliders['seaLevel'] ?? 48), 0, 100),
+        roughness: clamp(Number(sliders['roughness'] ?? 55), 0, 100),
+        mountains: clamp(Number(sliders['mountains'] ?? 50), 0, 100),
+        moisture: clamp(Number(sliders['moisture'] ?? 55), 0, 100),
+        rivers: clamp(Number(sliders['rivers'] ?? 50), 0, 100),
+      },
+      sculptMask: (parsed['sculptMask'] as SerializedSculptMask | null | undefined) ?? null,
+      ...(parsed['regionBounds']
+        ? { regionBounds: normalizeRegionBounds(parsed['regionBounds'] as Partial<TerrainRegionBounds>) }
+        : {}),
+      ...(typeof parsed['parentMapId'] === 'string' || parsed['parentMapId'] === null
+        ? { parentMapId: parsed['parentMapId'] }
+        : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function loadProceduralMapRecipe(mapId: string): Promise<ProceduralMapRecipe | null> {
   const rows = await dbClient.query(
     'SELECT value FROM app_kv WHERE key = ? LIMIT 1;',
     [terrainRecipeKvKey(mapId)],
   );
   const raw = rows[0]?.['value'];
   if (typeof raw !== 'string' || !raw.trim()) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<TerrainRecipe>;
-    if (
-      parsed.version !== 1 ||
-      typeof parsed.seed !== 'string' ||
-      !parsed.template ||
-      !parsed.style ||
-      !parsed.orientation ||
-      !parsed.sliders
-    ) {
-      return null;
-    }
-    return {
-      version: 1,
-      seed: parsed.seed,
-      template: parsed.template,
-      orientation: parsed.orientation,
-      style: parsed.style,
-      sliders: {
-        seaLevel: clamp(Number(parsed.sliders.seaLevel ?? 48), 0, 100),
-        roughness: clamp(Number(parsed.sliders.roughness ?? 55), 0, 100),
-        mountains: clamp(Number(parsed.sliders.mountains ?? 50), 0, 100),
-        moisture: clamp(Number(parsed.sliders.moisture ?? 55), 0, 100),
-        rivers: clamp(Number(parsed.sliders.rivers ?? 50), 0, 100),
-      },
-      sculptMask: parsed.sculptMask ?? null,
-      ...(parsed.regionBounds ? { regionBounds: normalizeRegionBounds(parsed.regionBounds) } : {}),
-      ...(typeof parsed.parentMapId === 'string' || parsed.parentMapId === null
-        ? { parentMapId: parsed.parentMapId }
-        : {}),
-    };
-  } catch {
-    return null;
-  }
+  return parseProceduralMapRecipe(raw);
+}
+
+export async function loadMapTerrainRecipe(mapId: string): Promise<TerrainRecipe | null> {
+  const recipe = await loadProceduralMapRecipe(mapId);
+  if (!recipe || getRecipeGeneratorKind(recipe) !== 'terrain') return null;
+  return recipe as TerrainRecipe;
 }
 
 export async function deleteMapTerrainRecipe(mapId: string): Promise<void> {

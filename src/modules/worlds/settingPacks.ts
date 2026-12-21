@@ -9,6 +9,8 @@ export const SETTING_PACK_IDS: readonly SettingPackId[] = [
 
 export type SettingPackSkinId = 'parchment' | 'slate' | 'ink';
 
+export type SettingPackMapGeneratorKind = 'terrain' | 'city' | 'sector';
+
 export type SettingPackTerrainStyleId =
   | 'parchment-ink'
   | 'biome-atlas'
@@ -52,6 +54,7 @@ export interface SettingPackConfig {
   shortLabel: string;
   description: string;
   recommendedSkin: SettingPackSkinId;
+  defaultMapGenerator: SettingPackMapGeneratorKind;
   defaultTerrainStyle: SettingPackTerrainStyleId;
   defaultAiMapPresetId: SettingPackAiMapPresetId;
   labelPresetNames: SettingPackLabelPresetNames;
@@ -72,6 +75,7 @@ export const SETTING_PACKS: Readonly<Record<SettingPackId, SettingPackConfig>> =
     shortLabel: 'Neutral',
     description: 'Balanced, genre-agnostic defaults suitable for any world or crossover setting.',
     recommendedSkin: 'slate',
+    defaultMapGenerator: 'terrain',
     defaultTerrainStyle: 'topographic',
     defaultAiMapPresetId: 'realistic-terrain',
     labelPresetNames: {
@@ -111,6 +115,7 @@ export const SETTING_PACKS: Readonly<Record<SettingPackId, SettingPackConfig>> =
     shortLabel: 'Fantasy',
     description: 'Parchment cartography, classic realm stamps, and literary fantasy prompts.',
     recommendedSkin: 'parchment',
+    defaultMapGenerator: 'terrain',
     defaultTerrainStyle: 'parchment-ink',
     defaultAiMapPresetId: 'tolkien-parchment',
     labelPresetNames: {
@@ -151,6 +156,7 @@ export const SETTING_PACKS: Readonly<Record<SettingPackId, SettingPackConfig>> =
     shortLabel: 'Modern',
     description: 'Clean ink aesthetics, city infrastructure stamps, and contemporary wording.',
     recommendedSkin: 'ink',
+    defaultMapGenerator: 'city',
     defaultTerrainStyle: 'biome-atlas',
     defaultAiMapPresetId: 'modern-roadmap',
     labelPresetNames: {
@@ -190,6 +196,7 @@ export const SETTING_PACKS: Readonly<Record<SettingPackId, SettingPackConfig>> =
     shortLabel: 'Sci-Fi',
     description: 'Tactical blueprint maps, orbital and outpost stamps, and sector terminology.',
     recommendedSkin: 'slate',
+    defaultMapGenerator: 'sector',
     defaultTerrainStyle: 'tactical-blueprint',
     defaultAiMapPresetId: 'tactical-scifi',
     labelPresetNames: {

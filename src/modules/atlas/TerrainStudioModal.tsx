@@ -42,6 +42,7 @@ import {
   generateTerrainField,
   getDefaultScaleForTemplate,
   getOrientationMeta,
+  getRecipeGeneratorKind,
   hasSculptMaskEdits,
   isFullRegionBounds,
   normalizeRegionBounds,
@@ -49,6 +50,8 @@ import {
   TERRAIN_ORIENTATIONS,
   TERRAIN_STYLES,
   TERRAIN_TEMPLATES,
+  type MapGeneratorKind,
+  type ProceduralMapRecipe,
   type SculptBrushEdge,
   type SculptBrushId,
   type TerrainOrientationId,
@@ -59,24 +62,51 @@ import {
   type TerrainStyleId,
   type TerrainTemplateId,
 } from './proceduralTerrain';
+import {
+  bakeCityToBlob,
+  CITY_STYLES,
+  CITY_TEMPLATES,
+  createDefaultCityRecipe,
+  generateCityLayout,
+  getDefaultScaleForCityTemplate,
+  renderCityToCanvas,
+  type CityRecipe,
+  type CitySliders,
+  type CityStyleId,
+  type CityTemplateId,
+} from './proceduralCity';
+import {
+  bakeSectorToBlob,
+  createDefaultSectorRecipe,
+  generateSectorLayout,
+  getDefaultScaleForSectorTemplate,
+  renderSectorToCanvas,
+  SECTOR_STYLES,
+  SECTOR_TEMPLATES,
+  type SectorRecipe,
+  type SectorSliders,
+  type SectorStyleId,
+  type SectorTemplateId,
+} from './proceduralSector';
 import type { MapRecord } from './types';
 
 export interface TerrainStudioModalProps {
   open: boolean;
   worldId: string;
   activeMap: MapRecord | null;
-  initialRecipe?: TerrainRecipe | null;
+  initialRecipe?: ProceduralMapRecipe | null;
   defaultMapTitle?: string;
   defaultWidth?: number;
   defaultHeight?: number;
   defaultStyle?: TerrainStyleId;
+  defaultGeneratorKind?: MapGeneratorKind;
   onClose: () => void;
   onCreateNewMap: (
     mediaId: string,
     title: string,
     width: number,
     height: number,
-    recipe: TerrainRecipe,
+    recipe: ProceduralMapRecipe,
     meta?: {
       parentMapId?: string | null;
       scaleValue?: number;
@@ -88,7 +118,7 @@ export interface TerrainStudioModalProps {
     mediaId: string,
     width: number,
     height: number,
-    recipe: TerrainRecipe,
+    recipe: ProceduralMapRecipe,
   ) => Promise<void>;
 }
 
@@ -142,6 +172,38 @@ const SLIDER_DEFS: ReadonlyArray<{
   { key: 'rivers', label: 'Rivers', low: 'None', high: 'Many' },
 ];
 
+const CITY_SLIDER_DEFS: ReadonlyArray<{
+  key: keyof CitySliders;
+  label: string;
+  low: string;
+  high: string;
+}> = [
+  { key: 'density', label: 'Density', low: 'Sprawl', high: 'Dense' },
+  { key: 'gridRegularity', label: 'Grid Regularity', low: 'Organic', high: 'Strict' },
+  { key: 'waterfront', label: 'Waterfront', low: 'Narrow', high: 'Prominent' },
+  { key: 'greenSpace', label: 'Green Space', low: 'Minimal', high: 'Parks' },
+  { key: 'highways', label: 'Highways', low: 'Few', high: 'Arterials' },
+];
+
+const SECTOR_SLIDER_DEFS: ReadonlyArray<{
+  key: keyof SectorSliders;
+  label: string;
+  low: string;
+  high: string;
+}> = [
+  { key: 'starCount', label: 'Star Count', low: 'Sparse (~12)', high: 'Dense (~80)' },
+  { key: 'laneConnectivity', label: 'Lane Connectivity', low: 'Chokepoints', high: 'Dense Web' },
+  { key: 'nebulaIntensity', label: 'Nebula Intensity', low: 'Clear Void', high: 'Rich Gas' },
+  { key: 'sectorGrid', label: 'Sector Grid', low: 'Hidden', high: 'Crisp' },
+  { key: 'hazards', label: 'Hazards', low: 'None', high: 'Many' },
+];
+
+const GENERATOR_MODES: ReadonlyArray<{ id: MapGeneratorKind; label: string }> = [
+  { id: 'terrain', label: 'Terrain' },
+  { id: 'city', label: 'City Grid' },
+  { id: 'sector', label: 'Star Sector' },
+];
+
 const MAX_UNDO_STEPS = 20;
 
 export function TerrainStudioModal({
@@ -153,12 +215,16 @@ export function TerrainStudioModal({
   defaultWidth,
   defaultHeight,
   defaultStyle,
+  defaultGeneratorKind,
   onClose,
   onCreateNewMap,
   onApplyAsBaseImage,
 }: TerrainStudioModalProps): React.JSX.Element | null {
+  const [generatorKind, setGeneratorKind] = useState<MapGeneratorKind>('terrain');
   const [studioMode, setStudioMode] = useState<StudioMode>('scratch');
   const [recipe, setRecipe] = useState<TerrainRecipe>(() => createDefaultTerrainRecipe());
+  const [cityRecipe, setCityRecipe] = useState<CityRecipe>(() => createDefaultCityRecipe());
+  const [sectorRecipe, setSectorRecipe] = useState<SectorRecipe>(() => createDefaultSectorRecipe());
   const [mapTitle, setMapTitle] = useState('');
   const [activeSculptTool, setActiveSculptTool] = useState<ActiveSculptTool>('raise-land');
   const [brushSlider, setBrushSlider] = useState(35); // 0..100 quadratic -> 1.2..36 grid cells
@@ -288,14 +354,35 @@ export function TerrainStudioModal({
     setSidebarOpen(true);
 
     if (initialRecipe) {
-      const orient = getOrientationMeta(initialRecipe.orientation);
+      const kind = getRecipeGeneratorKind(initialRecipe);
+      setGeneratorKind(kind);
+
+      if (kind === 'city') {
+        const cr = initialRecipe as CityRecipe;
+        setCityRecipe({ ...cr, sliders: { ...cr.sliders } });
+        setSessionParentMapId(activeMap?.parentMapId ?? null);
+        setMapTitle(activeMap?.title ?? defaultMapTitle?.trim() ?? 'City Map');
+        return;
+      }
+
+      if (kind === 'sector') {
+        const sr = initialRecipe as SectorRecipe;
+        setSectorRecipe({ ...sr, sliders: { ...sr.sliders } });
+        setSessionParentMapId(activeMap?.parentMapId ?? null);
+        setMapTitle(activeMap?.title ?? defaultMapTitle?.trim() ?? 'Star Sector Map');
+        return;
+      }
+
+      const tr = initialRecipe as TerrainRecipe;
+      const orient = getOrientationMeta(tr.orientation);
       setRecipe({
-        ...initialRecipe,
-        sliders: { ...initialRecipe.sliders },
+        ...tr,
+        generatorKind: 'terrain',
+        sliders: { ...tr.sliders },
       });
-      setSessionParentMapId(initialRecipe.parentMapId ?? activeMap?.parentMapId ?? null);
+      setSessionParentMapId(tr.parentMapId ?? activeMap?.parentMapId ?? null);
       const decoded = decodeSculptMask(
-        initialRecipe.sculptMask,
+        tr.sculptMask,
         orient.gridWidth,
         orient.gridHeight,
       );
@@ -308,6 +395,8 @@ export function TerrainStudioModal({
       return;
     }
 
+    const startKind: MapGeneratorKind = defaultGeneratorKind ?? 'terrain';
+    setGeneratorKind(startKind);
     setSessionParentMapId(activeMap?.parentMapId ?? null);
     const defaultOrient =
       defaultWidth && defaultHeight
@@ -316,13 +405,26 @@ export function TerrainStudioModal({
           ? detectOrientationFromDimensions(activeMap.width, activeMap.height)
           : 'landscape';
 
+    const freshSeed = generateRandomSeed();
     const freshRecipe = createDefaultTerrainRecipe({
-      seed: generateRandomSeed(),
+      seed: freshSeed,
       orientation: defaultOrient,
       ...(defaultStyle ? { style: defaultStyle } : {}),
     });
     const orient = getOrientationMeta(freshRecipe.orientation);
     setRecipe(freshRecipe);
+    setCityRecipe(
+      createDefaultCityRecipe({
+        seed: freshSeed,
+        orientation: defaultOrient,
+      }),
+    );
+    setSectorRecipe(
+      createDefaultSectorRecipe({
+        seed: freshSeed,
+        orientation: defaultOrient,
+      }),
+    );
     sculptMaskRef.current = createEmptySculptMask(orient.gridWidth, orient.gridHeight);
     undoStackRef.current = [];
     setUndoCount(0);
@@ -330,11 +432,33 @@ export function TerrainStudioModal({
     setSculptRevision((r) => r + 1);
     setMapTitle(
       defaultMapTitle?.trim() ||
-        (activeMap ? `${activeMap.title} — Terrain` : 'New World Map'),
+        (activeMap
+          ? `${activeMap.title} — ${startKind === 'city' ? 'City' : startKind === 'sector' ? 'Sector' : 'Terrain'}`
+          : startKind === 'city'
+            ? 'New City Map'
+            : startKind === 'sector'
+              ? 'New Star Sector'
+              : 'New World Map'),
     );
-  }, [open, initialRecipe, activeMap, defaultMapTitle, defaultWidth, defaultHeight, defaultStyle]);
+  }, [
+    open,
+    initialRecipe,
+    activeMap,
+    defaultMapTitle,
+    defaultWidth,
+    defaultHeight,
+    defaultStyle,
+    defaultGeneratorKind,
+  ]);
 
   // Track rendered canvas CSS width for dynamic cartographic scale bar
+  const activeOrientation =
+    generatorKind === 'city'
+      ? cityRecipe.orientation
+      : generatorKind === 'sector'
+        ? sectorRecipe.orientation
+        : recipe.orientation;
+
   useEffect(() => {
     if (!open) return;
     const canvas = previewCanvasRef.current;
@@ -348,7 +472,7 @@ export function TerrainStudioModal({
     const observer = new ResizeObserver(updateWidth);
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [open, zoom, sidebarOpen, recipe.orientation]);
+  }, [open, zoom, sidebarOpen, activeOrientation, generatorKind]);
 
   // Keyboard shortcuts: Space for pan in sculpt mode, Ctrl+Z for sculpt undo, Escape to close
   useEffect(() => {
@@ -422,27 +546,59 @@ export function TerrainStudioModal({
     return () => vp.removeEventListener('wheel', onWheel);
   }, [open]);
 
-  // Dual-resolution terrain preview: fast grid during drag/stroke, offscreen-buffered crisp settle pass after 300ms
+  // Live preview rendering for Terrain, City Grid, and Star Sector
   useEffect(() => {
     if (!open) return;
-    const orient = getOrientationMeta(recipe.orientation);
-    const boundsKey = recipe.regionBounds
-      ? `${recipe.regionBounds.x0.toFixed(5)},${recipe.regionBounds.y0.toFixed(5)},${recipe.regionBounds.x1.toFixed(5)},${recipe.regionBounds.y1.toFixed(5)}`
-      : 'full';
-    const renderKey = [
-      recipe.seed,
-      recipe.template,
-      recipe.orientation,
-      recipe.style,
-      recipe.sliders.seaLevel,
-      recipe.sliders.roughness,
-      recipe.sliders.mountains,
-      recipe.sliders.moisture,
-      recipe.sliders.rivers,
-      boundsKey,
-      sculptRevision,
-      previewQuality,
-    ].join('|');
+    const orient = getOrientationMeta(activeOrientation);
+
+    let renderKey = '';
+    if (generatorKind === 'city') {
+      renderKey = [
+        'city',
+        cityRecipe.seed,
+        cityRecipe.template,
+        cityRecipe.orientation,
+        cityRecipe.style,
+        cityRecipe.sliders.density,
+        cityRecipe.sliders.gridRegularity,
+        cityRecipe.sliders.waterfront,
+        cityRecipe.sliders.greenSpace,
+        cityRecipe.sliders.highways,
+      ].join('|');
+    } else if (generatorKind === 'sector') {
+      renderKey = [
+        'sector',
+        sectorRecipe.seed,
+        sectorRecipe.template,
+        sectorRecipe.orientation,
+        sectorRecipe.style,
+        sectorRecipe.sliders.starCount,
+        sectorRecipe.sliders.laneConnectivity,
+        sectorRecipe.sliders.nebulaIntensity,
+        sectorRecipe.sliders.sectorGrid,
+        sectorRecipe.sliders.hazards,
+      ].join('|');
+    } else {
+      const boundsKey = recipe.regionBounds
+        ? `${recipe.regionBounds.x0.toFixed(5)},${recipe.regionBounds.y0.toFixed(5)},${recipe.regionBounds.x1.toFixed(5)},${recipe.regionBounds.y1.toFixed(5)}`
+        : 'full';
+      renderKey = [
+        'terrain',
+        recipe.seed,
+        recipe.template,
+        recipe.orientation,
+        recipe.style,
+        recipe.sliders.seaLevel,
+        recipe.sliders.roughness,
+        recipe.sliders.mountains,
+        recipe.sliders.moisture,
+        recipe.sliders.rivers,
+        boundsKey,
+        sculptRevision,
+        previewQuality,
+      ].join('|');
+    }
+
     if (lastRenderedKeyRef.current === renderKey) return;
     lastRenderedKeyRef.current = renderKey;
 
@@ -455,18 +611,30 @@ export function TerrainStudioModal({
       crispTimerRef.current = null;
     }
 
-    const mask =
-      sculptMaskRef.current.width === orient.gridWidth &&
-      sculptMaskRef.current.height === orient.gridHeight
-        ? sculptMaskRef.current
-        : null;
-
     rafRef.current = window.requestAnimationFrame(() => {
       rafRef.current = null;
       const canvas = previewCanvasRef.current;
       if (!canvas) return;
       if (canvas.width !== orient.previewWidth) canvas.width = orient.previewWidth;
       if (canvas.height !== orient.previewHeight) canvas.height = orient.previewHeight;
+
+      if (generatorKind === 'city') {
+        const layout = generateCityLayout(cityRecipe);
+        renderCityToCanvas(canvas, layout, cityRecipe.style, cityRecipe.seed);
+        return;
+      }
+
+      if (generatorKind === 'sector') {
+        const layout = generateSectorLayout(sectorRecipe);
+        renderSectorToCanvas(canvas, layout, sectorRecipe.style, sectorRecipe.seed);
+        return;
+      }
+
+      const mask =
+        sculptMaskRef.current.width === orient.gridWidth &&
+        sculptMaskRef.current.height === orient.gridHeight
+          ? sculptMaskRef.current
+          : null;
 
       if (!scratchCanvasRef.current) {
         scratchCanvasRef.current = document.createElement('canvas');
@@ -506,7 +674,6 @@ export function TerrainStudioModal({
             scratchCanvas: scratchCanvasRef.current,
           });
 
-          // Atomic single-frame blit from offscreen crisp buffer to visible canvas (no blanking/pop-in flash)
           const targetCtx = targetCanvas.getContext('2d');
           if (targetCtx) {
             targetCtx.drawImage(crispBuf, 0, 0);
@@ -525,19 +692,37 @@ export function TerrainStudioModal({
         crispTimerRef.current = null;
       }
     };
-  }, [open, recipe, sculptRevision, previewQuality]);
+  }, [open, generatorKind, activeOrientation, recipe, cityRecipe, sectorRecipe, sculptRevision, previewQuality]);
+
+  const handleGeneratorKindChange = (nextKind: MapGeneratorKind) => {
+    if (nextKind === generatorKind) return;
+    exitCropMode();
+    if (nextKind !== 'terrain') {
+      setStudioMode('scratch');
+      setHoverBrushPos(null);
+    }
+    setGeneratorKind(nextKind);
+    lastRenderedKeyRef.current = null;
+  };
 
   const handleOrientationChange = (nextOrient: TerrainOrientationId) => {
-    if (nextOrient === recipe.orientation) return;
-    const meta = getOrientationMeta(nextOrient);
-    // Resample existing sculpt mask if present
-    const encoded = encodeSculptMask(sculptMaskRef.current);
-    const nextMask = decodeSculptMask(encoded, meta.gridWidth, meta.gridHeight);
-    sculptMaskRef.current = nextMask;
-    undoStackRef.current = [];
-    setUndoCount(0);
-    setHasSculptEdits(hasSculptMaskEdits(nextMask));
-    setRecipe((prev) => ({ ...prev, orientation: nextOrient }));
+    if (generatorKind === 'city') {
+      if (nextOrient === cityRecipe.orientation) return;
+      setCityRecipe((prev) => ({ ...prev, orientation: nextOrient }));
+    } else if (generatorKind === 'sector') {
+      if (nextOrient === sectorRecipe.orientation) return;
+      setSectorRecipe((prev) => ({ ...prev, orientation: nextOrient }));
+    } else {
+      if (nextOrient === recipe.orientation) return;
+      const meta = getOrientationMeta(nextOrient);
+      const encoded = encodeSculptMask(sculptMaskRef.current);
+      const nextMask = decodeSculptMask(encoded, meta.gridWidth, meta.gridHeight);
+      sculptMaskRef.current = nextMask;
+      undoStackRef.current = [];
+      setUndoCount(0);
+      setHasSculptEdits(hasSculptMaskEdits(nextMask));
+      setRecipe((prev) => ({ ...prev, orientation: nextOrient }));
+    }
     setZoom(1);
     setPan({ x: 0, y: 0 });
   };
@@ -662,13 +847,14 @@ export function TerrainStudioModal({
 
     // Pan triggers: right-click, middle-click, Space+left-click, Hand tool, or Pen-only touch
     const forcePan =
+      generatorKind !== 'terrain' ||
       e.button === 2 ||
       e.button === 1 ||
       spacePressed ||
       (studioMode === 'sculpt' && activeSculptTool === 'pan') ||
       (studioMode === 'sculpt' && penOnly && e.pointerType === 'touch');
 
-    if (cropMode && !forcePan && e.button === 0 && inter.pointers.size === 1) {
+    if (generatorKind === 'terrain' && cropMode && !forcePan && e.button === 0 && inter.pointers.size === 1) {
       const pt = clientToCanvasNorm(e.clientX, e.clientY);
       if (pt) {
         inter.mode = 'crop';
@@ -680,6 +866,7 @@ export function TerrainStudioModal({
     }
 
     const shouldSculpt =
+      generatorKind === 'terrain' &&
       !cropMode &&
       !forcePan &&
       !inter.wasPanning &&
@@ -726,6 +913,7 @@ export function TerrainStudioModal({
     const inter = interactionRef.current;
 
     const showHoverRing =
+      generatorKind === 'terrain' &&
       studioMode === 'sculpt' &&
       activeSculptTool !== 'pan' &&
       !cropMode &&
@@ -949,14 +1137,39 @@ export function TerrainStudioModal({
     setError(null);
 
     try {
-      const serializedMask = encodeSculptMask(sculptMaskRef.current);
-      const finalRecipe: TerrainRecipe = {
-        ...recipe,
-        sliders: { ...recipe.sliders },
-        sculptMask: serializedMask,
-      };
+      let finalRecipe: ProceduralMapRecipe;
+      let baked: { blob: Blob; width: number; height: number };
+      let promptLabel: string;
 
-      const { blob, width, height } = await bakeTerrainToBlob(finalRecipe, sculptMaskRef.current);
+      if (generatorKind === 'city') {
+        finalRecipe = {
+          ...cityRecipe,
+          generatorKind: 'city',
+          sliders: { ...cityRecipe.sliders },
+        };
+        baked = await bakeCityToBlob(finalRecipe);
+        promptLabel = `procedural:city:${finalRecipe.template}:${finalRecipe.style}:seed=${finalRecipe.seed}`;
+      } else if (generatorKind === 'sector') {
+        finalRecipe = {
+          ...sectorRecipe,
+          generatorKind: 'sector',
+          sliders: { ...sectorRecipe.sliders },
+        };
+        baked = await bakeSectorToBlob(finalRecipe);
+        promptLabel = `procedural:sector:${finalRecipe.template}:${finalRecipe.style}:seed=${finalRecipe.seed}`;
+      } else {
+        const serializedMask = encodeSculptMask(sculptMaskRef.current);
+        finalRecipe = {
+          ...recipe,
+          generatorKind: 'terrain',
+          sliders: { ...recipe.sliders },
+          sculptMask: serializedMask,
+        };
+        baked = await bakeTerrainToBlob(finalRecipe, sculptMaskRef.current);
+        promptLabel = `procedural:${finalRecipe.template}:${finalRecipe.style}:seed=${finalRecipe.seed}`;
+      }
+
+      const { blob, width, height } = baked;
       const stored = await mediaStore.put(blob, {
         kind: 'map',
         generateThumbnail: true,
@@ -987,7 +1200,7 @@ export function TerrainStudioModal({
         height: stored.asset.height ?? height,
         opfsPath: stored.asset.opfsPath,
         thumbMediaId: stored.thumbnail?.id ?? null,
-        promptUsed: `procedural:${finalRecipe.template}:${finalRecipe.style}:seed=${finalRecipe.seed}`,
+        promptUsed: promptLabel,
       });
 
       const finalWidth = stored.asset.width ?? width;
@@ -996,23 +1209,39 @@ export function TerrainStudioModal({
       if (action === 'apply-base' && onApplyAsBaseImage) {
         await onApplyAsBaseImage(stored.asset.id, finalWidth, finalHeight, finalRecipe);
       } else {
-        const finalTitle = mapTitle.trim() || 'Procedural Map';
+        const fallbackTitle =
+          generatorKind === 'city'
+            ? 'Procedural City'
+            : generatorKind === 'sector'
+              ? 'Star Sector'
+              : 'Procedural Map';
+        const finalTitle = mapTitle.trim() || fallbackTitle;
+        const terrainParent =
+          finalRecipe.generatorKind === 'terrain' || !finalRecipe.generatorKind
+            ? (finalRecipe as TerrainRecipe).parentMapId
+            : null;
         await onCreateNewMap(stored.asset.id, finalTitle, finalWidth, finalHeight, finalRecipe, {
-          parentMapId: sessionParentMapId ?? finalRecipe.parentMapId ?? activeMap?.parentMapId ?? null,
-          ...(isCroppedRegion ? { regionBounds: normalizeRegionBounds(finalRecipe.regionBounds) } : {}),
+          parentMapId: sessionParentMapId ?? terrainParent ?? activeMap?.parentMapId ?? null,
+          ...(generatorKind === 'terrain' && isCroppedRegion
+            ? { regionBounds: normalizeRegionBounds(recipe.regionBounds) }
+            : {}),
           ...(sessionScaleOverride
             ? {
                 scaleValue: sessionScaleOverride.scaleValue,
                 scaleUnits: sessionScaleOverride.scaleUnits,
               }
-            : {}),
+            : generatorKind === 'city'
+              ? getDefaultScaleForCityTemplate(cityRecipe.template)
+              : generatorKind === 'sector'
+                ? getDefaultScaleForSectorTemplate(sectorRecipe.template)
+                : {}),
         });
         setChildDraftDirty(false);
         setConfirmBackToParent(false);
       }
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to bake procedural terrain map.');
+      setError(err instanceof Error ? err.message : 'Failed to bake procedural map.');
     } finally {
       setSavingAction(null);
     }
@@ -1020,14 +1249,18 @@ export function TerrainStudioModal({
 
   if (!open) return null;
 
-  const orientMeta = getOrientationMeta(recipe.orientation);
+  const orientMeta = getOrientationMeta(activeOrientation);
   const brushCells = brushSliderToGridCells(brushSlider);
   const effectiveScale =
-    sessionScaleOverride ??
-    (activeMap
-      ? { scaleValue: activeMap.scaleValue, scaleUnits: activeMap.scaleUnits }
-      : getDefaultScaleForTemplate(recipe.template));
-  const isCroppedRegion = !isFullRegionBounds(recipe.regionBounds);
+    generatorKind === 'city'
+      ? getDefaultScaleForCityTemplate(cityRecipe.template)
+      : generatorKind === 'sector'
+        ? getDefaultScaleForSectorTemplate(sectorRecipe.template)
+        : (sessionScaleOverride ??
+            (activeMap
+              ? { scaleValue: activeMap.scaleValue, scaleUnits: activeMap.scaleUnits }
+              : getDefaultScaleForTemplate(recipe.template)));
+  const isCroppedRegion = generatorKind === 'terrain' && !isFullRegionBounds(recipe.regionBounds);
   const terrainLocked = isCroppedRegion && !terrainUnlocked;
   const normBounds = normalizeRegionBounds(recipe.regionBounds);
   const regionZoomFactor = (1 / Math.max(0.005, normBounds.x1 - normBounds.x0)).toFixed(1);
@@ -1037,6 +1270,7 @@ export function TerrainStudioModal({
     effectiveScale.scaleUnits,
   );
   const cropReady =
+    generatorKind === 'terrain' &&
     Boolean(cropRect) &&
     cropRect!.x1 - cropRect!.x0 >= 0.01 &&
     cropRect!.y1 - cropRect!.y0 >= 0.01;
@@ -1055,7 +1289,13 @@ export function TerrainStudioModal({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h2 className="truncate font-literary text-base font-semibold">
-                {initialRecipe ? 'Edit Procedural Terrain' : 'Procedural Terrain Studio'}
+                {initialRecipe
+                  ? generatorKind === 'city'
+                    ? 'Edit City Map'
+                    : generatorKind === 'sector'
+                      ? 'Edit Star Sector'
+                      : 'Edit Procedural Terrain'
+                  : 'Procedural Map Studio'}
               </h2>
               {isCroppedRegion && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-[var(--ww-accent)]/40 bg-[var(--ww-accent)]/12 px-2 py-0.5 text-[10px] font-medium text-[var(--ww-accent)]">
@@ -1085,46 +1325,74 @@ export function TerrainStudioModal({
         </div>
 
         <div className="flex items-center gap-2">
+          {/* Top-level Generator Mode Pill: Terrain | City Grid | Star Sector */}
           <div
-            className="hidden items-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-0.5 text-[10px] sm:flex"
-            title="Preview quality (Draft stays fast on lower-powered devices; bake is always full 2048px)"
+            className="hidden items-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-0.5 text-[11px] md:flex"
+            role="tablist"
+            aria-label="Map generator mode"
           >
-            {(['draft', 'crisp'] as const).map((q) => (
+            {GENERATOR_MODES.map((m) => (
               <button
-                key={q}
+                key={m.id}
                 type="button"
-                onClick={() => setPreviewQuality(q)}
-                className={`rounded-lg px-2 py-1 font-medium capitalize transition-colors cursor-pointer ${
-                  previewQuality === q
+                role="tab"
+                aria-selected={generatorKind === m.id}
+                onClick={() => handleGeneratorKindChange(m.id)}
+                className={`rounded-lg px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                  generatorKind === m.id
                     ? 'bg-[var(--ww-surface-elevated)] text-[var(--ww-accent)] shadow-sm'
                     : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
                 }`}
               >
-                {q}
+                {m.label}
               </button>
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (cropMode) {
-                exitCropMode();
-              } else {
-                setCropRect(null);
-                setCropMode(true);
-              }
-            }}
-            title="Drag a box on the map to crop & generate a nested child map"
-            className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-              cropMode
-                ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
-                : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
-            }`}
-          >
-            <Crop className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{cropMode ? 'Exit Crop' : 'Crop Region'}</span>
-          </button>
+          {generatorKind === 'terrain' && (
+            <div
+              className="hidden items-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-0.5 text-[10px] sm:flex"
+              title="Preview quality (Draft stays fast on lower-powered devices; bake is always full 2048px)"
+            >
+              {(['draft', 'crisp'] as const).map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => setPreviewQuality(q)}
+                  className={`rounded-lg px-2 py-1 font-medium capitalize transition-colors cursor-pointer ${
+                    previewQuality === q
+                      ? 'bg-[var(--ww-surface-elevated)] text-[var(--ww-accent)] shadow-sm'
+                      : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                  }`}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {generatorKind === 'terrain' && (
+            <button
+              type="button"
+              onClick={() => {
+                if (cropMode) {
+                  exitCropMode();
+                } else {
+                  setCropRect(null);
+                  setCropMode(true);
+                }
+              }}
+              title="Drag a box on the map to crop & generate a nested child map"
+              className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                cropMode
+                  ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                  : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+              }`}
+            >
+              <Crop className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{cropMode ? 'Exit Crop' : 'Crop Region'}</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -1233,13 +1501,17 @@ export function TerrainStudioModal({
 
           {/* Top-Left Hint Pill */}
           <div className="pointer-events-none absolute top-3 left-3 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/90 px-3 py-1.5 text-[11px] text-[var(--ww-text-muted)] shadow-sm backdrop-blur-sm">
-            {cropMode
-              ? 'Drag a rectangle over any bay, island, or valley to generate a nested child map'
-              : studioMode === 'sculpt'
-                ? activeSculptTool === 'pan'
-                  ? 'Hand tool active — drag to pan · Scroll/pinch to zoom'
-                  : 'Drag to sculpt · Right-click, Middle-click, or Space + drag to pan · Scroll/pinch to zoom'
-                : 'Drag to pan · Scroll or pinch to inspect coastlines up close'}
+            {generatorKind === 'city'
+              ? 'City Grid preview — drag to pan · Scroll or pinch to inspect streets & bridges'
+              : generatorKind === 'sector'
+                ? 'Star Sector preview — drag to pan · Scroll or pinch to inspect lanes & hubs'
+                : cropMode
+                  ? 'Drag a rectangle over any bay, island, or valley to generate a nested child map'
+                  : studioMode === 'sculpt'
+                    ? activeSculptTool === 'pan'
+                      ? 'Hand tool active — drag to pan · Scroll/pinch to zoom'
+                      : 'Drag to sculpt · Right-click, Middle-click, or Space + drag to pan · Scroll/pinch to zoom'
+                    : 'Drag to pan · Scroll or pinch to inspect coastlines up close'}
           </div>
 
           {/* Floating error toast when sidebar is hidden */}
@@ -1383,40 +1655,66 @@ export function TerrainStudioModal({
                 </div>
               )}
 
-              {/* Mode Switch: From Scratch / Sculpt */}
-              <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    exitCropMode();
-                    setStudioMode('scratch');
-                  }}
-                  className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                    studioMode === 'scratch'
-                      ? 'bg-[var(--ww-surface-elevated)] text-[var(--ww-accent)] shadow-sm'
-                      : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
-                  }`}
-                >
-                  From Scratch
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    exitCropMode();
-                    setStudioMode('sculpt');
-                  }}
-                  className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                    studioMode === 'sculpt'
-                      ? 'bg-[var(--ww-surface-elevated)] text-[var(--ww-accent)] shadow-sm'
-                      : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
-                  }`}
-                >
-                  Sculpt Brushes {hasSculptEdits ? '•' : ''}
-                </button>
+              {/* Top-level Generator Mode Switcher inside sidebar (always reachable on mobile & tablet) */}
+              <div
+                className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-1 md:hidden"
+                role="tablist"
+                aria-label="Map generator mode"
+              >
+                {GENERATOR_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={generatorKind === m.id}
+                    onClick={() => handleGeneratorKindChange(m.id)}
+                    className={`rounded-lg px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                      generatorKind === m.id
+                        ? 'bg-[var(--ww-surface-elevated)] text-[var(--ww-accent)] shadow-sm'
+                        : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
               </div>
 
-              {/* Sculpt Brush Controls (when in Sculpt mode) */}
-              {studioMode === 'sculpt' && (
+              {/* Mode Switch: From Scratch / Sculpt (Terrain only) */}
+              {generatorKind === 'terrain' && (
+                <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      exitCropMode();
+                      setStudioMode('scratch');
+                    }}
+                    className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                      studioMode === 'scratch'
+                        ? 'bg-[var(--ww-surface-elevated)] text-[var(--ww-accent)] shadow-sm'
+                        : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                    }`}
+                  >
+                    From Scratch
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      exitCropMode();
+                      setStudioMode('sculpt');
+                    }}
+                    className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                      studioMode === 'sculpt'
+                        ? 'bg-[var(--ww-surface-elevated)] text-[var(--ww-accent)] shadow-sm'
+                        : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                    }`}
+                  >
+                    Sculpt Brushes {hasSculptEdits ? '•' : ''}
+                  </button>
+                </div>
+              )}
+
+              {/* Sculpt Brush Controls (when in Terrain Sculpt mode) */}
+              {generatorKind === 'terrain' && studioMode === 'sculpt' && (
                 <div className="space-y-3 rounded-xl border border-[var(--ww-accent)]/30 bg-[var(--ww-bg)] p-3">
                   <div className="flex items-center justify-between">
                     <span className="font-medium text-[var(--ww-text)]">Guided Sculpt Brushes</span>
@@ -1526,7 +1824,7 @@ export function TerrainStudioModal({
               )}
 
               {/* Parent-Child Terrain Lock Banner */}
-              {isCroppedRegion && (
+              {generatorKind === 'terrain' && isCroppedRegion && (
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2.5 py-2 text-[11px]">
                   <span className="flex items-center gap-1.5 text-[var(--ww-text-muted)]">
                     {terrainLocked ? (
@@ -1551,160 +1849,465 @@ export function TerrainStudioModal({
                 </div>
               )}
 
-              {/* Landmass Template */}
-              <div className={terrainLocked ? 'opacity-60' : ''}>
-                <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
-                  Landmass Template
-                </label>
-                <select
-                  value={recipe.template}
-                  disabled={terrainLocked}
-                  onChange={(e) =>
-                    setRecipe((prev) => ({
-                      ...prev,
-                      template: e.target.value as TerrainTemplateId,
-                    }))
-                  }
-                  className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-3 py-2 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none disabled:cursor-not-allowed"
-                >
-                  {TERRAIN_TEMPLATES.map((tpl) => (
-                    <option key={tpl.id} value={tpl.id}>
-                      {tpl.label} — {tpl.description}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Seed & Reroll + Orientation */}
-              <div className={`grid grid-cols-2 gap-2.5 ${terrainLocked ? 'opacity-60' : ''}`}>
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
-                    World Seed
-                  </label>
-                  <div className="flex gap-1">
-                    <input
-                      type="text"
-                      value={recipe.seed}
-                      disabled={terrainLocked}
+              {/* Generator-Specific Template, Seed, Orientation, Sliders & Styles */}
+              {generatorKind === 'city' ? (
+                <>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
+                      City Template
+                    </label>
+                    <select
+                      value={cityRecipe.template}
                       onChange={(e) =>
-                        setRecipe((prev) => ({ ...prev, seed: e.target.value }))
+                        setCityRecipe((prev) => ({
+                          ...prev,
+                          template: e.target.value as CityTemplateId,
+                        }))
                       }
-                      className="min-w-0 flex-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2.5 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none disabled:cursor-not-allowed"
-                    />
-                    <button
-                      type="button"
-                      disabled={terrainLocked}
-                      onClick={() =>
-                        setRecipe((prev) => ({ ...prev, seed: generateRandomSeed() }))
-                      }
-                      title="Reroll Seed"
-                      className="flex shrink-0 items-center justify-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 text-[var(--ww-accent)] hover:bg-[var(--ww-surface-elevated)] disabled:cursor-not-allowed cursor-pointer"
+                      className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-3 py-2 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
                     >
-                      <Dices className="h-3.5 w-3.5" />
-                    </button>
+                      {CITY_TEMPLATES.map((tpl) => (
+                        <option key={tpl.id} value={tpl.id}>
+                          {tpl.label} — {tpl.description}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                </div>
 
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
-                    Orientation
-                  </label>
-                  <div className="grid grid-cols-3 gap-1">
-                    {TERRAIN_ORIENTATIONS.map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        disabled={terrainLocked}
-                        onClick={() => handleOrientationChange(opt.id)}
-                        className={`rounded-lg border px-1 py-1.5 text-[10px] font-medium transition-colors disabled:cursor-not-allowed cursor-pointer ${
-                          recipe.orientation === opt.id
-                            ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
-                            : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
-                        }`}
-                      >
-                        {opt.label.slice(0, 4)}
-                      </button>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
+                        City Seed
+                      </label>
+                      <div className="flex gap-1">
+                        <input
+                          type="text"
+                          value={cityRecipe.seed}
+                          onChange={(e) =>
+                            setCityRecipe((prev) => ({ ...prev, seed: e.target.value }))
+                          }
+                          className="min-w-0 flex-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2.5 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCityRecipe((prev) => ({ ...prev, seed: generateRandomSeed() }))
+                          }
+                          title="Reroll Seed"
+                          className="flex shrink-0 items-center justify-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 text-[var(--ww-accent)] hover:bg-[var(--ww-surface-elevated)] cursor-pointer"
+                        >
+                          <Dices className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
+                        Orientation
+                      </label>
+                      <div className="grid grid-cols-3 gap-1">
+                        {TERRAIN_ORIENTATIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => handleOrientationChange(opt.id)}
+                            className={`rounded-lg border px-1 py-1.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                              cityRecipe.orientation === opt.id
+                                ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
+                                : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                            }`}
+                          >
+                            {opt.label.slice(0, 4)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-3">
+                    {CITY_SLIDER_DEFS.map(({ key, label, low, high }) => (
+                      <div key={key}>
+                        <div className="mb-0.5 flex items-center justify-between text-[11px]">
+                          <span className="font-medium text-[var(--ww-text)]">{label}</span>
+                          <span className="text-[var(--ww-text-muted)]">
+                            {cityRecipe.sliders[key]}
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={cityRecipe.sliders[key]}
+                          onChange={(e) =>
+                            setCityRecipe((prev) => ({
+                              ...prev,
+                              sliders: { ...prev.sliders, [key]: Number(e.target.value) },
+                            }))
+                          }
+                          className="w-full accent-[var(--ww-accent)]"
+                        />
+                        <div className="flex justify-between text-[10px] text-[var(--ww-text-muted)]">
+                          <span>{low}</span>
+                          <span>{high}</span>
+                        </div>
+                      </div>
                     ))}
                   </div>
-                </div>
-              </div>
 
-              {/* 5 Core Terrain Sliders */}
-              <div className={`space-y-2.5 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-3 ${terrainLocked ? 'opacity-60' : ''}`}>
-                {SLIDER_DEFS.map(({ key, label, low, high }) => (
-                  <div key={key}>
-                    <div className="mb-0.5 flex items-center justify-between text-[11px]">
-                      <span className="font-medium text-[var(--ww-text)]">{label}</span>
-                      <span className="text-[var(--ww-text-muted)]">{recipe.sliders[key]}</span>
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] font-medium text-[var(--ww-text-muted)]">
+                      City Style (Offline)
+                    </span>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {CITY_STYLES.map((style) => {
+                        const active = cityRecipe.style === style.id;
+                        return (
+                          <button
+                            key={style.id}
+                            type="button"
+                            onClick={() =>
+                              setCityRecipe((prev) => ({
+                                ...prev,
+                                style: style.id as CityStyleId,
+                              }))
+                            }
+                            className={`flex items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                              active
+                                ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/12 text-[var(--ww-text)]'
+                                : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                            }`}
+                          >
+                            <div className="flex shrink-0 overflow-hidden rounded-md border border-black/15">
+                              {style.swatch.map((hex) => (
+                                <span
+                                  key={hex}
+                                  className="h-5 w-2.5"
+                                  style={{ backgroundColor: hex }}
+                                />
+                              ))}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-xs font-medium text-[var(--ww-text)]">
+                                {style.label}
+                              </div>
+                              <div className="truncate text-[10px] text-[var(--ww-text-muted)]">
+                                {style.description}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      disabled={terrainLocked}
-                      value={recipe.sliders[key]}
-                      onChange={(e) => handleSliderChange(key, Number(e.target.value))}
-                      className="w-full accent-[var(--ww-accent)] disabled:cursor-not-allowed"
-                    />
-                    <div className="flex justify-between text-[10px] text-[var(--ww-text-muted)]">
-                      <span>{low}</span>
-                      <span>{high}</span>
-                    </div>
-                    {key === 'rivers' && (
-                      <p className="mt-1 text-[10px] leading-snug text-[var(--ww-text-muted)]/85">
-                        Baked into terrain image—set to 0 to remove. Traces rivers downhill from peaks to sea.
-                      </p>
-                    )}
                   </div>
-                ))}
-              </div>
+                </>
+              ) : generatorKind === 'sector' ? (
+                <>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
+                      Sector Template
+                    </label>
+                    <select
+                      value={sectorRecipe.template}
+                      onChange={(e) =>
+                        setSectorRecipe((prev) => ({
+                          ...prev,
+                          template: e.target.value as SectorTemplateId,
+                        }))
+                      }
+                      className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-3 py-2 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+                    >
+                      {SECTOR_TEMPLATES.map((tpl) => (
+                        <option key={tpl.id} value={tpl.id}>
+                          {tpl.label} — {tpl.description}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-              {/* 5 Built-In Offline Cartography Styles */}
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-[var(--ww-text-muted)]">
-                  Cartography Style (Offline)
-                </span>
-                <div className="grid grid-cols-1 gap-1.5">
-                  {TERRAIN_STYLES.map((style) => {
-                    const active = recipe.style === style.id;
-                    return (
-                      <button
-                        key={style.id}
-                        type="button"
-                        onClick={() =>
-                          setRecipe((prev) => ({
-                            ...prev,
-                            style: style.id as TerrainStyleId,
-                          }))
-                        }
-                        className={`flex items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
-                          active
-                            ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/12 text-[var(--ww-text)]'
-                            : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
-                        }`}
-                      >
-                        <div className="flex shrink-0 overflow-hidden rounded-md border border-black/15">
-                          {style.swatch.map((hex) => (
-                            <span
-                              key={hex}
-                              className="h-5 w-2.5"
-                              style={{ backgroundColor: hex }}
-                            />
-                          ))}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
+                        Sector Seed
+                      </label>
+                      <div className="flex gap-1">
+                        <input
+                          type="text"
+                          value={sectorRecipe.seed}
+                          onChange={(e) =>
+                            setSectorRecipe((prev) => ({ ...prev, seed: e.target.value }))
+                          }
+                          className="min-w-0 flex-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2.5 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSectorRecipe((prev) => ({ ...prev, seed: generateRandomSeed() }))
+                          }
+                          title="Reroll Seed"
+                          className="flex shrink-0 items-center justify-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 text-[var(--ww-accent)] hover:bg-[var(--ww-surface-elevated)] cursor-pointer"
+                        >
+                          <Dices className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
+                        Orientation
+                      </label>
+                      <div className="grid grid-cols-3 gap-1">
+                        {TERRAIN_ORIENTATIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => handleOrientationChange(opt.id)}
+                            className={`rounded-lg border px-1 py-1.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                              sectorRecipe.orientation === opt.id
+                                ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
+                                : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                            }`}
+                          >
+                            {opt.label.slice(0, 4)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-3">
+                    {SECTOR_SLIDER_DEFS.map(({ key, label, low, high }) => (
+                      <div key={key}>
+                        <div className="mb-0.5 flex items-center justify-between text-[11px]">
+                          <span className="font-medium text-[var(--ww-text)]">{label}</span>
+                          <span className="text-[var(--ww-text-muted)]">
+                            {sectorRecipe.sliders[key]}
+                          </span>
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-xs font-medium text-[var(--ww-text)]">
-                            {style.label}
-                          </div>
-                          <div className="truncate text-[10px] text-[var(--ww-text-muted)]">
-                            {style.description}
-                          </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={sectorRecipe.sliders[key]}
+                          onChange={(e) =>
+                            setSectorRecipe((prev) => ({
+                              ...prev,
+                              sliders: { ...prev.sliders, [key]: Number(e.target.value) },
+                            }))
+                          }
+                          className="w-full accent-[var(--ww-accent)]"
+                        />
+                        <div className="flex justify-between text-[10px] text-[var(--ww-text-muted)]">
+                          <span>{low}</span>
+                          <span>{high}</span>
                         </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] font-medium text-[var(--ww-text-muted)]">
+                      Sector Style (Offline)
+                    </span>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {SECTOR_STYLES.map((style) => {
+                        const active = sectorRecipe.style === style.id;
+                        return (
+                          <button
+                            key={style.id}
+                            type="button"
+                            onClick={() =>
+                              setSectorRecipe((prev) => ({
+                                ...prev,
+                                style: style.id as SectorStyleId,
+                              }))
+                            }
+                            className={`flex items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                              active
+                                ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/12 text-[var(--ww-text)]'
+                                : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                            }`}
+                          >
+                            <div className="flex shrink-0 overflow-hidden rounded-md border border-black/15">
+                              {style.swatch.map((hex) => (
+                                <span
+                                  key={hex}
+                                  className="h-5 w-2.5"
+                                  style={{ backgroundColor: hex }}
+                                />
+                              ))}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-xs font-medium text-[var(--ww-text)]">
+                                {style.label}
+                              </div>
+                              <div className="truncate text-[10px] text-[var(--ww-text-muted)]">
+                                {style.description}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Landmass Template */}
+                  <div className={terrainLocked ? 'opacity-60' : ''}>
+                    <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
+                      Landmass Template
+                    </label>
+                    <select
+                      value={recipe.template}
+                      disabled={terrainLocked}
+                      onChange={(e) =>
+                        setRecipe((prev) => ({
+                          ...prev,
+                          template: e.target.value as TerrainTemplateId,
+                        }))
+                      }
+                      className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-3 py-2 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none disabled:cursor-not-allowed"
+                    >
+                      {TERRAIN_TEMPLATES.map((tpl) => (
+                        <option key={tpl.id} value={tpl.id}>
+                          {tpl.label} — {tpl.description}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Seed & Reroll + Orientation */}
+                  <div className={`grid grid-cols-2 gap-2.5 ${terrainLocked ? 'opacity-60' : ''}`}>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
+                        World Seed
+                      </label>
+                      <div className="flex gap-1">
+                        <input
+                          type="text"
+                          value={recipe.seed}
+                          disabled={terrainLocked}
+                          onChange={(e) =>
+                            setRecipe((prev) => ({ ...prev, seed: e.target.value }))
+                          }
+                          className="min-w-0 flex-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2.5 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none disabled:cursor-not-allowed"
+                        />
+                        <button
+                          type="button"
+                          disabled={terrainLocked}
+                          onClick={() =>
+                            setRecipe((prev) => ({ ...prev, seed: generateRandomSeed() }))
+                          }
+                          title="Reroll Seed"
+                          className="flex shrink-0 items-center justify-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 text-[var(--ww-accent)] hover:bg-[var(--ww-surface-elevated)] disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          <Dices className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
+                        Orientation
+                      </label>
+                      <div className="grid grid-cols-3 gap-1">
+                        {TERRAIN_ORIENTATIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={terrainLocked}
+                            onClick={() => handleOrientationChange(opt.id)}
+                            className={`rounded-lg border px-1 py-1.5 text-[10px] font-medium transition-colors disabled:cursor-not-allowed cursor-pointer ${
+                              recipe.orientation === opt.id
+                                ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
+                                : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                            }`}
+                          >
+                            {opt.label.slice(0, 4)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 5 Core Terrain Sliders */}
+                  <div className={`space-y-2.5 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-3 ${terrainLocked ? 'opacity-60' : ''}`}>
+                    {SLIDER_DEFS.map(({ key, label, low, high }) => (
+                      <div key={key}>
+                        <div className="mb-0.5 flex items-center justify-between text-[11px]">
+                          <span className="font-medium text-[var(--ww-text)]">{label}</span>
+                          <span className="text-[var(--ww-text-muted)]">{recipe.sliders[key]}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          disabled={terrainLocked}
+                          value={recipe.sliders[key]}
+                          onChange={(e) => handleSliderChange(key, Number(e.target.value))}
+                          className="w-full accent-[var(--ww-accent)] disabled:cursor-not-allowed"
+                        />
+                        <div className="flex justify-between text-[10px] text-[var(--ww-text-muted)]">
+                          <span>{low}</span>
+                          <span>{high}</span>
+                        </div>
+                        {key === 'rivers' && (
+                          <p className="mt-1 text-[10px] leading-snug text-[var(--ww-text-muted)]/85">
+                            Baked into terrain image—set to 0 to remove. Traces rivers downhill from peaks to sea.
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* 5 Built-In Offline Cartography Styles */}
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] font-medium text-[var(--ww-text-muted)]">
+                      Cartography Style (Offline)
+                    </span>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {TERRAIN_STYLES.map((style) => {
+                        const active = recipe.style === style.id;
+                        return (
+                          <button
+                            key={style.id}
+                            type="button"
+                            onClick={() =>
+                              setRecipe((prev) => ({
+                                ...prev,
+                                style: style.id as TerrainStyleId,
+                              }))
+                            }
+                            className={`flex items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                              active
+                                ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/12 text-[var(--ww-text)]'
+                                : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                            }`}
+                          >
+                            <div className="flex shrink-0 overflow-hidden rounded-md border border-black/15">
+                              {style.swatch.map((hex) => (
+                                <span
+                                  key={hex}
+                                  className="h-5 w-2.5"
+                                  style={{ backgroundColor: hex }}
+                                />
+                              ))}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-xs font-medium text-[var(--ww-text)]">
+                                {style.label}
+                              </div>
+                              <div className="truncate text-[10px] text-[var(--ww-text-muted)]">
+                                {style.description}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
 
               {/* Map Title */}
               <div>

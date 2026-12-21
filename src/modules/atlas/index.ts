@@ -2,12 +2,19 @@ export { AtlasPage } from './AtlasPage';
 export { listMapPins, listMaps, searchAtlas } from './repository';
 export {
   composeRegionBounds,
+  createDefaultTerrainRecipe,
+  getRecipeGeneratorKind,
   loadMapTerrainRecipe,
+  loadProceduralMapRecipe,
   normalizeRegionBounds,
+  parseProceduralMapRecipe,
   saveMapTerrainRecipe,
+  saveProceduralMapRecipe,
   terrainRecipeKvKey,
 } from './proceduralTerrain';
 export type {
+  MapGeneratorKind,
+  ProceduralMapRecipe,
   SculptBrushEdge,
   SculptBrushId,
   TerrainOrientationId,
@@ -17,6 +24,49 @@ export type {
   TerrainStyleId,
   TerrainTemplateId,
 } from './proceduralTerrain';
+export {
+  bakeCityToBlob,
+  CITY_STYLES,
+  CITY_TEMPLATES,
+  createDefaultCityRecipe,
+  DEFAULT_CITY_SLIDERS,
+  generateCityLayout,
+  getDefaultScaleForCityTemplate,
+  renderCityToCanvas,
+} from './proceduralCity';
+export type {
+  CityBlock,
+  CityLayout,
+  CityPoint,
+  CityPolygon,
+  CityRecipe,
+  CityRiverPath,
+  CityRoadSegment,
+  CitySliders,
+  CityStyleId,
+  CityTemplateId,
+} from './proceduralCity';
+export {
+  bakeSectorToBlob,
+  createDefaultSectorRecipe,
+  DEFAULT_SECTOR_SLIDERS,
+  generateSectorLayout,
+  getDefaultScaleForSectorTemplate,
+  renderSectorToCanvas,
+  SECTOR_STYLES,
+  SECTOR_TEMPLATES,
+} from './proceduralSector';
+export type {
+  JumpLane,
+  NebulaCloud,
+  SectorHazard,
+  SectorLayout,
+  SectorRecipe,
+  SectorSliders,
+  SectorStyleId,
+  SectorTemplateId,
+  StarNode,
+} from './proceduralSector';
 export {
   createEmptyOverlayMeta,
   deleteMapOverlayMeta,

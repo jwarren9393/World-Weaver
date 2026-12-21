@@ -450,7 +450,7 @@ export function MapModal({
                       : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
                   }`}
                 >
-                  <Mountain className="h-3.5 w-3.5" /> Terrain
+                  <Mountain className="h-3.5 w-3.5" /> Studio
                 </button>
               )}
               <button
@@ -504,7 +504,7 @@ export function MapModal({
             {mode === 'procedural' && (
               <div className="space-y-3 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-3.5 text-xs">
                 <p className="text-[var(--ww-text-muted)]">
-                  Generate an organic, high-resolution landmass 100% offline with zero AI or API keys. Pick a template, tweak sliders, sculpt coastlines, and choose from 5 built-in cartography styles.
+                  Generate a high-resolution Terrain landmass, Modern City Grid, or Sci-Fi Star Sector 100% offline with zero AI or API keys. Auto-selects the best generator for your world’s Setting Pack.
                 </p>
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                   {BLANK_PRESETS.map((preset) => {
@@ -541,7 +541,7 @@ export function MapModal({
                       });
                     }}
                   >
-                    <Mountain className="h-3.5 w-3.5" /> Open Terrain Studio
+                    <Mountain className="h-3.5 w-3.5" /> Open Procedural Studio
                   </Button>
                 )}
               </div>

@@ -66,9 +66,10 @@ import {
 import { MapModal } from './MapModal';
 import { PinPopover } from './PinPopover';
 import {
-  loadMapTerrainRecipe,
-  saveMapTerrainRecipe,
-  type TerrainRecipe,
+  getRecipeGeneratorKind,
+  loadProceduralMapRecipe,
+  saveProceduralMapRecipe,
+  type ProceduralMapRecipe,
 } from './proceduralTerrain';
 import { RegionCardPopover } from './RegionCardPopover';
 import { RenderSketchModal } from './RenderSketchModal';
@@ -218,9 +219,10 @@ export function AtlasPage(): React.JSX.Element {
     if (stampCategoryFilter === 'all') return sorted;
     return sorted.filter((d) => d.category === stampCategoryFilter);
   }, [activeSettingPack, stampCategoryFilter]);
-  const [activeMapTerrainRecipe, setActiveMapTerrainRecipe] = useState<TerrainRecipe | null>(null);
+  const [activeMapTerrainRecipe, setActiveMapTerrainRecipe] =
+    useState<ProceduralMapRecipe | null>(null);
   const [terrainStudioInitialRecipe, setTerrainStudioInitialRecipe] =
-    useState<TerrainRecipe | null>(null);
+    useState<ProceduralMapRecipe | null>(null);
   const [confirmClearCanvas, setConfirmClearCanvas] = useState(false);
   const [clearingCanvas, setClearingCanvas] = useState(false);
   const [quickWorldName, setQuickWorldName] = useState('');
@@ -329,7 +331,7 @@ export function AtlasPage(): React.JSX.Element {
       listMapPins(activeMap.id, activeBranch.id),
       listMapStrokes(activeMap.id, activeBranch.id),
       activeMap.baseMediaId ? getMediaAsset(activeMap.baseMediaId) : Promise.resolve(null),
-      loadMapTerrainRecipe(activeMap.id),
+      loadProceduralMapRecipe(activeMap.id),
       loadMapOverlayMeta(activeMap.id),
     ]).then(([mapLayers, mapPins, mapStrokes, media, savedRecipe, savedMeta]) => {
       if (cancelled) return;
@@ -977,6 +979,7 @@ export function AtlasPage(): React.JSX.Element {
           defaultWidth={terrainStudioDefaults.width}
           defaultHeight={terrainStudioDefaults.height}
           defaultStyle={activeSettingPack.defaultTerrainStyle}
+          defaultGeneratorKind={activeSettingPack.defaultMapGenerator}
           onClose={() => setTerrainStudioOpen(false)}
           onCreateNewMap={async (mediaId, title, width, height, recipe, meta) => {
             const created = await handleCreateMap({
@@ -989,7 +992,7 @@ export function AtlasPage(): React.JSX.Element {
               ...(meta?.scaleValue ? { scaleValue: meta.scaleValue } : {}),
               ...(meta?.scaleUnits ? { scaleUnits: meta.scaleUnits } : {}),
             });
-            await saveMapTerrainRecipe(created.id, recipe);
+            await saveProceduralMapRecipe(created.id, recipe);
             setActiveMapTerrainRecipe(recipe);
           }}
         />
@@ -1334,13 +1337,19 @@ export function AtlasPage(): React.JSX.Element {
             }}
             title={
               activeMapTerrainRecipe
-                ? 'Edit Procedural Terrain (reopens saved seed, sliders & sculpt)'
-                : 'Open Offline Procedural Terrain Studio'
+                ? 'Edit Procedural Map (reopens saved generator, seed & sliders)'
+                : 'Open Offline Procedural Map Studio (Terrain, City Grid & Star Sector)'
             }
           >
             <Mountain className="h-3.5 w-3.5 text-[var(--ww-accent)]" />
             <span className="hidden md:inline">
-              {activeMapTerrainRecipe ? 'Edit Terrain' : 'Terrain'}
+              {activeMapTerrainRecipe
+                ? getRecipeGeneratorKind(activeMapTerrainRecipe) === 'city'
+                  ? 'Edit City'
+                  : getRecipeGeneratorKind(activeMapTerrainRecipe) === 'sector'
+                    ? 'Edit Sector'
+                    : 'Edit Terrain'
+                : 'Studio'}
             </span>
           </Button>
 
@@ -2183,6 +2192,7 @@ export function AtlasPage(): React.JSX.Element {
         defaultWidth={terrainStudioDefaults.width}
         defaultHeight={terrainStudioDefaults.height}
         defaultStyle={activeSettingPack.defaultTerrainStyle}
+        defaultGeneratorKind={activeSettingPack.defaultMapGenerator}
         onClose={() => setTerrainStudioOpen(false)}
         onCreateNewMap={async (mediaId, title, width, height, recipe, meta) => {
           const parentId = meta?.parentMapId ?? activeMap.parentMapId;
@@ -2196,7 +2206,7 @@ export function AtlasPage(): React.JSX.Element {
             scaleValue: meta?.scaleValue ?? activeMap.scaleValue,
             scaleUnits: meta?.scaleUnits ?? activeMap.scaleUnits,
           });
-          await saveMapTerrainRecipe(created.id, recipe);
+          await saveProceduralMapRecipe(created.id, recipe);
           setActiveMapTerrainRecipe(recipe);
 
           // Auto-create a linked pin on the parent map at the center of the cropped regionBounds
@@ -2222,7 +2232,7 @@ export function AtlasPage(): React.JSX.Element {
         }}
         onApplyAsBaseImage={async (mediaId, width, height, recipe) => {
           await handleUpdateMap(activeMap.id, { baseMediaId: mediaId, width, height });
-          await saveMapTerrainRecipe(activeMap.id, recipe);
+          await saveProceduralMapRecipe(activeMap.id, recipe);
           setActiveMapTerrainRecipe(recipe);
         }}
       />
