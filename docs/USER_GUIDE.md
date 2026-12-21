@@ -1,6 +1,6 @@
 # World Weaver — Complete User Guide & Tutorial
 
-> **Version:** 0.7.3 · **Last updated:** 2026-12-20  
+> **Version:** 0.7.3 · **Last updated:** 2026-12-20 · **Live App:** [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/)  
 > **Work in Progress:** World Weaver is actively under development. Its core tools—interactive maps (including From-Scratch AI base map generation and Sketch-to-Map), timelines and branching, the Wiki, competing perspectives, AI Wands, Drop-In Play, portable `.ww-backup` exports, and optional Cloud Sync—are up and running today. A few planned features (such as map-aware AI lenses) are still on the roadmap and screens continue to be refined.
 
 > **A plain-English handbook for building living worlds, generating and illustrating interactive maps, branching timelines, and playing inside your own lore.**  
@@ -92,7 +92,7 @@ Press `Ctrl/Cmd + /` (or tap **Notebook** in the top bar) to pull out a quick sc
 
 ## 3. First-Time Setup (5-Minute Quick Start)
 
-> **Before You Start — No Account Required:** You do **not** need a Cloudflare account, GitHub account, or developer tools to use or install World Weaver. Opening the app URL loads World Weaver privately in your own browser; your worlds, maps, lore, and API keys stay strictly on your device—nobody else can see them. Optional **Cloud Sync** (Cloudflare R2) is only for moving data across your own devices later. **Avoid Incognito / Private mode** if you want to keep what you build, because closing a private window or clearing browser site data erases local worlds—save a portable `.ww-backup` file anytime from **Settings** to keep a safe offline copy.
+> **Before You Start — No Account Required:** You do **not** need a Cloudflare account, GitHub account, or developer tools to use or install World Weaver. Opening [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/) loads World Weaver privately in your own browser; your worlds, maps, lore, and API keys stay strictly on your device—nobody else can see them. Optional **Cloud Sync** (Cloudflare R2) is only for moving data across your own devices later. **Avoid Incognito / Private mode** if you want to keep what you build, because closing a private window or clearing browser site data erases local worlds—save a portable `.ww-backup` file anytime from **Settings** to keep a safe offline copy.
 
 You can sketch maps, write Wiki entries, build timelines, and map relationships completely offline with no API key. Taking five minutes to configure your look, AI provider, and first world unlocks everything.
 
@@ -388,7 +388,7 @@ If you want to move worlds between your desktop, tablet, and phone, you can conn
 7. **What Never Syncs:** Your AI provider API keys, Sync Token, encryption passphrase, and per-device UI/reading font sizes stay strictly on each device (use **Clear Credentials** to wipe the sync token and passphrase from a shared device).
 
 ### Installing & Updating the App (PWA)
-Anyone with the World Weaver link can open it right away—**no Cloudflare account, GitHub account, or developer tools needed**—and install it like a regular app. Open World Weaver in Chrome, Edge, or Safari and choose **Install App** (desktop) or **Add to Home Screen** (phone/tablet). Once installed, the app shell loads offline and launches in fullscreen display mode. (If you installed a home-screen shortcut from an earlier version, removing and re-adding it lets Android pick up fullscreen launch.) When a new update is published, a quiet banner invites you to **Reload** when ready.
+Anyone with the World Weaver link ([https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/)) can open it right away—**no Cloudflare account, GitHub account, or developer tools needed**—and install it like a regular app. Open it in Chrome, Edge, or Safari and choose **Install App** (desktop) or **Add to Home Screen** (phone/tablet). Once installed, the app shell loads offline and launches in fullscreen display mode. (If you installed a home-screen shortcut from an earlier version, removing and re-adding it lets Android pick up fullscreen launch.) When a new update is published, a quiet banner invites you to **Reload** when ready.
 
 ---
 

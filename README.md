@@ -6,6 +6,7 @@ I built World Weaver because I wanted one calm, uncluttered place to map out a s
 
 Your worlds stay privately on your device, there is no World Weaver account, and whether you're a pure cartographer and lore-keeper or someone who loves alternate timelines and character-driven roleplay, grab it and make it yours.
 
+> **Launch World Weaver:** [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/) — No account, Node.js, or API key required. Opens privately in your browser.  
 > **New to World Weaver?** Read the [**Complete User Guide & Tutorial (`docs/USER_GUIDE.md`)**](docs/USER_GUIDE.md) (or the printable [**PDF version (`docs/USER_GUIDE.pdf`)**](docs/USER_GUIDE.pdf) with clickable Table of Contents) for a plain-English walkthrough of every mode, control, and workflow.
 
 ## Table of Contents
@@ -108,7 +109,7 @@ Open **http://localhost:5173** in your browser, then:
 
 ### Install as an App (PWA)
 
-Open your local or deployed World Weaver URL in Chrome, Edge, or Safari and choose **Install** / **Add to Home Screen**. The service worker caches the app shell for offline use; AI completions, image generation, and manual cloud sync require an internet connection when you trigger them.
+Open [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/) (or your local URL) in Chrome, Edge, or Safari and choose **Install** / **Add to Home Screen**. The service worker caches the app shell for offline use; AI completions, image generation, and manual cloud sync require an internet connection when you trigger them.
 
 ### Tech Stack
 
