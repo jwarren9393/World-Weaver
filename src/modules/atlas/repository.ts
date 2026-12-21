@@ -243,6 +243,7 @@ export async function deleteMap(mapId: string): Promise<void> {
     { sql: 'DELETE FROM maps WHERE id = ?', bind: [mapId] },
     { sql: 'DELETE FROM app_kv WHERE key = ?', bind: [`map_terrain_recipe:${mapId}`] },
     { sql: 'DELETE FROM app_kv WHERE key = ?', bind: [`map_overlay_meta:${mapId}`] },
+    { sql: 'DELETE FROM app_kv WHERE key = ?', bind: [`map_vector_data:${mapId}`] },
   ]);
 }
 

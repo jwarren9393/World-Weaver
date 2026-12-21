@@ -24,8 +24,14 @@ import {
 } from 'lucide-react';
 import { mediaStore } from '../../core/media';
 import { upsertMediaAssetRecord } from '../entities';
+import type { NameProfileId } from '../generators';
 import { Button } from '../../shared';
 import { generateRandomSeed } from './proceduralNoise';
+import {
+  generateTerrainVectorData,
+  preloadTerrainVectorPacks,
+} from './terrainVectorGen';
+import type { MapVectorData } from './vectorData';
 import {
   applySculptBrush,
   bakeTerrainToBlob,
@@ -100,6 +106,7 @@ export interface TerrainStudioModalProps {
   defaultHeight?: number;
   defaultStyle?: TerrainStyleId;
   defaultGeneratorKind?: MapGeneratorKind;
+  defaultNameProfileId?: NameProfileId;
   onClose: () => void;
   onCreateNewMap: (
     mediaId: string,
@@ -112,6 +119,7 @@ export interface TerrainStudioModalProps {
       scaleValue?: number;
       scaleUnits?: string;
       regionBounds?: TerrainRegionBounds;
+      vectorData?: MapVectorData | null;
     },
   ) => Promise<void>;
   onApplyAsBaseImage?: (
@@ -119,6 +127,7 @@ export interface TerrainStudioModalProps {
     width: number,
     height: number,
     recipe: ProceduralMapRecipe,
+    vectorData?: MapVectorData | null,
   ) => Promise<void>;
 }
 
@@ -216,6 +225,7 @@ export function TerrainStudioModal({
   defaultHeight,
   defaultStyle,
   defaultGeneratorKind,
+  defaultNameProfileId,
   onClose,
   onCreateNewMap,
   onApplyAsBaseImage,
@@ -244,6 +254,7 @@ export function TerrainStudioModal({
   const [childDraftDirty, setChildDraftDirty] = useState(false);
   const [confirmBackToParent, setConfirmBackToParent] = useState(false);
   const [terrainUnlocked, setTerrainUnlocked] = useState(false);
+  const [includeVectorOverlay, setIncludeVectorOverlay] = useState(true);
   const [savingAction, setSavingAction] = useState<'new-map' | 'apply-base' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -1140,6 +1151,7 @@ export function TerrainStudioModal({
       let finalRecipe: ProceduralMapRecipe;
       let baked: { blob: Blob; width: number; height: number };
       let promptLabel: string;
+      let generatedVectorData: MapVectorData | null = null;
 
       if (generatorKind === 'city') {
         finalRecipe = {
@@ -1165,6 +1177,13 @@ export function TerrainStudioModal({
           sliders: { ...recipe.sliders },
           sculptMask: serializedMask,
         };
+        if (includeVectorOverlay) {
+          await preloadTerrainVectorPacks(defaultNameProfileId);
+          const vectorField = generateTerrainField(finalRecipe, sculptMaskRef.current);
+          generatedVectorData = generateTerrainVectorData(vectorField, finalRecipe, {
+            profileId: defaultNameProfileId,
+          });
+        }
         baked = await bakeTerrainToBlob(finalRecipe, sculptMaskRef.current);
         promptLabel = `procedural:${finalRecipe.template}:${finalRecipe.style}:seed=${finalRecipe.seed}`;
       }
@@ -1207,7 +1226,13 @@ export function TerrainStudioModal({
       const finalHeight = stored.asset.height ?? height;
 
       if (action === 'apply-base' && onApplyAsBaseImage) {
-        await onApplyAsBaseImage(stored.asset.id, finalWidth, finalHeight, finalRecipe);
+        await onApplyAsBaseImage(
+          stored.asset.id,
+          finalWidth,
+          finalHeight,
+          finalRecipe,
+          generatorKind === 'terrain' ? generatedVectorData : undefined,
+        );
       } else {
         const fallbackTitle =
           generatorKind === 'city'
@@ -1222,6 +1247,7 @@ export function TerrainStudioModal({
             : null;
         await onCreateNewMap(stored.asset.id, finalTitle, finalWidth, finalHeight, finalRecipe, {
           parentMapId: sessionParentMapId ?? terrainParent ?? activeMap?.parentMapId ?? null,
+          ...(generatorKind === 'terrain' ? { vectorData: generatedVectorData } : {}),
           ...(generatorKind === 'terrain' && isCroppedRegion
             ? { regionBounds: normalizeRegionBounds(recipe.regionBounds) }
             : {}),
@@ -2306,6 +2332,24 @@ export function TerrainStudioModal({
                       })}
                     </div>
                   </div>
+
+                  {/* Interactive Vector World Layer Toggle */}
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-2.5 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={includeVectorOverlay}
+                      onChange={(e) => setIncludeVectorOverlay(e.target.checked)}
+                      className="mt-0.5 h-3.5 w-3.5 accent-[var(--ww-accent)]"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium text-[var(--ww-text)]">
+                        Include Vector Settlements, Roads &amp; Names
+                      </span>
+                      <span className="mt-0.5 block text-[10px] leading-snug text-[var(--ww-text-muted)]">
+                        Adds clickable capitals, ports, towns, realm borders, roads &amp; named geography that stay crisp at any zoom.
+                      </span>
+                    </span>
+                  </label>
                 </>
               )}
 

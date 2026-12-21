@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-21 · **Version:** 0.9.7 · **Active Phase:** GeoNames, Street & USGS GNIS Offline Seed-Pack Pipeline (`scripts/build-seed-packs.mjs`, organized `data-seeds/` subfolders, 3 new lazy-loaded packs `places-cities.json` / `streets-en.json` / `terrain-features.json` via `geoPacks.ts`, 10 built packs = 184.4 KB total) · **Tests:** 177 passing (38 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-21 · **Version:** 0.9.8 · **Active Phase:** Interactive Vector Atlas Overhaul Slice 1 (`vectorData.ts`, `terrainVectorGen.ts`, `VectorOverlayLayer.tsx`, `VectorNodePopover.tsx`, live SVG overlay & LOD for `Terrain` maps stored in `app_kv` `map_vector_data:<mapId>`) · **Tests:** 182 passing (39 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -100,7 +100,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer (Scratchpad + Spark Oracle + Name Roller), ProposalSheet
 ├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
-└── tests/                           # Vitest suites (38 files, 177 tests)
+└── tests/                           # Vitest suites (39 files, 182 tests)
 ```
 
 ---
@@ -306,7 +306,7 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 38 files, 170 tests
+npm test          # Vitest: 39 files, 182 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 

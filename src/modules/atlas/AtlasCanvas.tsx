@@ -32,6 +32,14 @@ import {
   STAMP_SIZE_PX,
   StampGlyphPaths,
 } from './stamps';
+import {
+  type MapVectorData,
+  type VectorLayerVisibility,
+} from './vectorData';
+import {
+  VectorOverlayLayer,
+  type SelectedVectorTarget,
+} from './VectorOverlayLayer';
 import type {
   AtlasTool,
   MapPinRecord,
@@ -59,6 +67,10 @@ export interface AtlasCanvasProps {
   strokes: readonly MapStrokeRecord[];
   entitiesById?: ReadonlyMap<string, EntityRecord>;
   overlayMeta?: MapOverlayMetadata;
+  vectorData?: MapVectorData | null;
+  vectorVisibility?: VectorLayerVisibility;
+  selectedVectorTarget?: SelectedVectorTarget | null;
+  onSelectVectorTarget?: (target: SelectedVectorTarget | null) => void;
   showAllZoomTiers?: boolean;
   tool: AtlasTool;
   regionMode?: 'corners' | 'freeform';
@@ -497,6 +509,10 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     strokes,
     entitiesById,
     overlayMeta,
+    vectorData,
+    vectorVisibility,
+    selectedVectorTarget = null,
+    onSelectVectorTarget,
     showAllZoomTiers = false,
     tool,
     regionMode = 'corners',
@@ -1465,6 +1481,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       if (wasTap && tool === 'select') {
         onSelectPin(null);
         onSelectStroke(null);
+        onSelectVectorTarget?.(null);
       }
       return;
     }
@@ -1506,6 +1523,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     if (tool === 'select') {
       onSelectPin(null);
       onSelectStroke(null);
+      onSelectVectorTarget?.(null);
     }
   };
 
@@ -1587,6 +1605,28 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
           />
         )}
 
+        {/* Live Interactive Vector World Overlay (under user strokes & pins) */}
+        {vectorData && vectorVisibility && (
+          <VectorOverlayLayer
+            vectorData={vectorData}
+            visibility={vectorVisibility}
+            zoomScale={zoomScale}
+            showAllZoomTiers={showAllZoomTiers}
+            mapWidth={mapWidth}
+            mapHeight={mapHeight}
+            interactive={tool === 'select'}
+            entitiesById={entitiesById}
+            selectedTarget={selectedVectorTarget}
+            onSelectTarget={(target) => {
+              if (target) {
+                onSelectPin(null);
+                onSelectStroke(null);
+              }
+              onSelectVectorTarget?.(target);
+            }}
+          />
+        )}
+
         {/* Committed Strokes (memoized) */}
         <CommittedStrokesLayer
           strokes={
@@ -1609,6 +1649,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
           interactive={tool === 'select'}
           onSelectStroke={(id) => {
             onSelectPin(null);
+            onSelectVectorTarget?.(null);
             onSelectStroke(id);
           }}
           onStartVertexDrag={(strokeId, vertexIndex, e) => {
@@ -1672,6 +1713,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
           interactive={tool === 'select'}
           onSelectPin={(id) => {
             onSelectStroke(null);
+            onSelectVectorTarget?.(null);
             onSelectPin(id);
           }}
           onOpenPinTarget={onOpenPinTarget}

@@ -105,6 +105,40 @@ export {
   STAMP_SIZE_PX,
 } from './stamps';
 export type { LabelPresetDef, StampCategory, StampDef } from './stamps';
+export {
+  DEFAULT_VECTOR_LAYER_VISIBILITY,
+  deleteMapVectorData,
+  getMaxVisibleVectorTier,
+  isVectorTierVisible,
+  loadMapVectorData,
+  MAP_VECTOR_DATA_KV_PREFIX,
+  parseMapVectorData,
+  removeVectorNode,
+  removeVectorRegion,
+  saveMapVectorData,
+  updateVectorNode,
+  updateVectorRegion,
+  VECTOR_LOD_THRESHOLDS,
+  vectorDataKvKey,
+} from './vectorData';
+export type {
+  MapVectorData,
+  VectorFeature,
+  VectorFeatureKind,
+  VectorGeneratorKind,
+  VectorLayerVisibility,
+  VectorNode,
+  VectorNodeKind,
+  VectorPoint,
+  VectorRegion,
+  VectorRegionKind,
+  VectorTier,
+} from './vectorData';
+export {
+  generateTerrainVectorData,
+  preloadTerrainVectorPacks,
+} from './terrainVectorGen';
+export type { GenerateTerrainVectorOptions } from './terrainVectorGen';
 export type {
   AtlasSearchHit,
   AtlasTool,

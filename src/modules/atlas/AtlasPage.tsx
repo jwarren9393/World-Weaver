@@ -26,7 +26,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { getMediaAsset, listEntities, type EntityRecord } from '../entities';
+import { createEntity, getMediaAsset, listEntities, type EntityRecord } from '../entities';
+import { getDefaultProfileIdForPack } from '../generators';
 import {
   getSettingPackLabelName,
   getSettingPackShortLabelName,
@@ -83,6 +84,20 @@ import {
   type StampCategory,
 } from './stamps';
 import { TerrainStudioModal } from './TerrainStudioModal';
+import { VectorNodePopover } from './VectorNodePopover';
+import type { SelectedVectorTarget } from './VectorOverlayLayer';
+import {
+  DEFAULT_VECTOR_LAYER_VISIBILITY,
+  deleteMapVectorData,
+  loadMapVectorData,
+  removeVectorNode,
+  removeVectorRegion,
+  saveMapVectorData,
+  updateVectorNode,
+  updateVectorRegion,
+  type MapVectorData,
+  type VectorLayerVisibility,
+} from './vectorData';
 import {
   createMap,
   createMapLayer,
@@ -177,6 +192,11 @@ export function AtlasPage(): React.JSX.Element {
 
   // Phase B: Zoom tiers, Stamps, Labels
   const [showAllZoomTiers, setShowAllZoomTiers] = useState(false);
+  const [vectorData, setVectorData] = useState<MapVectorData | null>(null);
+  const [vectorVisibility, setVectorVisibility] = useState<VectorLayerVisibility>(() => ({
+    ...DEFAULT_VECTOR_LAYER_VISIBILITY,
+  }));
+  const [selectedVectorTarget, setSelectedVectorTarget] = useState<SelectedVectorTarget | null>(null);
   const [activeStampKind, setActiveStampKind] = useState<StampKind>('mountain');
   const [stampCategoryFilter, setStampCategoryFilter] = useState<'all' | StampCategory>('all');
   const [activeStampSize, setActiveStampSize] = useState<StampSize>('m');
@@ -295,6 +315,7 @@ export function AtlasPage(): React.JSX.Element {
       setActiveMapId(mapId);
       setSelectedPinId(focusPinId ?? null);
       setSelectedStrokeId(null);
+      setSelectedVectorTarget(null);
       setUndoHistory([]);
       const next = new URLSearchParams(searchParams);
       next.set('map', mapId);
@@ -316,6 +337,8 @@ export function AtlasPage(): React.JSX.Element {
       setStrokes([]);
       setBaseMediaOpfsPath(null);
       setActiveMapTerrainRecipe(null);
+      setVectorData(null);
+      setSelectedVectorTarget(null);
       const empty = createEmptyOverlayMeta();
       overlayMetaRef.current = empty;
       setOverlayMeta(empty);
@@ -333,13 +356,16 @@ export function AtlasPage(): React.JSX.Element {
       activeMap.baseMediaId ? getMediaAsset(activeMap.baseMediaId) : Promise.resolve(null),
       loadProceduralMapRecipe(activeMap.id),
       loadMapOverlayMeta(activeMap.id),
-    ]).then(([mapLayers, mapPins, mapStrokes, media, savedRecipe, savedMeta]) => {
+      loadMapVectorData(activeMap.id),
+    ]).then(([mapLayers, mapPins, mapStrokes, media, savedRecipe, savedMeta, savedVector]) => {
       if (cancelled) return;
       setLayers(mapLayers);
       setPins(mapPins);
       setStrokes(mapStrokes);
       setBaseMediaOpfsPath(media?.opfsPath ?? null);
       setActiveMapTerrainRecipe(savedRecipe);
+      setVectorData(savedVector);
+      setSelectedVectorTarget(null);
       overlayMetaRef.current = savedMeta;
       setOverlayMeta(savedMeta);
 
@@ -426,6 +452,101 @@ export function AtlasPage(): React.JSX.Element {
     }
     return map;
   }, [entities]);
+
+  const persistVectorData = useCallback(
+    async (next: MapVectorData) => {
+      if (!activeMap) return;
+      setVectorData(next);
+      await saveMapVectorData(activeMap.id, next);
+    },
+    [activeMap],
+  );
+
+  const selectedVectorNode = useMemo(
+    () =>
+      selectedVectorTarget?.kind === 'node' && vectorData
+        ? vectorData.nodes.find((n) => n.id === selectedVectorTarget.id) ?? null
+        : null,
+    [selectedVectorTarget, vectorData],
+  );
+
+  const selectedVectorRegion = useMemo(
+    () =>
+      selectedVectorTarget?.kind === 'region' && vectorData
+        ? vectorData.regions.find((r) => r.id === selectedVectorTarget.id) ?? null
+        : null,
+    [selectedVectorTarget, vectorData],
+  );
+
+  const selectedVectorNodeRegionName = useMemo(() => {
+    if (!selectedVectorNode?.regionId || !vectorData) return null;
+    return vectorData.regions.find((r) => r.id === selectedVectorNode.regionId)?.name ?? null;
+  }, [selectedVectorNode, vectorData]);
+
+  const handleRenameVectorTarget = useCallback(
+    async (nextName: string) => {
+      if (!vectorData || !selectedVectorTarget) return;
+      const next =
+        selectedVectorTarget.kind === 'node'
+          ? updateVectorNode(vectorData, selectedVectorTarget.id, { name: nextName })
+          : updateVectorRegion(vectorData, selectedVectorTarget.id, { name: nextName });
+      await persistVectorData(next);
+    },
+    [vectorData, selectedVectorTarget, persistVectorData],
+  );
+
+  const handleLinkVectorTargetEntity = useCallback(
+    async (entityId: string | null) => {
+      if (!vectorData || !selectedVectorTarget) return;
+      const next =
+        selectedVectorTarget.kind === 'node'
+          ? updateVectorNode(vectorData, selectedVectorTarget.id, { entityId })
+          : updateVectorRegion(vectorData, selectedVectorTarget.id, { entityId });
+      await persistVectorData(next);
+    },
+    [vectorData, selectedVectorTarget, persistVectorData],
+  );
+
+  const handlePromoteVectorTargetToWiki = useCallback(async () => {
+    if (!activeWorld || !activeBranch || !vectorData || !selectedVectorTarget) return;
+    const item = selectedVectorNode ?? selectedVectorRegion;
+    if (!item) return;
+    const kindNote = selectedVectorNode
+      ? `${selectedVectorNode.kind}${selectedVectorNodeRegionName ? ` in ${selectedVectorNodeRegionName}` : ''}`
+      : selectedVectorRegion?.kind ?? 'location';
+    const created = await createEntity({
+      worldId: activeWorld.id,
+      branchId: activeBranch.id,
+      entityType: 'location',
+      name: item.name,
+      summary: `${item.name} — ${kindNote} on ${activeMap?.title ?? 'the map'}.`,
+      body: '',
+      status: 'draft',
+      tags: ['atlas', kindNote.split(' ')[0] ?? 'location'],
+    });
+    setEntities((prev) => [...prev, created]);
+    await handleLinkVectorTargetEntity(created.id);
+  }, [
+    activeWorld,
+    activeBranch,
+    activeMap?.title,
+    vectorData,
+    selectedVectorTarget,
+    selectedVectorNode,
+    selectedVectorRegion,
+    selectedVectorNodeRegionName,
+    handleLinkVectorTargetEntity,
+  ]);
+
+  const handleDeleteVectorTarget = useCallback(async () => {
+    if (!vectorData || !selectedVectorTarget) return;
+    const next =
+      selectedVectorTarget.kind === 'node'
+        ? removeVectorNode(vectorData, selectedVectorTarget.id)
+        : removeVectorRegion(vectorData, selectedVectorTarget.id);
+    setSelectedVectorTarget(null);
+    await persistVectorData(next);
+  }, [vectorData, selectedVectorTarget, persistVectorData]);
 
   const persistOverlayMeta = useCallback(
     async (next: MapOverlayMetadata) => {
@@ -981,6 +1102,7 @@ export function AtlasPage(): React.JSX.Element {
           defaultHeight={terrainStudioDefaults.height}
           defaultStyle={activeSettingPack.defaultTerrainStyle}
           defaultGeneratorKind={activeSettingPack.defaultMapGenerator}
+          defaultNameProfileId={getDefaultProfileIdForPack(activeSettingPack.id)}
           onClose={() => setTerrainStudioOpen(false)}
           onCreateNewMap={async (mediaId, title, width, height, recipe, meta) => {
             const created = await handleCreateMap({
@@ -994,6 +1116,10 @@ export function AtlasPage(): React.JSX.Element {
               ...(meta?.scaleUnits ? { scaleUnits: meta.scaleUnits } : {}),
             });
             await saveProceduralMapRecipe(created.id, recipe);
+            if (meta?.vectorData) {
+              await saveMapVectorData(created.id, meta.vectorData);
+              setVectorData(meta.vectorData);
+            }
             setActiveMapTerrainRecipe(recipe);
           }}
         />
@@ -1171,6 +1297,64 @@ export function AtlasPage(): React.JSX.Element {
                   </div>
                 </div>
 
+                {vectorData && (
+                  <div className="mb-3 space-y-1.5 border-b border-[var(--ww-border)] pb-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-medium text-[var(--ww-text-muted)]">
+                        Vector Overlay
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVectorVisibility((prev) => ({ ...prev, enabled: !prev.enabled }))
+                        }
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
+                          vectorVisibility.enabled
+                            ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                            : 'bg-[var(--ww-bg)] text-[var(--ww-text-muted)]'
+                        }`}
+                      >
+                        {vectorVisibility.enabled ? 'Shown' : 'Hidden'}
+                      </button>
+                    </div>
+                    {vectorVisibility.enabled && (
+                      <div className="grid grid-cols-2 gap-1 text-[10px]">
+                        {(
+                          [
+                            { key: 'borders', label: 'Borders' },
+                            { key: 'waterwaysAndRoads', label: 'Rivers & Roads' },
+                            { key: 'settlements', label: 'Settlements' },
+                            { key: 'labels', label: 'Labels' },
+                          ] as const
+                        ).map(({ key, label }) => {
+                          const active = vectorVisibility[key];
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() =>
+                                setVectorVisibility((prev) => ({ ...prev, [key]: !prev[key] }))
+                              }
+                              className={`flex items-center gap-1 rounded-lg border px-1.5 py-1 text-left transition-colors cursor-pointer ${
+                                active
+                                  ? 'border-[var(--ww-accent)]/40 bg-[var(--ww-accent)]/10 text-[var(--ww-text)]'
+                                  : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] line-through opacity-75'
+                              }`}
+                            >
+                              {active ? (
+                                <Eye className="h-3 w-3 shrink-0 text-[var(--ww-accent)]" />
+                              ) : (
+                                <EyeOff className="h-3 w-3 shrink-0" />
+                              )}
+                              <span className="truncate">{label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {eras.length > 0 && (
                   <div className="mb-3 border-b border-[var(--ww-border)] pb-2.5">
                     <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
@@ -1248,6 +1432,64 @@ export function AtlasPage(): React.JSX.Element {
                     </button>
                   </div>
                 </div>
+
+                {vectorData && (
+                  <div className="mb-3 space-y-1.5 border-b border-[var(--ww-border)] pb-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-medium text-[var(--ww-text-muted)]">
+                        Vector Overlay
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVectorVisibility((prev) => ({ ...prev, enabled: !prev.enabled }))
+                        }
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
+                          vectorVisibility.enabled
+                            ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                            : 'bg-[var(--ww-bg)] text-[var(--ww-text-muted)]'
+                        }`}
+                      >
+                        {vectorVisibility.enabled ? 'Shown' : 'Hidden'}
+                      </button>
+                    </div>
+                    {vectorVisibility.enabled && (
+                      <div className="grid grid-cols-2 gap-1 text-[10px]">
+                        {(
+                          [
+                            { key: 'borders', label: 'Borders' },
+                            { key: 'waterwaysAndRoads', label: 'Rivers & Roads' },
+                            { key: 'settlements', label: 'Settlements' },
+                            { key: 'labels', label: 'Labels' },
+                          ] as const
+                        ).map(({ key, label }) => {
+                          const active = vectorVisibility[key];
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() =>
+                                setVectorVisibility((prev) => ({ ...prev, [key]: !prev[key] }))
+                              }
+                              className={`flex items-center gap-1 rounded-lg border px-1.5 py-1 text-left transition-colors cursor-pointer ${
+                                active
+                                  ? 'border-[var(--ww-accent)]/40 bg-[var(--ww-accent)]/10 text-[var(--ww-text)]'
+                                  : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] line-through opacity-75'
+                              }`}
+                            >
+                              {active ? (
+                                <Eye className="h-3 w-3 shrink-0 text-[var(--ww-accent)]" />
+                              ) : (
+                                <EyeOff className="h-3 w-3 shrink-0" />
+                              )}
+                              <span className="truncate">{label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {eras.length > 0 && (
                           <select
@@ -1480,6 +1722,31 @@ export function AtlasPage(): React.JSX.Element {
           );
         })}
         <span className="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--ww-border)]" />
+        {vectorData && (
+          <button
+            type="button"
+            onClick={() =>
+              setVectorVisibility((prev) => ({ ...prev, enabled: !prev.enabled }))
+            }
+            title={
+              vectorVisibility.enabled
+                ? 'Hide interactive vector settlements, roads, borders & names'
+                : 'Show interactive vector settlements, roads, borders & names'
+            }
+            className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+              vectorVisibility.enabled
+                ? 'border-[var(--ww-accent)]/40 bg-[var(--ww-surface)] text-[var(--ww-text)] hover:border-[var(--ww-accent)]'
+                : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] line-through opacity-70 hover:opacity-100'
+            }`}
+          >
+            {vectorVisibility.enabled ? (
+              <Eye className="h-3 w-3 text-[var(--ww-accent)]" />
+            ) : (
+              <EyeOff className="h-3 w-3" />
+            )}
+            <span>Vector</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setShowAllZoomTiers((prev) => !prev)}
@@ -1508,6 +1775,10 @@ export function AtlasPage(): React.JSX.Element {
           strokes={visibleStrokes}
           entitiesById={entitiesById}
           overlayMeta={overlayMeta}
+          vectorData={vectorData}
+          vectorVisibility={vectorVisibility}
+          selectedVectorTarget={selectedVectorTarget}
+          onSelectVectorTarget={setSelectedVectorTarget}
           showAllZoomTiers={showAllZoomTiers}
           tool={tool}
           regionMode={regionMode}
@@ -1559,6 +1830,41 @@ export function AtlasPage(): React.JSX.Element {
               }
               navigate(`/play?${params.toString()}`);
             }}
+          />
+        )}
+
+        {/* Selected Vector Settlement / Region Floating Popover */}
+        {(selectedVectorNode || selectedVectorRegion) && tool === 'select' && (
+          <VectorNodePopover
+            node={selectedVectorNode}
+            region={selectedVectorRegion}
+            regionName={selectedVectorNodeRegionName}
+            entities={entities}
+            onClose={() => setSelectedVectorTarget(null)}
+            onRename={handleRenameVectorTarget}
+            onLinkEntity={handleLinkVectorTargetEntity}
+            onPromoteToWiki={handlePromoteVectorTargetToWiki}
+            onOpenEntity={(entityId) => navigate(`/wiki?entity=${entityId}`)}
+            onDropIn={() => {
+              const params = new URLSearchParams();
+              params.set('map', activeMap.id);
+              const item = selectedVectorNode ?? selectedVectorRegion;
+              if (item?.entityId) {
+                params.set('entity', item.entityId);
+              }
+              if (selectedVectorNode) {
+                params.set('x', String(selectedVectorNode.x));
+                params.set('y', String(selectedVectorNode.y));
+              } else if (selectedVectorRegion) {
+                params.set('x', String(selectedVectorRegion.centerX));
+                params.set('y', String(selectedVectorRegion.centerY));
+              }
+              if (activeDateOrder !== null) {
+                params.set('date', String(activeDateOrder));
+              }
+              navigate(`/play?${params.toString()}`);
+            }}
+            onDelete={handleDeleteVectorTarget}
           />
         )}
 
@@ -2194,6 +2500,7 @@ export function AtlasPage(): React.JSX.Element {
         defaultHeight={terrainStudioDefaults.height}
         defaultStyle={activeSettingPack.defaultTerrainStyle}
         defaultGeneratorKind={activeSettingPack.defaultMapGenerator}
+        defaultNameProfileId={getDefaultProfileIdForPack(activeSettingPack.id)}
         onClose={() => setTerrainStudioOpen(false)}
         onCreateNewMap={async (mediaId, title, width, height, recipe, meta) => {
           const parentId = meta?.parentMapId ?? activeMap.parentMapId;
@@ -2208,6 +2515,10 @@ export function AtlasPage(): React.JSX.Element {
             scaleUnits: meta?.scaleUnits ?? activeMap.scaleUnits,
           });
           await saveProceduralMapRecipe(created.id, recipe);
+          if (meta?.vectorData) {
+            await saveMapVectorData(created.id, meta.vectorData);
+            setVectorData(meta.vectorData);
+          }
           setActiveMapTerrainRecipe(recipe);
 
           // Auto-create a linked pin on the parent map at the center of the cropped regionBounds
@@ -2231,9 +2542,19 @@ export function AtlasPage(): React.JSX.Element {
             }
           }
         }}
-        onApplyAsBaseImage={async (mediaId, width, height, recipe) => {
+        onApplyAsBaseImage={async (mediaId, width, height, recipe, nextVectorData) => {
           await handleUpdateMap(activeMap.id, { baseMediaId: mediaId, width, height });
           await saveProceduralMapRecipe(activeMap.id, recipe);
+          if (nextVectorData !== undefined) {
+            if (nextVectorData) {
+              await saveMapVectorData(activeMap.id, nextVectorData);
+              setVectorData(nextVectorData);
+            } else {
+              await deleteMapVectorData(activeMap.id);
+              setVectorData(null);
+              setSelectedVectorTarget(null);
+            }
+          }
           setActiveMapTerrainRecipe(recipe);
         }}
       />
