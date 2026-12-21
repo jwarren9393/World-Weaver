@@ -8,6 +8,26 @@ If you're into deep worldbuilding, alternate timelines, and character-driven rol
 
 > **New to World Weaver?** Read the [**Complete User Guide & Tutorial (`docs/USER_GUIDE.md`)**](docs/USER_GUIDE.md) (or the printable [**PDF version (`docs/USER_GUIDE.pdf`)**](docs/USER_GUIDE.pdf) with clickable Table of Contents) for a plain-English walkthrough of every mode, control, and workflow.
 
+## Table of Contents
+
+- [What Makes World Weaver Different](#what-makes-world-weaver-different)
+- [How It All Fits Together](#how-it-all-fits-together)
+  - [Atlas (Interactive Maps & Stylus Cartography)](#atlas-interactive-maps--stylus-cartography)
+  - [Chronicle & Branching (Timelines & Relationships)](#chronicle--branching-timelines--relationships)
+  - [Wiki & Competing Perspectives](#wiki--competing-perspectives)
+  - [Play Mode, Drop-In Slicer & Living Memory](#play-mode-drop-in-slicer--living-memory)
+  - [Universal AI Wands & Image Studio](#universal-ai-wands--image-studio)
+  - [Appearance & Atmosphere](#appearance--atmosphere)
+- [Your Data & Optional Two-Lane Cloud Sync](#your-data--optional-two-lane-cloud-sync)
+- [Getting Started & Technical Details](#getting-started--technical-details)
+  - [Requirements](#requirements)
+  - [Run Locally](#run-locally)
+  - [Install as an App (PWA)](#install-as-an-app-pwa)
+  - [Tech Stack](#tech-stack)
+  - [CLI Commands](#cli-commands)
+  - [Deeper Documentation](#deeper-documentation)
+- [Honest Scope](#honest-scope)
+
 ## What Makes World Weaver Different
 
 - **One connected 4D world (Branch + Time + Space + Perspective):** A city on your map, an event in your timeline, a faction secret in your wiki, and a roleplay scene in Play Mode all point to the same living truth—anchored to where it is, when it happened, which timeline branch you're on, and who actually knows about it.
