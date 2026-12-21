@@ -1,7 +1,7 @@
 # World Weaver — Complete User Guide & Tutorial
 
-> **Version:** 0.7.3 · **Last updated:** 2026-12-20 · **Live App:** [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/)  
-> **Work in Progress:** World Weaver is actively under development. Its core tools—interactive maps (including From-Scratch AI base map generation and Sketch-to-Map), timelines and branching, the Wiki, competing perspectives, AI Wands, Drop-In Play, portable `.ww-backup` exports, and optional Cloud Sync—are up and running today. A few planned features (such as map-aware AI lenses) are still on the roadmap and screens continue to be refined.
+> **Version:** 0.8.0 · **Last updated:** 2026-12-21 · **Live App:** [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/)  
+> **Work in Progress:** World Weaver is actively under development. Its core tools—interactive maps (including the 100% offline **Procedural Terrain Studio** plus optional AI map polish), timelines and branching, the Wiki, competing perspectives, AI Wands, Drop-In Play, portable `.ww-backup` exports, and optional Cloud Sync—are up and running today. A few planned features (such as map-aware AI lenses) are still on the roadmap and screens continue to be refined.
 
 > **A plain-English handbook for building living worlds, generating and illustrating interactive maps, branching timelines, and playing inside your own lore.**  
 > **Platform:** Offline-First Web App & Installable App (Desktop, Tablet & Phone) · **AI Backends:** Bring-Your-Own Key (NanoGPT, OpenRouter, OpenAI, Google Gemini, or Custom)
@@ -16,7 +16,7 @@
 5. [The Wiki: Building Your World Bible](#5-the-wiki-building-your-world-bible)
 6. [Universal AI Wands & The Proposal Sheet](#6-universal-ai-wands--the-proposal-sheet)
 7. [Competing Truth & Perspectives](#7-competing-truth--perspectives)
-8. [The Atlas: Maps, Stylus Drawing & AI Map Generation](#8-the-atlas-maps-stylus-drawing--ai-map-generation)
+8. [The Atlas: Procedural Terrain Studio, Stylus Drawing & Optional AI Art](#8-the-atlas-procedural-terrain-studio-stylus-drawing--optional-ai-art)
 9. [The Chronicle: Timelines, Branching & Relationships](#9-the-chronicle-timelines-branching--relationships)
 10. [Play Mode: Drop-In Roleplay & Living Memory](#10-play-mode-drop-in-roleplay--living-memory)
 11. [Settings, Storage Safety, Cloud Sync & Installing the App](#11-settings-storage-safety-cloud-sync--installing-the-app)
@@ -51,7 +51,7 @@ World Weaver keeps your screen uncluttered by separating your work into **five f
 
 | Mode | Icon / Name | What You Do Here |
 | :--- | :--- | :--- |
-| **Atlas** | Compass / **Atlas** | Create, upload, generate from scratch, or sketch maps; nest child maps inside pins; draw borders/routes/rulers; filter by era or date; render sketches into illustrated maps; and **Drop In** to Play Mode. |
+| **Atlas** | Compass / **Atlas** | Generate instant offline landmasses in the **Procedural Terrain Studio** (zero AI required), upload or sketch maps, nest child maps inside pins, draw borders/routes/rulers, filter by era or date, optionally polish maps with AI, and **Drop In** to Play Mode. |
 | **Chronicle** | Scroll / **Chronicle** | Build **Eras** and parallel-track **Events**, scrub through dates, fork and merge **"What-If" Branches**, and view **Diplomacy Webs**, **Family Trees**, and **Gap-Spotter**. |
 | **Wiki** | Book / **Wiki** | Create and link **Characters**, **Player Personas**, **Locations**, **Factions**, **Items**, **Species**, **Religions**, **Concepts**, and **Stubs**, record **Competing Perspectives**, generate portraits, and import/export character cards. |
 | **Play** | Feather / **Play** | Step into live roleplay scenes anchored to a map, pin, date, and timeline branch, with **Scene Moods**, **Living Memory**, branching story paths, and **Canon Proposals**. |
@@ -94,7 +94,7 @@ Press `Ctrl/Cmd + /` (or tap **Notebook** in the top bar) to pull out a quick sc
 
 > **Before You Start — No Account Required:** You do **not** need a Cloudflare account, GitHub account, or developer tools to use or install World Weaver. Opening [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/) loads World Weaver privately in your own browser; your worlds, maps, lore, and API keys stay strictly on your device—nobody else can see them. Optional **Cloud Sync** (Cloudflare R2) is only for moving data across your own devices later. **Avoid Incognito / Private mode** if you want to keep what you build, because closing a private window or clearing browser site data erases local worlds—save a portable `.ww-backup` file anytime from **Settings** to keep a safe offline copy.
 
-You can sketch maps, write Wiki entries, build timelines, and map relationships completely offline with no API key. Taking five minutes to configure your look, AI provider, and first world unlocks everything.
+You can generate rich procedural maps offline in seconds, write Wiki entries, build timelines, and map relationships completely offline with no API key. Taking five minutes to configure your look, optional AI provider, and first world unlocks everything.
 
 ### Step 1: Pick Your Look (Settings → Appearance & Literary Skins)
 1. Open **Settings** from the left rail (or bottom bar on mobile).
@@ -126,7 +126,7 @@ Every map, Wiki entry, timeline, and Play session belongs to a **World**. You ca
 The easiest way to burn out in a worldbuilding tool is treating it like homework—trying to fill in every single field before having any fun. Instead, follow the natural rhythm World Weaver is built for: **World → Map → Stuff → History → Play → Grow.**
 
 1. **Create a bare-minimum World (30 seconds):** Give it a name so Atlas, Wiki, and Chronicle unlock with **Main Canon**.
-2. **Start with a rough or generated map (5 minutes):** Open **Atlas**, then either click **Generate Base Map** to create a clean unlabeled map from a short text description, upload an existing map image, or pick a blank canvas to sketch rough shapes and drop 3 to 5 pins for key places—a capital city, a mountain pass, a ruined fort. Click **Generate / Render** anytime to generate fresh art or turn a rough sketch into an illustrated map.
+2. **Generate or import your first map (2 minutes):** Open **Atlas** and click **Generate Procedural Map** to build a crisp, natural landmass 100% offline with zero AI (pick a template, tweak sliders or sculpt coastlines, choose a style, and save). You can also upload an existing map image, start from a blank canvas, or use **AI Map** / **AI Render** later to paint over your map. Drop 3 to 5 pins for key places—a capital city, a mountain pass, a ruined fort.
 3. **Create lightweight Wiki stubs (5 minutes):** Link pins to new **Location** or **Faction** entries. Write two sentences in the **Index Card Summary** and leave the deep fields blank for now.
 4. **Capture messy ideas in the Notebook:** Hit `Ctrl/Cmd + /` whenever inspiration strikes, then click **Promote to Wiki** on the ideas you want to keep.
 5. **Let AI Wands fill the gaps:** Open the **Wand** in the Wiki and use **Base On…** to spin up a rival faction or local character tied to a city you already created.
@@ -139,7 +139,7 @@ The easiest way to burn out in a worldbuilding tool is treating it like homework
 | Rename your world, edit the **World Spine**, **Art Style**, or **Calendar**, or delete a world | Top bar → **Edit** next to the World dropdown |
 | Switch to or return from an alternate **"What-If" timeline** | Top bar → **Branch** dropdown (or **Chronicle → Branches**) |
 | Fork, diff, merge, archive, or delete a timeline branch | **Chronicle → Branches** button |
-| Generate a fresh base map from scratch, sketch a map, drop pins, nest a city map, or turn a sketch into art | **Atlas** (**Generate Base Map** / **Generate / Render**) |
+| Generate an offline procedural landmass, sculpt coastlines, drop pins, nest a city map, or polish a map with AI | **Atlas** (**Generate Procedural Map** / **Terrain** / **AI Render**) |
 | Change map title, parent map, map scale/units, or base image | **Atlas → Gear icon (Map Settings)** |
 | Set up a playable character (**Player Persona**) or import/export a `.png`/`.json` card | **Wiki** (type `Player Persona` or upload icon in sidebar) |
 | Record secrets, rumors, or competing beliefs on a Wiki entry | **Wiki → Competing Truth & Perspectives** (scroll below the entry body) |
@@ -224,15 +224,25 @@ When you launch a **Play Mode** scene, World Weaver enforces strict visibility r
 
 ---
 
-## 8. The Atlas: Maps, Stylus Drawing & AI Map Generation
+## 8. The Atlas: Procedural Terrain Studio, Stylus Drawing & Optional AI Art
 
-The **Atlas** turns uploaded map art, AI-generated base maps, or blank sketch canvases into interactive, multi-layered worlds tuned for mouse/keyboard, touchscreens, and tablet styluses.
+The **Atlas** lets you generate instant, high-resolution landmasses completely offline—or bring in uploaded map art, blank sketch canvases, or optional AI-painted maps—and turn them into interactive, multi-layered worlds tuned for mouse/keyboard, touchscreens, and tablet styluses.
+
+### Offline Procedural Terrain Studio (Zero AI Required)
+Click **Generate Procedural Map** on an empty world, choose the **Terrain** tab inside **New Map**, or click **Terrain** (or **Edit Terrain** on a procedural map) in the Atlas header to open the full-screen **Procedural Terrain Studio**:
+- **Full-Screen Live Preview:** Drag to pan and scroll or pinch to zoom right up to the coastlines while adjusting controls. Collapse or expand the side panel (or bottom drawer on mobile/tablet) anytime for maximum map view.
+- **7 Landmass Templates & Seed Reroll:** Pick from **Island**, **Volcano Island**, **Continents**, **Archipelago**, **Peninsula**, **Inland Sea**, or **Twin Continents**, and type any **World Seed** or click the dice button to reroll instantly.
+- **Orientation / Size:** Switch between **Landscape** (`1600×1000`), **Square** (`2000×2000`), and **Portrait** (`1200×1600`).
+- **5 Core Terrain Sliders:** Drag **Sea Level**, **Roughness**, **Mountains**, **Moisture**, and **Rivers** (real downhill flow from high peaks to the sea) with instant live redraw.
+- **5 Built-In Offline Cartography Styles:** Switch between **Parchment & Ink**, **Biome Atlas**, **B&W Line Art**, **Topographic**, and **Tactical Blueprint** with zero API keys or internet connection.
+- **Guided Sculpt Brushes:** Switch from **From Scratch** to **Sculpt Brushes** at the top of the control panel to shape the map directly with **Raise Land**, **Carve Water**, **Raise Peak**, and **Paint Forest** (with adjustable brush size, **Undo** / `Ctrl+Z`, and **Clear**). Your strokes blend naturally into fractal coastlines, elevation shading, and downhill rivers. (Hold `Space` + drag to pan while sculpting.)
+- **Save & Edit Anytime:** Enter a title and click **Create as New Map** or **Apply as Base Image** (non-destructive—your previous map image stays in the Map Library). World Weaver bakes a crisp flat image so Atlas panning stays silky-smooth at 60 FPS, and remembers your seed, sliders, style, and sculpt edits so clicking **Edit Terrain** later picks up right where you left off.
 
 ### Creating, Nesting & Configuring Maps
-Click **+** next to the map dropdown in the Atlas header (or **Create First Map** on an empty world, or the **Gear icon** for **Map Settings** on the current map):
+Click **+** next to the map dropdown in the Atlas header (or **Create / Upload Map** on an empty world, or the **Gear icon** for **Map Settings** on the current map):
 - **Map Title & Parent Map:** Name your map and optionally pick a **Parent Map** to nest it inside a larger world or continent map (cycle protection prevents circular links).
 - **Full Map Width (for Ruler):** Enter how wide the full map is and choose a unit (`km`, `mi`, `leagues`, `days`, `m`, or `ft`). The **Ruler** tool uses this scale—adjusted accurately for your map's aspect ratio—to calculate travel distances.
-- **Base Cartography (4 choices):** Choose **Upload** (pick a `PNG`, `JPG`, `WebP`, or `SVG` image from your device, stored privately in your browser's local file storage with a thumbnail), **Library** (reuse any map image already stored in this world without uploading duplicates), **Blank** (start with a clean cartographic grid in **Landscape 1600×1000**, **Square 2000×2000**, or **Portrait 1200×1600**), or **Generate** (jump straight into the AI Base Map Generator to create an unlabeled map from a description).
+- **Base Cartography (5 choices):** Choose **Terrain** (open the offline Procedural Terrain Studio), **Upload** (pick a `PNG`, `JPG`, `WebP`, or `SVG` image from your device, stored privately in your browser's local file storage with a thumbnail), **Library** (reuse any map image already stored in this world without uploading duplicates), **Blank** (start with a clean cartographic grid in **Landscape 1600×1000**, **Square 2000×2000**, or **Portrait 1200×1600**), or **AI Map** (jump straight into optional AI map generation).
 
 ### Nesting, Breadcrumbs & Pin Popovers
 - Use the **Pin** tool in the bottom dock and click/tap anywhere on the map to drop a pin. Atlas automatically switches back to **Browse** and opens the **Map Pin** popover.
@@ -269,29 +279,30 @@ Atlas locks neatly to your viewport height so the bottom drawing dock never scro
 - **Desktop:** Scroll wheel zooms toward your cursor (or use the `- / 100% / +` zoom controls in the header, clicking the `%` to fit the map to screen). On any drawing or pin tool, **right-click and hold** to drag and pan the map without switching tools (a quick right-click still finishes a multi-point shape or deselects in Browse).
 - **Tablet & Stylus:** Use a two-finger pinch to zoom and pan (if the first finger accidentally places a stray point at the start of a pinch, Atlas automatically reverts it). On any drawing or pin tool, **tap and hold briefly (~320ms)** with one finger to pan until you lift. Turn on **Pen only** in the style strip so your stylus draws while single-finger touch always pans cleanly without leaving stray marks.
 
-### AI Map Generation: From Scratch & Sketch-to-Map ("Generate / Render")
-Click **Generate Base Map** on an empty world, pick the **Generate** tab in **New Map**, or click **Generate / Render** in the Atlas header to open the map generator. You can switch cleanly between two modes (when viewing an existing map):
+### Optional AI Art Polish & Map Generation ("AI Render")
+If you want to paint over a procedural terrain map or rough sketch—or generate a base map from a text description—click **AI Map** on an empty world, choose the **AI Map** tab in **New Map**, or click **AI Render** in the Atlas header. You can switch cleanly between two modes (when viewing an existing map):
 
 **10 Top-Down Map Style Presets (Available in Both Modes):**
 - *World Default Style*, *2D Tolkien Parchment / Ink*, *Hand-Drawn Atlas*, *Painted Fantasy*, *Black & White Line Art* (strict monochrome ink with no color washes), *Medieval Political Map* (clean kingdom borders & muted heraldic fills), *Modern / Contemporary Map* (vector streets, roads, parks, and water), *Realistic Top-Down Terrain* (satellite-style elevation & biomes), *Post-Apocalyptic Survey* (weathered wasteland/ruined zones), and *Tactical Blueprint / Sci-Fi* (slate & cyan contour grid).
 
 **Text-Free / No Labels (Default ON):**
-- Checked by default in both modes. When enabled, World Weaver omits the map title and asks the model for clean unlabeled terrain only—letting your real interactive Atlas pins handle naming crisply without garbled AI gibberish text. Uncheck it only if you explicitly want baked-in lettering.
+- Checked by default in both modes. When enabled, World Weaver omits **both** your map title and your world name and uses clean flat-cartography phrasing—preventing models from baking unwanted title banners or garbled lettering onto the map so your real interactive Atlas pins handle naming crisply. Uncheck it only if you explicitly want baked-in lettering.
 
-**Mode 1: From Scratch (Text-to-Image)**
+**Mode 1: Render Sketch / Polish Procedural Map (Img2Img)**
+1. Start from any saved **Procedural Terrain** map or rough sketch. Make sure the layers you want included have their default visibility enabled (hiding every layer excludes all strokes and pins cleanly). Optionally select strokes in **Browse** mode to give them descriptive labels (like `"Dragonspine Mountains"` or `"King's Road"`).
+2. Open **AI Render** (defaults to **Render Sketch (Img2Img)** whenever your map has a base image or strokes). World Weaver flattens your base map and visible strokes into a reference image (rulers are excluded) and translates visible stroke labels, layer names, and pin positions into a structured **Cartography Prompt**.
+3. Optionally check **Include subtle pin guide dots on sketch** to draw tiny unlabeled dots at visible pin positions so tight renders keep settlements and landmarks aligned with your pins.
+4. Pick a **Map Style Preset**, **Sketch Adherence** (*Tight to sketch*, *Balanced*, or *Creative polish*), and an **Img2Img**-compatible **Image Model**, then click **Render Sketch**.
+
+**Mode 2: From Scratch (Text-to-Image)**
 1. Describe your geography in plain English (for example, *"Island archipelago with a central volcano, dense pine forests in the north, and two sheltered coastal bays"*).
 2. Choose a **Map Scale** (*World / Planet*, *Continent*, *Region / Kingdom*, *City / District*, or *Dungeon / Site*), **Orientation / Size** (*Landscape*, *Square*, or *Portrait*), and a **Map Style Preset**.
 3. Pick **any** text-to-image model from your configured **NanoGPT** or **OpenRouter** catalog (no `Img2Img` restriction applies in From Scratch mode; paid models still ask confirmation).
 4. Optionally add **Extra Direction** or edit the prompt directly (**Reset prompt** restores the auto-built version), then click **Generate Map**.
 
-**Mode 2: Render Sketch (Img2Img)**
-1. Make sure the layers you want included have their default visibility enabled (hiding every layer excludes all strokes and pins cleanly). Optionally select strokes in **Browse** mode to give them descriptive labels (like `"Dragonspine Mountains"` or `"King's Road"`).
-2. Switch to **Render Sketch (Img2Img)**. World Weaver flattens your base map and visible strokes into a reference image (rulers are excluded) and reads your visible stroke labels, layer names, and pin positions to write a structured **Cartography Prompt**.
-3. Optionally check **Include subtle pin guide dots on sketch** to draw tiny unlabeled dots at visible pin positions so tight renders keep settlements and landmarks aligned with your pins.
-4. Pick a **Map Style Preset**, **Sketch Adherence** (*Tight to sketch*, *Balanced*, or *Creative polish*), and an **Img2Img**-compatible **Image Model**, then click **Render Sketch**.
-
-**Non-Destructive Saving:**
-- Your original map and sketch are never overwritten. Once the preview appears, optionally tweak the **Title** and click **Create as New Map** (creates a sibling map) or **Apply as Base Image** (keeps your old background safely in the Map Library while swapping the current map's background).
+**Fullscreen Inspection & Non-Destructive Saving:**
+- Click the generated preview image to open a **Fullscreen Pan/Zoom Lightbox** so you can inspect coastlines and details up close before saving.
+- Your original map and sketch are never overwritten. Once satisfied, optionally tweak the **Title** and click **Create as New Map** (creates a sibling map) or **Apply as Base Image** (keeps your old background safely in the Map Library while swapping the current map's background).
 
 ---
 

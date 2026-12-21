@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-20 · **Version:** 0.7.3 · **Active Phase:** Phase 5 Complete (Portable `.ww-backup` Export/Import + Two-Lane R2 Sync) · **Tests:** 110 passing (29 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-21 · **Version:** 0.8.0 · **Active Phase:** Atlas Overhaul — Phase A Complete (Offline Procedural Terrain Studio + AI Prompt Cleanup) · **Tests:** 114 passing (30 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -85,7 +85,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   ├── entities/                # WikiPage, templates, wikilinks, FTS5 SearchModal, ArtGeneratorModal, ArtHistoryModal
 │   │   ├── wands/                   # Universal AI Wand (Create / Edit / Base On)
 │   │   ├── knowledge/               # Competing Truth & Perspectives (objective/faction/region/character)
-│   │   ├── atlas/                   # Interactive maps, layers, pins, pointer/stylus strokes, MapModal, PinPopover, RenderSketchModal
+│   │   ├── atlas/                   # Interactive maps, Offline Procedural Terrain Studio, layers, pins, pointer/stylus strokes, MapModal, PinPopover, RenderSketchModal
 │   │   ├── timeline/                # ChroniclePage, Eras, Events, BranchManagerModal (Fork/Diff/Merge/Archive)
 │   │   ├── relations/               # DiplomacyWeb, FamilyTreeView, EntityRelationsPanel, Gap-Spotter
 │   │   ├── dropin/                  # 4D Drop-In Slicer, context scaling, 1-hop Zoom Lens, Librarian retrieval
@@ -93,7 +93,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer, ProposalSheet
 ├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
-└── tests/                           # Vitest suites (29 files, 110 tests)
+└── tests/                           # Vitest suites (30 files, 114 tests)
 ```
 
 ---
@@ -231,14 +231,22 @@ All 19 tables in `src/core/db/schema.ts`:
 ---
 
 ## 9C. Phase 2 — The Atlas (`src/modules/atlas/`)
-- **Maps & Hierarchy (`repository.ts`, `MapModal.tsx`):** `createMap()` atomically inserts a `maps` row and 4 default `map_layers` (`Pins`, `Borders`, `Routes`, `Annotations`). Supports image upload via `mediaStore.put({ kind: 'map' })`, Map Library reuse (`listMediaAssetsForWorld` filtered to `kind === 'map'`), blank canvas presets, or direct **Generate** jump into From-Scratch base map creation. `wouldCreateMapCycle()` prevents parent-map cycles; `buildMapBreadcrumbs()` renders root-to-current navigation.
+- **Maps & Hierarchy (`repository.ts`, `MapModal.tsx`):** `createMap()` atomically inserts a `maps` row and 4 default `map_layers` (`Pins`, `Borders`, `Routes`, `Annotations`). Supports offline **Procedural Terrain** generation, image upload via `mediaStore.put({ kind: 'map' })`, Map Library reuse (`listMediaAssetsForWorld` filtered to `kind === 'map'`), blank canvas presets, or direct **AI Map** jump into From-Scratch base map creation. `wouldCreateMapCycle()` prevents parent-map cycles; `buildMapBreadcrumbs()` renders root-to-current navigation. `deleteMap()` atomically removes both the `maps` row and any `map_terrain_recipe:<mapId>` entry in `app_kv`.
+- **Offline Procedural Terrain Studio (`proceduralNoise.ts`, `proceduralTerrain.ts`, `TerrainStudioModal.tsx`, `AtlasPage.tsx`):**
+  - **Zero-AI, zero-dependency engine:** Deterministic `mulberry32` PRNG + 2D Simplex noise + FBM + ridged multifractal + domain warping on a lightweight internal heightmap grid (`256×160` Landscape, `224×224` Square, `192×256` Portrait), upscaled smoothly for live `requestAnimationFrame`-throttled preview and baked to high-resolution flat PNG (`1600×1000`, `2000×2000`, `1200×1600`) in OPFS + `media_assets` (`kind: 'map'`) on save so Atlas pan/zoom stays at 60 FPS.
+  - **7 landmass templates (`TERRAIN_TEMPLATES`):** `island`, `volcano-island`, `continents`, `archipelago`, `peninsula`, `inland-sea`, and `twin-continents`.
+  - **5 core sliders (`0..100`):** `seaLevel`, `roughness`, `mountains`, `moisture`, and `rivers` (downhill elevation flow tracing from peaks to ocean/basin).
+  - **5 built-in offline cartography styles (`TERRAIN_STYLES`):** `parchment-ink`, `biome-atlas`, `bw-line-art`, `topographic`, and `tactical-blueprint`.
+  - **Guided Procedural Sculpt Mode:** Lightweight `Float32Array` elevation & forest edit masks matching the internal grid with 4 radial brushes (`raise-land`, `carve-water`, `raise-peak`, `paint-forest`), adjustable brush size, 20-step Undo (`Ctrl/Cmd + Z`), and Clear. Blended directly with fractal coastline noise, hillshading, and downhill rivers.
+  - **Full-bleed workspace & `app_kv` recipe persistence:** Full-viewport (`h-dvh`) studio with wheel/pinch zoom + drag pan (~75–80% live canvas + collapsible right sidebar / mobile bottom drawer). Persists `TerrainRecipe` (seed, template, orientation, sliders, style, and optional base64-encoded `Int8Array` sculpt mask) in `app_kv` under `map_terrain_recipe:<mapId>` (zero schema migration required). Reopening **Edit Terrain** from the Atlas header restores the saved recipe cleanly. Entry points: empty-state primary CTA **Generate Procedural Map**, `MapModal`'s **Terrain** tab, and Atlas header **Terrain / Edit Terrain** button.
 - **Pan/Zoom & Stylus Drawing (`AtlasCanvas.tsx`, `geometry.ts`):** Imperative `translate3d`/`scale` + `--map-scale` CSS var updates avoid React re-renders during pan/pinch-zoom and preserve zoom/pan across tool tabs. Committed strokes render in a memoized SVG layer (`strokePointsToSvgPath`); active strokes draw onto an overlaid `<canvas>` (capped at 2048px) via `requestAnimationFrame` and simplify via Ramer-Douglas-Peucker (`simplifyStrokePoints`). Supports `freehand`, `polyline`, `polygon` (**Corners** or **Freeform** mode, draggable corner handles mid-draft and in `select` mode, tap-first-dot or right-click to finish), `ruler` (aspect-ratio-correct `computePathDistance`), `eraser` (tap/swipe to delete non-polygon strokes), **Clear** canvas with confirmation, `Pen only` touch-to-pan mode, right-click-and-hold pan (desktop), brief tap-and-hold pan (touch), pinch-zoom stray-point revert, and context-aware `Ctrl/Cmd + Z` / toolbar undo.
 - **Layers, Era Filters & Pins (`PinPopover.tsx`, `AtlasPage.tsx`):** Per-layer visibility toggles, per-layer era filters (`isLayerVisible`), global era overlap filtering (`isRangeVisibleInEra`), and clickable pins linking to Wiki entities (`/wiki?entity=<id>`) or nested child maps.
 - **Universal Search (`SearchModal.tsx`, `AppShell.tsx`):** `searchAtlas()` queries matching maps and pins in the active world/branch and navigates to `/atlas?map=<id>` or `/atlas?map=<id>&pin=<id>`.
 - **AI Map Generation — From Scratch & Sketch-to-Map (`sketchRender.ts`, `RenderSketchModal.tsx`, `MapModal.tsx`, `AtlasPage.tsx`):**
-  - **Dual modes:** Switch cleanly between **From Scratch (Text-to-Image)** (also reachable from the empty-state **Generate Base Map** button and `MapModal`'s **Generate** tab) and **Render Sketch (Img2Img)**. The Atlas header **Generate / Render** button auto-opens Sketch mode when non-ruler strokes exist, or Scratch mode on blank maps.
-  - **10 genre-diverse top-down style presets (`MAP_STYLE_PRESETS`):** `world-default`, `tolkien-parchment`, `hand-drawn`, `painted-fantasy`, `bw-line-art`, `medieval-political`, `modern-roadmap`, `realistic-terrain`, `post-apocalyptic`, and `tactical-scifi`.
-  - **Text-Free / No Labels (default ON):** `textFree` (default `true`) omits `titled "${mapTitle}"` and appends `TEXT_FREE_MAP_INSTRUCTION` in both `buildSketchMapPrompt()` and `buildBaseMapPrompt()` so interactive Atlas pins handle naming cleanly without garbled AI text.
+  - **Dual modes & procedural polish:** Switch cleanly between **From Scratch (Text-to-Image)** and **Render Sketch (Img2Img)**. Any saved procedural map automatically works as a crisp, flat base image for **Render Sketch (Img2Img)** polish; the Atlas header **AI Render** button auto-opens Sketch mode when a base image or non-ruler strokes exist, or Scratch mode on blank maps.
+  - **10 genre-diverse top-down style presets (`MAP_STYLE_PRESETS`):** `world-default`, `tolkien-parchment` (emphasizing *fictional abstract landmass, empty ocean, flat overhead map* in From-Scratch mode), `hand-drawn`, `painted-fantasy`, `bw-line-art`, `medieval-political`, `modern-roadmap`, `realistic-terrain`, `post-apocalyptic`, and `tactical-scifi`.
+  - **Text-Free / No Labels (default ON) & Prompt Cleanup (v0.8.0):** When `textFree` is `true`, BOTH `mapTitle` and `worldName` are omitted from `buildSketchMapPrompt()` and `buildBaseMapPrompt()` (preventing typography-heavy models from baking world-name banners onto maps), and long negative-noun lists are replaced with positive flat orthographic framing (`TEXT_FREE_MAP_INSTRUCTION`).
+  - **Fullscreen Pan/Zoom Preview Lightbox:** Clicking the generated preview image in `RenderSketchModal` opens a full-viewport (`z-[60]`) pan/zoom lightbox to inspect map details up close before clicking **Create as New Map** or **Apply as Base Image**.
   - **From-Scratch prompt & full catalog access (`buildBaseMapPrompt`, `buildMapImageGenerationRequest`, `selectMapImageSizing`):** Supports `geographyPrompt`, `scaleHint` (`world`, `continent`, `region`, `city`, `site`), orientation/aspect sizing matched to the target map dimensions, skips `flattenMapSketchToDataUrl()`, omits `imageDataUrl`/`strength`/Img2Img parameters, and removes the `Img2Img` catalog gate so users can use any text-to-image model on NanoGPT or OpenRouter (retaining NanoGPT `subscriptionOnly`, `imageProvider === 'none'`, and paid-model confirmation).
   - **Sketch-to-Map fixes & pin guide dots:** Extracted `filterVisibleSketchStrokes()` and `filterVisibleSketchPins()` to fix the all-layers-hidden bug (when every layer has `visibleDefault === false` and `layers.length > 0`, zero strokes/pins are drawn). Optional `includePinMarkers` renders subtle unlabeled dot/ring guides at visible pin coordinates for tighter alignment. Results save non-destructively into OPFS + `media_assets` (`kind: 'map'`) via **Create as New Map** or **Apply as Base Image**.
 
@@ -276,7 +284,7 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 29 files, 110 tests
+npm test          # Vitest: 30 files, 114 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 
@@ -298,7 +306,8 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/ai.imageModels.test.ts` | NanoGPT `subscription: { included }` + `cost` map + `supportsImageToImage` normalization and `generateImage` img2img payload |
 | `tests/atlas.geometry.test.ts` | Stroke point serialization/simplification, SVG paths, aspect-ratio ruler distance, breadcrumbs/cycle guard, era/layer visibility, viewport zoom |
 | `tests/atlas.repository.test.ts` | Atomic map + 4 default layers creation, nested child maps, pin/stroke CRUD, deletion cascades, and `searchAtlas` (`node:sqlite`) |
-| `tests/atlas.sketchRender.test.ts` | 10 map style presets, `textFree` default ON/OFF in sketch & from-scratch prompts, `buildBaseMapPrompt`, `filterVisibleSketchStrokes`/`Pins` all-layers-hidden regression, `buildMapImageGenerationRequest` omitting Img2Img params in scratch mode, `selectMapImageSizing`, and non-destructive map/media saving (`node:sqlite`) |
+| `tests/atlas.procedural.test.ts` | Procedural Terrain Studio determinism, all 7 landmass templates & 5 offline styles, 4 sculpt brush clamping/blending, and `app_kv` `map_terrain_recipe:<mapId>` save/load/delete round-trip (`node:sqlite`) |
+| `tests/atlas.sketchRender.test.ts` | 10 map style presets, `textFree` default ON omitting both `mapTitle` & `worldName` + positive flat-cartography framing, `tolkien-parchment` fictional-landmass hint, `buildBaseMapPrompt`, `filterVisibleSketchStrokes`/`Pins` all-layers-hidden regression, `buildMapImageGenerationRequest`, `selectMapImageSizing`, and non-destructive map/media saving (`node:sqlite`) |
 | `tests/branches.isolation.test.ts` | Multi-level branch lineage cutoffs, entity/FTS5/backlink/spatial/era/event/perspective CoW isolation, `Main Canon` protection, branch discard, diff, and atomic merge (`node:sqlite`) |
 | `tests/relations.test.ts` | Score clamping, sentiment mapping, circular layout, Gap-Spotter, asymmetric two-way relationships, and branch CoW isolation (`node:sqlite`) |
 | `tests/dropin.scoping.test.ts` | Temporal boundaries, strict secret/perspective gating, branch cutoff + 1-hop neighborhood slicing, prompt budget, and Librarian FTS fallback (`node:sqlite`) |

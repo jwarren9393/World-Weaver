@@ -119,7 +119,7 @@ export const MAP_SCALE_OPTIONS: ReadonlyArray<{
 ];
 
 export const TEXT_FREE_MAP_INSTRUCTION =
-  'No text, no labels, no city names, no legend, no title banner, no watermark; render clean unlabeled cartographic terrain and features only.';
+  'Flat orthographic nadir 2D cartography filling the frame edge to edge, clean unlabeled terrain surface, bare coastlines and open ocean margins, pure illustration without lettering or borders.';
 
 export type SketchAdherence = 'tight' | 'balanced' | 'creative';
 
@@ -223,9 +223,7 @@ export function buildSketchMapPrompt(input: BuildSketchMapPromptInput): string {
   const lines: string[] = [];
 
   if (textFree) {
-    lines.push(
-      `Top-down flat illustrated cartographic map for the world "${input.worldName}".`,
-    );
+    lines.push('Top-down flat illustrated cartographic map.');
   } else {
     lines.push(
       `Top-down flat illustrated cartographic map titled "${input.mapTitle}" for the world "${input.worldName}".`,
@@ -242,7 +240,7 @@ export function buildSketchMapPrompt(input: BuildSketchMapPromptInput): string {
   lines.push(`Art style: ${styleParts.join('. ')}.`);
   lines.push(adherenceOpt.guidance);
   lines.push(
-    'Transform rough sketched shapes, lines, and symbols into finished cartographic terrain and features (for example, mountain triangles into illustrated mountain ranges, winding lines into rivers or roads, enclosed shapes into regions or forests). Do not render raw UI boxes or literal placeholder labels.',
+    'Transform rough sketched shapes, lines, and symbols into finished cartographic terrain and features (for example, mountain triangles into illustrated mountain ranges, winding lines into rivers or roads, enclosed shapes into regions or forests). Render finished cartographic terrain cleanly across the full frame.',
   );
 
   if (input.includePinMarkers) {
@@ -316,11 +314,7 @@ export function buildBaseMapPrompt(input: BuildBaseMapPromptInput): string {
   const trimmedWorld = input.worldName.trim();
 
   if (textFree) {
-    lines.push(
-      trimmedWorld
-        ? `Top-down flat cartographic base map for the world "${trimmedWorld}".`
-        : 'Top-down flat cartographic base map.',
-    );
+    lines.push('Top-down flat cartographic base map.');
   } else if (trimmedTitle && trimmedWorld) {
     lines.push(
       `Top-down flat cartographic map titled "${trimmedTitle}" for the world "${trimmedWorld}".`,
@@ -344,6 +338,9 @@ export function buildBaseMapPrompt(input: BuildBaseMapPromptInput): string {
   }
 
   const styleParts: string[] = [preset.prompt];
+  if (preset.id === 'tolkien-parchment') {
+    styleParts.push('fictional abstract landmass, empty ocean, flat overhead map');
+  }
   if (input.worldArtStylePrompt?.trim()) {
     styleParts.push(input.worldArtStylePrompt.trim());
   }
@@ -353,7 +350,7 @@ export function buildBaseMapPrompt(input: BuildBaseMapPromptInput): string {
   lines.push(`Art style: ${styleParts.join('. ')}.`);
 
   lines.push(
-    'Strict overhead orthographic top-down view, flat 2D cartography filling the entire frame edge to edge. No 3D perspective tilt, no table or desk border, no UI icons.',
+    'Flat orthographic nadir 2D cartography filling the frame edge to edge, clean overhead map composition with bare coastlines and open ocean margins.',
   );
 
   if (input.customInstructions?.trim()) {

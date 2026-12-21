@@ -239,7 +239,10 @@ export async function updateMap(
 }
 
 export async function deleteMap(mapId: string): Promise<void> {
-  await dbClient.exec('DELETE FROM maps WHERE id = ?', [mapId]);
+  await dbClient.batch([
+    { sql: 'DELETE FROM maps WHERE id = ?', bind: [mapId] },
+    { sql: 'DELETE FROM app_kv WHERE key = ?', bind: [`map_terrain_recipe:${mapId}`] },
+  ]);
 }
 
 // --- Layers ---

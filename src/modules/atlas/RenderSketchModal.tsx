@@ -1,14 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
   Image as ImageIcon,
+  Maximize2,
   Plus,
   RefreshCw,
   RotateCcw,
   Sparkles,
   Wand2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   getImageProviderPreset,
@@ -145,6 +148,16 @@ export function RenderSketchModal({
     width: number;
     height: number;
   } | null>(null);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxZoom, setLightboxZoom] = useState(1);
+  const [lightboxPan, setLightboxPan] = useState({ x: 0, y: 0 });
+  const lightboxDragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    startPanX: number;
+    startPanY: number;
+  }>({ active: false, startX: 0, startY: 0, startPanX: 0, startPanY: 0 });
 
   const targetTitle = activeMap?.title ?? (newMapTitle.trim() || defaultMapTitle?.trim() || 'New Map');
 
@@ -177,6 +190,9 @@ export function RenderSketchModal({
       if (prev) URL.revokeObjectURL(prev.previewUrl);
       return null;
     });
+    setLightboxOpen(false);
+    setLightboxZoom(1);
+    setLightboxPan({ x: 0, y: 0 });
     const settings = getNanoGptSettings();
     setSubscriptionOnly(settings.subscriptionOnlyImages);
     setSelectedModelId(settings.defaultImageModel);
@@ -593,15 +609,29 @@ export function RenderSketchModal({
               <span className="block text-xs font-medium text-[var(--ww-text-muted)]">
                 Generated Map Preview
               </span>
-              <div className="flex h-52 items-center justify-center overflow-hidden rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)]">
+              <div className="relative flex h-52 items-center justify-center overflow-hidden rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)]">
                 {generating ? (
                   <span className="text-xs text-[var(--ww-accent)]">Generating base map…</span>
                 ) : renderedPreview ? (
-                  <img
-                    src={renderedPreview.previewUrl}
-                    alt="Generated base map"
-                    className="h-full w-full object-contain"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLightboxZoom(1);
+                      setLightboxPan({ x: 0, y: 0 });
+                      setLightboxOpen(true);
+                    }}
+                    title="Click to inspect fullscreen"
+                    className="group relative flex h-full w-full items-center justify-center cursor-zoom-in"
+                  >
+                    <img
+                      src={renderedPreview.previewUrl}
+                      alt="Generated base map"
+                      className="h-full w-full object-contain"
+                    />
+                    <span className="pointer-events-none absolute right-2 bottom-2 flex items-center gap-1 rounded-lg bg-black/65 px-2 py-1 text-[10px] font-medium text-white opacity-85 transition-opacity group-hover:opacity-100">
+                      <Maximize2 className="h-3 w-3" /> Inspect Fullscreen
+                    </span>
+                  </button>
                 ) : (
                   <div className="flex flex-col items-center gap-1.5 px-4 text-center text-xs text-[var(--ww-text-muted)]">
                     <ImageIcon className="h-5 w-5 opacity-60" />
@@ -635,15 +665,29 @@ export function RenderSketchModal({
                 <span className="block text-xs font-medium text-[var(--ww-text-muted)]">
                   Rendered Illustration
                 </span>
-                <div className="flex h-44 items-center justify-center overflow-hidden rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)]">
+                <div className="relative flex h-44 items-center justify-center overflow-hidden rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)]">
                   {generating ? (
                     <span className="text-xs text-[var(--ww-accent)]">Rendering illustrated map…</span>
                   ) : renderedPreview ? (
-                    <img
-                      src={renderedPreview.previewUrl}
-                      alt="Rendered map illustration"
-                      className="h-full w-full object-contain"
-                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLightboxZoom(1);
+                        setLightboxPan({ x: 0, y: 0 });
+                        setLightboxOpen(true);
+                      }}
+                      title="Click to inspect fullscreen"
+                      className="group relative flex h-full w-full items-center justify-center cursor-zoom-in"
+                    >
+                      <img
+                        src={renderedPreview.previewUrl}
+                        alt="Rendered map illustration"
+                        className="h-full w-full object-contain"
+                      />
+                      <span className="pointer-events-none absolute right-2 bottom-2 flex items-center gap-1 rounded-lg bg-black/65 px-2 py-1 text-[10px] font-medium text-white opacity-85 transition-opacity group-hover:opacity-100">
+                        <Maximize2 className="h-3 w-3" /> Inspect
+                      </span>
+                    </button>
                   ) : (
                     <div className="flex flex-col items-center gap-1.5 px-4 text-center text-xs text-[var(--ww-text-muted)]">
                       <ImageIcon className="h-5 w-5 opacity-60" />
@@ -1038,6 +1082,105 @@ export function RenderSketchModal({
           </div>
         </footer>
       </div>
+
+      {/* Fullscreen Pan/Zoom Preview Lightbox */}
+      {lightboxOpen && renderedPreview && (
+        <div
+          className="fixed inset-0 z-[60] flex h-dvh w-screen flex-col bg-black/92 text-white"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Fullscreen Map Preview"
+        >
+          <div className="flex shrink-0 items-center justify-between border-b border-white/15 px-4 py-2.5">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="font-medium">Map Preview</span>
+              <span className="text-white/60">
+                {renderedPreview.width}×{renderedPreview.height}px · Drag to pan · Scroll to zoom
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setLightboxZoom((z) => Math.max(0.5, Number((z / 1.25).toFixed(2))))}
+                title="Zoom Out"
+                className="rounded-lg bg-white/10 p-1.5 hover:bg-white/20 cursor-pointer"
+              >
+                <ZoomOut className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLightboxZoom(1);
+                  setLightboxPan({ x: 0, y: 0 });
+                }}
+                title="Reset Zoom"
+                className="rounded-lg bg-white/10 px-2.5 py-1 text-xs font-medium hover:bg-white/20 cursor-pointer"
+              >
+                {Math.round(lightboxZoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setLightboxZoom((z) => Math.min(6, Number((z * 1.25).toFixed(2))))}
+                title="Zoom In"
+                className="rounded-lg bg-white/10 p-1.5 hover:bg-white/20 cursor-pointer"
+              >
+                <ZoomIn className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setLightboxOpen(false)}
+                aria-label="Close fullscreen preview"
+                className="ml-2 rounded-lg bg-white/10 p-1.5 hover:bg-white/20 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            onWheel={(e) => {
+              e.preventDefault();
+              const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+              setLightboxZoom((z) => Math.max(0.5, Math.min(6, Number((z * factor).toFixed(3)))));
+            }}
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              lightboxDragRef.current = {
+                active: true,
+                startX: e.clientX,
+                startY: e.clientY,
+                startPanX: lightboxPan.x,
+                startPanY: lightboxPan.y,
+              };
+            }}
+            onPointerMove={(e) => {
+              if (!lightboxDragRef.current.active) return;
+              setLightboxPan({
+                x: lightboxDragRef.current.startPanX + (e.clientX - lightboxDragRef.current.startX),
+                y: lightboxDragRef.current.startPanY + (e.clientY - lightboxDragRef.current.startY),
+              });
+            }}
+            onPointerUp={() => {
+              lightboxDragRef.current.active = false;
+            }}
+            onPointerCancel={() => {
+              lightboxDragRef.current.active = false;
+            }}
+            className="flex min-h-0 flex-1 items-center justify-center overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing"
+          >
+            <img
+              src={renderedPreview.previewUrl}
+              alt="Fullscreen map preview"
+              draggable={false}
+              style={{
+                transform: `translate(${lightboxPan.x}px, ${lightboxPan.y}px) scale(${lightboxZoom})`,
+                transformOrigin: 'center center',
+              }}
+              className="max-h-[88dvh] max-w-[94vw] object-contain transition-transform duration-75 ease-out will-change-transform"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

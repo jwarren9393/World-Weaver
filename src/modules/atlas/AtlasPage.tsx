@@ -10,6 +10,7 @@ import {
   Hexagon,
   Layers,
   MapPin,
+  Mountain,
   MousePointer2,
   PenTool,
   Plus,
@@ -38,8 +39,14 @@ import {
 } from './geometry';
 import { MapModal } from './MapModal';
 import { PinPopover } from './PinPopover';
+import {
+  loadMapTerrainRecipe,
+  saveMapTerrainRecipe,
+  type TerrainRecipe,
+} from './proceduralTerrain';
 import { RenderSketchModal } from './RenderSketchModal';
 import type { MapGenerationMode } from './sketchRender';
+import { TerrainStudioModal } from './TerrainStudioModal';
 import {
   createMap,
   createMapLayer,
@@ -149,6 +156,15 @@ export function AtlasPage(): React.JSX.Element {
     width?: number;
     height?: number;
   }>({});
+  const [terrainStudioOpen, setTerrainStudioOpen] = useState(false);
+  const [terrainStudioDefaults, setTerrainStudioDefaults] = useState<{
+    title?: string;
+    width?: number;
+    height?: number;
+  }>({});
+  const [activeMapTerrainRecipe, setActiveMapTerrainRecipe] = useState<TerrainRecipe | null>(null);
+  const [terrainStudioInitialRecipe, setTerrainStudioInitialRecipe] =
+    useState<TerrainRecipe | null>(null);
   const [confirmClearCanvas, setConfirmClearCanvas] = useState(false);
   const [clearingCanvas, setClearingCanvas] = useState(false);
   const [quickWorldName, setQuickWorldName] = useState('');
@@ -234,13 +250,14 @@ export function AtlasPage(): React.JSX.Element {
     [searchParams, setSearchParams],
   );
 
-  // Load layers, pins, strokes, and base media asset for the active map
+  // Load layers, pins, strokes, base media asset, and optional procedural terrain recipe for the active map
   useEffect(() => {
     if (!activeMap || !activeBranch) {
       setLayers([]);
       setPins([]);
       setStrokes([]);
       setBaseMediaOpfsPath(null);
+      setActiveMapTerrainRecipe(null);
       return;
     }
 
@@ -253,12 +270,14 @@ export function AtlasPage(): React.JSX.Element {
       listMapPins(activeMap.id, activeBranch.id),
       listMapStrokes(activeMap.id, activeBranch.id),
       activeMap.baseMediaId ? getMediaAsset(activeMap.baseMediaId) : Promise.resolve(null),
-    ]).then(([mapLayers, mapPins, mapStrokes, media]) => {
+      loadMapTerrainRecipe(activeMap.id),
+    ]).then(([mapLayers, mapPins, mapStrokes, media, savedRecipe]) => {
       if (cancelled) return;
       setLayers(mapLayers);
       setPins(mapPins);
       setStrokes(mapStrokes);
       setBaseMediaOpfsPath(media?.opfsPath ?? null);
+      setActiveMapTerrainRecipe(savedRecipe);
 
       if (requestedPinId) {
         const target = mapPins.find(
@@ -560,10 +579,11 @@ export function AtlasPage(): React.JSX.Element {
     setNewLayerName('');
   };
 
-  const handleCreateMap = async (input: CreateMapInput) => {
+  const handleCreateMap = async (input: CreateMapInput): Promise<MapRecord> => {
     const created = await createMap(input);
     setMaps((prev) => [...prev, created].sort((a, b) => a.title.localeCompare(b.title)));
     selectMap(created.id);
+    return created;
   };
 
   const handleUpdateMap = async (mapId: string, patch: UpdateMapInput) => {
@@ -671,18 +691,28 @@ export function AtlasPage(): React.JSX.Element {
           <div className="space-y-1">
             <h2 className="font-literary text-xl font-semibold">No Maps in {activeWorld.name}</h2>
             <p className="text-sm text-[var(--ww-text-muted)]">
-              Import an existing map image or start with a blank cartographic canvas for pins, borders, and travel routes.
+              Generate an instant procedural landmass offline (zero AI required), upload an existing map, or paint one with AI.
             </p>
           </div>
           <div className="flex flex-wrap justify-center gap-2">
             <Button
               variant="primary"
               onClick={() => {
+                setTerrainStudioInitialRecipe(null);
+                setTerrainStudioDefaults({ title: `${activeWorld.name} Map` });
+                setTerrainStudioOpen(true);
+              }}
+            >
+              <Mountain className="h-4 w-4" /> Generate Procedural Map
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
                 setEditingMap(null);
                 setMapModalOpen(true);
               }}
             >
-              <Plus className="h-4 w-4" /> Create First Map
+              <Plus className="h-4 w-4" /> Create / Upload Map
             </Button>
             <Button
               variant="secondary"
@@ -692,7 +722,7 @@ export function AtlasPage(): React.JSX.Element {
                 setRenderSketchOpen(true);
               }}
             >
-              <Sparkles className="h-4 w-4 text-[var(--ww-accent)]" /> Generate Base Map
+              <Sparkles className="h-4 w-4 text-[var(--ww-accent)]" /> AI Map
             </Button>
           </div>
         </Card>
@@ -703,13 +733,43 @@ export function AtlasPage(): React.JSX.Element {
           maps={maps}
           editingMap={editingMap}
           onClose={() => setMapModalOpen(false)}
-          onCreate={handleCreateMap}
+          onCreate={async (input) => {
+            await handleCreateMap(input);
+          }}
           onUpdate={handleUpdateMap}
           onDelete={handleDeleteMap}
           onOpenGenerateFromScratch={(opts) => {
             setGeneratorMode('scratch');
             setGeneratorDefaults(opts);
             setRenderSketchOpen(true);
+          }}
+          onOpenProceduralTerrain={(opts) => {
+            setTerrainStudioInitialRecipe(null);
+            setTerrainStudioDefaults(opts);
+            setTerrainStudioOpen(true);
+          }}
+        />
+
+        <TerrainStudioModal
+          open={terrainStudioOpen}
+          worldId={activeWorld.id}
+          activeMap={null}
+          initialRecipe={terrainStudioInitialRecipe}
+          defaultMapTitle={terrainStudioDefaults.title}
+          defaultWidth={terrainStudioDefaults.width}
+          defaultHeight={terrainStudioDefaults.height}
+          onClose={() => setTerrainStudioOpen(false)}
+          onCreateNewMap={async (mediaId, title, width, height, recipe) => {
+            const created = await handleCreateMap({
+              worldId: activeWorld.id,
+              title,
+              parentMapId: null,
+              baseMediaId: mediaId,
+              width,
+              height,
+            });
+            await saveMapTerrainRecipe(created.id, recipe);
+            setActiveMapTerrainRecipe(recipe);
           }}
         />
 
@@ -986,15 +1046,36 @@ export function AtlasPage(): React.JSX.Element {
             size="sm"
             variant="secondary"
             onClick={() => {
-              const hasSketchStrokes = strokes.some((s) => s.tool !== 'ruler');
-              setGeneratorMode(hasSketchStrokes ? 'sketch' : 'scratch');
+              setTerrainStudioInitialRecipe(activeMapTerrainRecipe);
+              setTerrainStudioDefaults({});
+              setTerrainStudioOpen(true);
+            }}
+            title={
+              activeMapTerrainRecipe
+                ? 'Edit Procedural Terrain (reopens saved seed, sliders & sculpt)'
+                : 'Open Offline Procedural Terrain Studio'
+            }
+          >
+            <Mountain className="h-3.5 w-3.5 text-[var(--ww-accent)]" />
+            <span className="hidden md:inline">
+              {activeMapTerrainRecipe ? 'Edit Terrain' : 'Terrain'}
+            </span>
+          </Button>
+
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              const hasSketchOrBase =
+                Boolean(activeMap.baseMediaId) || strokes.some((s) => s.tool !== 'ruler');
+              setGeneratorMode(hasSketchOrBase ? 'sketch' : 'scratch');
               setGeneratorDefaults({});
               setRenderSketchOpen(true);
             }}
-            title="Generate Base Map or Render Sketch"
+            title="Generate Base Map or Render Sketch with AI"
           >
             <Sparkles className="h-3.5 w-3.5 text-[var(--ww-accent)]" />
-            <span className="hidden md:inline">Generate / Render</span>
+            <span className="hidden lg:inline">AI Render</span>
           </Button>
 
           {strokes.length > 0 && (
@@ -1358,13 +1439,50 @@ export function AtlasPage(): React.JSX.Element {
         editingMap={editingMap}
         defaultParentMapId={editingMap ? null : activeMap.id}
         onClose={() => setMapModalOpen(false)}
-        onCreate={handleCreateMap}
+        onCreate={async (input) => {
+          await handleCreateMap(input);
+        }}
         onUpdate={handleUpdateMap}
         onDelete={handleDeleteMap}
         onOpenGenerateFromScratch={(opts) => {
           setGeneratorMode('scratch');
           setGeneratorDefaults(opts);
           setRenderSketchOpen(true);
+        }}
+        onOpenProceduralTerrain={(opts) => {
+          setTerrainStudioInitialRecipe(null);
+          setTerrainStudioDefaults(opts);
+          setTerrainStudioOpen(true);
+        }}
+      />
+
+      <TerrainStudioModal
+        open={terrainStudioOpen}
+        worldId={activeWorld.id}
+        activeMap={activeMap}
+        initialRecipe={terrainStudioInitialRecipe}
+        defaultMapTitle={terrainStudioDefaults.title}
+        defaultWidth={terrainStudioDefaults.width}
+        defaultHeight={terrainStudioDefaults.height}
+        onClose={() => setTerrainStudioOpen(false)}
+        onCreateNewMap={async (mediaId, title, width, height, recipe) => {
+          const created = await handleCreateMap({
+            worldId: activeWorld.id,
+            title,
+            parentMapId: activeMap.parentMapId,
+            baseMediaId: mediaId,
+            width,
+            height,
+            scaleValue: activeMap.scaleValue,
+            scaleUnits: activeMap.scaleUnits,
+          });
+          await saveMapTerrainRecipe(created.id, recipe);
+          setActiveMapTerrainRecipe(recipe);
+        }}
+        onApplyAsBaseImage={async (mediaId, width, height, recipe) => {
+          await handleUpdateMap(activeMap.id, { baseMediaId: mediaId, width, height });
+          await saveMapTerrainRecipe(activeMap.id, recipe);
+          setActiveMapTerrainRecipe(recipe);
         }}
       />
 

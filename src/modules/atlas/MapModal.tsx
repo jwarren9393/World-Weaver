@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Image as ImageIcon, Library, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { Image as ImageIcon, Library, Mountain, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { mediaStore } from '../../core/media';
 import {
   listMediaAssetsForWorld,
@@ -28,9 +28,10 @@ export interface MapModalProps {
   onUpdate: (mapId: string, patch: UpdateMapInput) => Promise<void>;
   onDelete: (mapId: string) => Promise<void>;
   onOpenGenerateFromScratch?: (options: { title: string; width: number; height: number }) => void;
+  onOpenProceduralTerrain?: (options: { title: string; width: number; height: number }) => void;
 }
 
-type BaseImageMode = 'upload' | 'library' | 'blank' | 'generate';
+type BaseImageMode = 'procedural' | 'upload' | 'library' | 'blank' | 'generate';
 
 const BLANK_PRESETS = [
   { label: 'Landscape (1600×1000)', width: 1600, height: 1000 },
@@ -49,6 +50,7 @@ export function MapModal({
   onUpdate,
   onDelete,
   onOpenGenerateFromScratch,
+  onOpenProceduralTerrain,
 }: MapModalProps): React.JSX.Element | null {
   const [title, setTitle] = useState('');
   const [parentMapId, setParentMapId] = useState<string>('');
@@ -211,6 +213,20 @@ export function MapModal({
           setSaving(false);
           return;
         }
+      } else if (mode === 'procedural') {
+        if (onOpenProceduralTerrain) {
+          onClose();
+          onOpenProceduralTerrain({
+            title: trimmedTitle,
+            width: blankSize.width,
+            height: blankSize.height,
+          });
+          setSaving(false);
+          return;
+        }
+        baseMediaId = null;
+        width = blankSize.width;
+        height = blankSize.height;
       } else if (mode === 'generate') {
         if (onOpenGenerateFromScratch) {
           onClose();
@@ -361,10 +377,21 @@ export function MapModal({
               Base Cartography
             </label>
             <div
-              className={`grid gap-1.5 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-1 ${
-                onOpenGenerateFromScratch ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
-              }`}
+              className="grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-1 sm:grid-cols-5"
             >
+              {onOpenProceduralTerrain && (
+                <button
+                  type="button"
+                  onClick={() => setMode('procedural')}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    mode === 'procedural'
+                      ? 'bg-[var(--ww-surface-elevated)] text-[var(--ww-accent)] shadow-sm'
+                      : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                  }`}
+                >
+                  <Mountain className="h-3.5 w-3.5" /> Terrain
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setMode('upload')}
@@ -408,10 +435,56 @@ export function MapModal({
                       : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
                   }`}
                 >
-                  <Sparkles className="h-3.5 w-3.5" /> Generate
+                  <Sparkles className="h-3.5 w-3.5" /> AI Map
                 </button>
               )}
             </div>
+
+            {mode === 'procedural' && (
+              <div className="space-y-3 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-3.5 text-xs">
+                <p className="text-[var(--ww-text-muted)]">
+                  Generate an organic, high-resolution landmass 100% offline with zero AI or API keys. Pick a template, tweak sliders, sculpt coastlines, and choose from 5 built-in cartography styles.
+                </p>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                  {BLANK_PRESETS.map((preset) => {
+                    const active =
+                      blankSize.width === preset.width && blankSize.height === preset.height;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => setBlankSize({ width: preset.width, height: preset.height })}
+                        className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                          active
+                            ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/10 text-[var(--ww-accent)]'
+                            : 'border-[var(--ww-border)] bg-[var(--ww-surface)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {onOpenProceduralTerrain && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    onClick={() => {
+                      const nextTitle = title.trim() || 'Procedural Map';
+                      onClose();
+                      onOpenProceduralTerrain({
+                        title: nextTitle,
+                        width: blankSize.width,
+                        height: blankSize.height,
+                      });
+                    }}
+                  >
+                    <Mountain className="h-3.5 w-3.5" /> Open Terrain Studio
+                  </Button>
+                )}
+              </div>
+            )}
 
             {mode === 'upload' && (
               <div className="rounded-xl border border-dashed border-[var(--ww-border)] bg-[var(--ww-bg)] p-4 text-center">
@@ -595,11 +668,13 @@ export function MapModal({
             <Button type="submit" variant="primary" disabled={saving}>
               {saving
                 ? 'Saving…'
-                : mode === 'generate'
-                  ? 'Open Generator'
-                  : editingMap
-                    ? 'Save Changes'
-                    : 'Create Map'}
+                : mode === 'procedural'
+                  ? 'Open Terrain Studio'
+                  : mode === 'generate'
+                    ? 'Open Generator'
+                    : editingMap
+                      ? 'Save Changes'
+                      : 'Create Map'}
             </Button>
           </div>
         </div>

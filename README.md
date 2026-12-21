@@ -38,11 +38,12 @@ Your worlds stay privately on your device, there is no World Weaver account, and
 
 ## How It All Fits Together
 
-### Atlas (Interactive Maps & Stylus Cartography)
+### Atlas (Interactive Maps, Procedural Terrain Studio & Stylus Cartography)
 
-- **Nested maps:** Import your own map images (reused from a shared library without duplicate uploads), start from a blank canvas, or generate a fresh base map from scratch, then nest regional or city maps inside world pins with breadcrumb navigation.
+- **Offline Procedural Terrain Studio (zero AI, zero API key):** Generate instant, high-resolution landmasses completely offline with 7 landmass templates (*Island*, *Volcano Island*, *Continents*, *Archipelago*, *Peninsula*, *Inland Sea*, *Twin Continents*), 5 live sliders (*Sea Level*, *Roughness*, *Mountains*, *Moisture*, *Rivers*), 5 built-in offline cartography styles (*Parchment & Ink*, *Biome Atlas*, *B&W Line Art*, *Topographic*, *Tactical Blueprint*), and 4 guided sculpt brushes (*Raise Land*, *Carve Water*, *Raise Peak*, *Paint Forest*). Reopen **Edit Terrain** anytime to tweak your saved seed, sliders, or sculpts.
+- **Nested maps:** Import your own map images (reused from a shared library without duplicate uploads), start from a blank canvas, or generate a procedural or AI base map, then nest regional or city maps inside world pins with breadcrumb navigation.
 - **Pan, zoom, and stylus drawing:** Draw borders, routes, regions (**Corners** or **Freeform** mode with draggable corner handles), freehand notes, and aspect-ratio-accurate travel rulers with mouse, touch, or pen (`Pen only` mode, tap/swipe **Eraser**, **Clear** canvas, context-aware Undo, and fullscreen mode on mobile/tablet).
-- **AI Map Generation ("Generate / Render"):** Create a base map **From Scratch** (text-to-image with geography description, scale selector, and full NanoGPT/OpenRouter model catalogs) or run **Render Sketch** (image-to-image flattening visible layers, stroke labels, and optional subtle pin guide dots). Includes **10 top-down style presets** (Parchment, Hand-Drawn, Painted Fantasy, Black & White Line Art, Medieval Political, Modern / Contemporary, Realistic Terrain, Post-Apocalyptic, Tactical Sci-Fi, and World Default), a **Text-Free / No Labels** toggle (default ON so interactive Atlas pins handle naming cleanly), and non-destructive saving as a new map or base image.
+- **Optional AI Map Art ("AI Render"):** Polish any procedural terrain or rough sketch with **Render Sketch (Img2Img)** or create a base map **From Scratch** (text-to-image across NanoGPT/OpenRouter catalogs). Includes **10 top-down style presets**, a **Text-Free / No Labels** toggle (default ON, omitting both map title and world name so models don't bake text banners), a fullscreen pan/zoom preview lightbox, and non-destructive saving.
 - **Layers, eras, and Drop In:** Toggle map layers, filter pins and strokes by era or timeline date, and click any pin to jump to its Wiki entry, inspect its Chronicle link, or **Drop In** directly into Play Mode at that exact place and time.
 
 ### Chronicle & Branching (Timelines & Relationships)

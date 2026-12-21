@@ -32,8 +32,9 @@
 - [x] Update `PROJECT_REFERENCE.md` → checkpoint review in Gemini
 
 ## Phase 2 — The Atlas (Interactive Maps & Stylus Cartography)
+- [x] Offline Procedural Terrain Studio (zero AI, zero API key: 7 landmass templates, 5 live sliders, 5 offline cartography styles, 4 guided sculpt brushes, full-bleed pan/zoom studio, `app_kv` recipe restore via **Edit Terrain**)
 - [x] Map import (shared map library, zero duplicate uploads) + blank cartographic canvas
-- [x] Base map generation from scratch (multi-provider text-to-image via NanoGPT or OpenRouter) & Sketch-to-Map polish (10 style presets, Text-Free default toggle, pin guide dots)
+- [x] Optional AI map generation from scratch (multi-provider text-to-image via NanoGPT or OpenRouter) & Sketch-to-Map / procedural AI polish (10 style presets, Text-Free default toggle omitting map title & world name, pin guide dots, fullscreen pan/zoom preview lightbox)
 - [x] Pan/zoom canvas + Pointer Events API stylus drawing (Pin, Freehand, Polyline, Polygon, Travel Ruler)
 - [x] Nested maps with breadcrumbs
 - [x] Layer toggles + Era filters

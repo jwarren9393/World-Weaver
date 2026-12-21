@@ -3,7 +3,7 @@
 > **Owner profile:** Non-technical creative director. Keep all user-facing explanations in plain, jargon-free English. Keep all technical plumbing, schemas, and invariants detailed in `PROJECT_REFERENCE.md` for the external Gemini Checkpoint Agent.
 
 ## Active Phase Pointer
-- **Current Status:** Version `0.7.3` — **Phase 5 Complete** (Portable `.ww-backup` Export/Import + Two-Lane R2 Sync), **Atlas Map Generation Overhaul**, and **Phase 6 Rounds 1 & 2** complete; **29 Vitest files / 110 tests passing**. Map-aware AI Lenses remain open in `docs/ROADMAP.md`.
+- **Current Status:** Version `0.8.0` — **Atlas Overhaul Phase A Complete** (Offline Procedural Terrain Studio + AI Prompt Cleanup), **Phase 5 Complete** (Portable `.ww-backup` Export/Import + Two-Lane R2 Sync), and **Phase 6 Rounds 1 & 2** complete; **30 Vitest files / 114 tests passing**. Map-aware AI Lenses remain open in `docs/ROADMAP.md`.
 - **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)
 - See [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) for the exact next-phase kickoff checklist and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full phased roadmap.
 

@@ -267,7 +267,10 @@ describe('Atlas Map Generation (From Scratch + Sketch-to-Map) & non-destructive 
 
     expect(defaultPrompt).not.toContain('titled "Western Coast"');
     expect(defaultPrompt).not.toContain('Western Coast');
+    expect(defaultPrompt).not.toContain('Shattered Reach');
     expect(defaultPrompt).toContain(TEXT_FREE_MAP_INSTRUCTION);
+    expect(defaultPrompt.toLowerCase()).toContain('flat orthographic nadir 2d cartography');
+    expect(defaultPrompt).not.toContain('No text, no labels');
     expect(defaultPrompt).toContain('sepia ink & vellum');
     expect(defaultPrompt).toContain('Subtle circular guide dots');
     expect(defaultPrompt).toContain('"Ironspine Mountains" (polyline on Terrain (borders) layer, near top-left)');
@@ -290,16 +293,17 @@ describe('Atlas Map Generation (From Scratch + Sketch-to-Map) & non-destructive 
     });
 
     expect(labeledPrompt).toContain('titled "Western Coast"');
+    expect(labeledPrompt).toContain('for the world "Shattered Reach"');
     expect(labeledPrompt).not.toContain(TEXT_FREE_MAP_INSTRUCTION);
   });
 
-  it('builds clean text-to-image base map prompts from scratch', () => {
+  it('builds clean text-to-image base map prompts from scratch without leaking worldName when textFree is ON', () => {
     const prompt = buildBaseMapPrompt({
       mapTitle: 'Ember Archipelago',
-      worldName: 'Shattered Reach',
+      worldName: 'Paradise',
       worldArtStylePrompt: 'muted ink and watercolor',
       genreTone: 'Maritime mystery',
-      stylePresetId: 'realistic-terrain',
+      stylePresetId: 'tolkien-parchment',
       scaleHint: 'region',
       geographyPrompt: 'Island archipelago with a central volcano and two sheltered coastal bays',
       customInstructions: 'Shallow turquoise reefs around the outer islands',
@@ -307,6 +311,11 @@ describe('Atlas Map Generation (From Scratch + Sketch-to-Map) & non-destructive 
 
     const regionScale = MAP_SCALE_OPTIONS.find((s) => s.id === 'region')!;
     expect(prompt).not.toContain('Ember Archipelago');
+    expect(prompt).not.toContain('Paradise');
+    expect(prompt).not.toContain('No 3D perspective tilt');
+    expect(prompt).not.toContain('No text, no labels');
+    expect(prompt.toLowerCase()).toContain('flat orthographic nadir 2d cartography');
+    expect(prompt.toLowerCase()).toContain('fictional abstract landmass, empty ocean, flat overhead map');
     expect(prompt).toContain(regionScale.prompt);
     expect(prompt).toContain('Island archipelago with a central volcano and two sheltered coastal bays');
     expect(prompt).toContain('muted ink and watercolor');
@@ -323,6 +332,7 @@ describe('Atlas Map Generation (From Scratch + Sketch-to-Map) & non-destructive 
     });
 
     expect(titledScratch).toContain('titled "Ember Archipelago"');
+    expect(titledScratch).toContain('for the world "Shattered Reach"');
     expect(titledScratch).not.toContain(TEXT_FREE_MAP_INSTRUCTION);
   });
 
