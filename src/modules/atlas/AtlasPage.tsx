@@ -2185,10 +2185,11 @@ export function AtlasPage(): React.JSX.Element {
         defaultStyle={activeSettingPack.defaultTerrainStyle}
         onClose={() => setTerrainStudioOpen(false)}
         onCreateNewMap={async (mediaId, title, width, height, recipe, meta) => {
+          const parentId = meta?.parentMapId ?? activeMap.parentMapId;
           const created = await handleCreateMap({
             worldId: activeWorld.id,
             title,
-            parentMapId: meta?.parentMapId ?? activeMap.parentMapId,
+            parentMapId: parentId,
             baseMediaId: mediaId,
             width,
             height,
@@ -2197,6 +2198,27 @@ export function AtlasPage(): React.JSX.Element {
           });
           await saveMapTerrainRecipe(created.id, recipe);
           setActiveMapTerrainRecipe(recipe);
+
+          // Auto-create a linked pin on the parent map at the center of the cropped regionBounds
+          if (parentId === activeMap.id && meta?.regionBounds && activeBranch) {
+            const pinLayer =
+              layers.find((l) => l.name.toLowerCase() === 'pins') ?? layers[0];
+            if (pinLayer) {
+              const b = meta.regionBounds;
+              const xNorm = Math.max(0, Math.min(1, (b.x0 + b.x1) * 0.5));
+              const yNorm = Math.max(0, Math.min(1, (b.y0 + b.y1) * 0.5));
+              await createMapPin({
+                mapId: activeMap.id,
+                layerId: pinLayer.id,
+                branchId: activeBranch.id,
+                xNorm,
+                yNorm,
+                icon: 'pin',
+                label: title,
+                linkedChildMapId: created.id,
+              });
+            }
+          }
         }}
         onApplyAsBaseImage={async (mediaId, width, height, recipe) => {
           await handleUpdateMap(activeMap.id, { baseMediaId: mediaId, width, height });

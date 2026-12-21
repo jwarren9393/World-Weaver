@@ -7,6 +7,7 @@ import {
   Dices,
   Eraser,
   Hand,
+  Lock,
   Maximize2,
   Mountain,
   Paintbrush,
@@ -15,6 +16,7 @@ import {
   Plus,
   Trees,
   Undo2,
+  Unlock,
   Waves,
   X,
   ZoomIn,
@@ -79,6 +81,7 @@ export interface TerrainStudioModalProps {
       parentMapId?: string | null;
       scaleValue?: number;
       scaleUnits?: string;
+      regionBounds?: TerrainRegionBounds;
     },
   ) => Promise<void>;
   onApplyAsBaseImage?: (
@@ -172,6 +175,9 @@ export function TerrainStudioModal({
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [previewQuality, setPreviewQuality] = useState<'crisp' | 'draft'>('crisp');
   const [hasParentDraft, setHasParentDraft] = useState(false);
+  const [childDraftDirty, setChildDraftDirty] = useState(false);
+  const [confirmBackToParent, setConfirmBackToParent] = useState(false);
+  const [terrainUnlocked, setTerrainUnlocked] = useState(false);
   const [savingAction, setSavingAction] = useState<'new-map' | 'apply-base' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -275,6 +281,9 @@ export function TerrainStudioModal({
     setSessionScaleOverride(null);
     parentDraftSnapshotRef.current = null;
     setHasParentDraft(false);
+    setChildDraftDirty(false);
+    setConfirmBackToParent(false);
+    setTerrainUnlocked(false);
     lastRenderedKeyRef.current = null;
     setSidebarOpen(true);
 
@@ -844,12 +853,23 @@ export function TerrainStudioModal({
     setSessionScaleOverride(snap.scaleOverride);
     parentDraftSnapshotRef.current = null;
     setHasParentDraft(false);
+    setChildDraftDirty(false);
+    setConfirmBackToParent(false);
+    setTerrainUnlocked(false);
     setZoom(1);
     setPan({ x: 0, y: 0 });
     zoomRef.current = 1;
     panRef.current = { x: 0, y: 0 };
     lastRenderedKeyRef.current = null;
     setSculptRevision((r) => r + 1);
+  };
+
+  const requestBackToParent = () => {
+    if (childDraftDirty) {
+      setConfirmBackToParent(true);
+    } else {
+      handleRestoreParentDraft();
+    }
   };
 
   const handleCreateNestedRegionMap = () => {
@@ -888,6 +908,9 @@ export function TerrainStudioModal({
         scaleOverride: sessionScaleOverride,
       };
       setHasParentDraft(true);
+      setChildDraftDirty(true);
+      setConfirmBackToParent(false);
+      setTerrainUnlocked(false);
 
       sculptMaskRef.current = projectedMask;
       undoStackRef.current = [];
@@ -976,6 +999,7 @@ export function TerrainStudioModal({
         const finalTitle = mapTitle.trim() || 'Procedural Map';
         await onCreateNewMap(stored.asset.id, finalTitle, finalWidth, finalHeight, finalRecipe, {
           parentMapId: sessionParentMapId ?? finalRecipe.parentMapId ?? activeMap?.parentMapId ?? null,
+          ...(isCroppedRegion ? { regionBounds: normalizeRegionBounds(finalRecipe.regionBounds) } : {}),
           ...(sessionScaleOverride
             ? {
                 scaleValue: sessionScaleOverride.scaleValue,
@@ -983,6 +1007,8 @@ export function TerrainStudioModal({
               }
             : {}),
         });
+        setChildDraftDirty(false);
+        setConfirmBackToParent(false);
       }
       onClose();
     } catch (err) {
@@ -1002,6 +1028,7 @@ export function TerrainStudioModal({
       ? { scaleValue: activeMap.scaleValue, scaleUnits: activeMap.scaleUnits }
       : getDefaultScaleForTemplate(recipe.template));
   const isCroppedRegion = !isFullRegionBounds(recipe.regionBounds);
+  const terrainLocked = isCroppedRegion && !terrainUnlocked;
   const normBounds = normalizeRegionBounds(recipe.regionBounds);
   const regionZoomFactor = (1 / Math.max(0.005, normBounds.x1 - normBounds.x0)).toFixed(1);
   const scaleBar = formatNiceScaleDistance(
@@ -1035,10 +1062,15 @@ export function TerrainStudioModal({
                   Child Region ({regionZoomFactor}×)
                 </span>
               )}
+              {isCroppedRegion && childDraftDirty && (
+                <span className="inline-flex items-center rounded-full border border-[var(--ww-warning,theme(colors.amber.500))]/40 bg-amber-500/12 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                  Unsaved Draft
+                </span>
+              )}
               {hasParentDraft && (
                 <button
                   type="button"
-                  onClick={handleRestoreParentDraft}
+                  onClick={requestBackToParent}
                   title="Return to parent map draft without losing unsaved edits"
                   className="inline-flex items-center gap-1 rounded-full border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-0.5 text-[10px] font-medium text-[var(--ww-text-muted)] hover:border-[var(--ww-accent)]/50 hover:text-[var(--ww-text)] cursor-pointer"
                 >
@@ -1214,6 +1246,47 @@ export function TerrainStudioModal({
           {!sidebarOpen && error && (
             <div className="absolute top-14 left-3 z-20 max-w-sm rounded-xl border border-[var(--ww-danger)]/40 bg-[var(--ww-surface)]/95 px-3 py-2 text-xs text-[var(--ww-danger)] shadow-lg backdrop-blur-sm">
               {error}
+            </div>
+          )}
+
+          {/* Confirm Back to Parent when Child Region is unsaved */}
+          {confirmBackToParent && (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              onPointerUp={(e) => e.stopPropagation()}
+              className="absolute top-14 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/98 px-3.5 py-2.5 text-xs shadow-2xl backdrop-blur-sm"
+            >
+              <span className="font-medium text-[var(--ww-text)]">
+                Discard unsaved child region?
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                disabled={savingAction !== null}
+                onClick={() => {
+                  setConfirmBackToParent(false);
+                  void bakeAndSave('new-map');
+                }}
+              >
+                <Plus className="h-3 w-3" /> Save Child Map
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="danger"
+                onClick={handleRestoreParentDraft}
+              >
+                Discard
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setConfirmBackToParent(false)}
+              >
+                Cancel
+              </Button>
             </div>
           )}
 
@@ -1452,20 +1525,47 @@ export function TerrainStudioModal({
                 </div>
               )}
 
+              {/* Parent-Child Terrain Lock Banner */}
+              {isCroppedRegion && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2.5 py-2 text-[11px]">
+                  <span className="flex items-center gap-1.5 text-[var(--ww-text-muted)]">
+                    {terrainLocked ? (
+                      <>
+                        <Lock className="h-3 w-3 shrink-0 text-[var(--ww-accent)]" />
+                        Locked to match parent map
+                      </>
+                    ) : (
+                      <>
+                        <Unlock className="h-3 w-3 shrink-0 text-amber-500" />
+                        Detached from parent terrain
+                      </>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setTerrainUnlocked((u) => !u)}
+                    className="shrink-0 rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--ww-text)] hover:border-[var(--ww-accent)]/50 cursor-pointer"
+                  >
+                    {terrainLocked ? 'Unlock Terrain' : 'Re-lock'}
+                  </button>
+                </div>
+              )}
+
               {/* Landmass Template */}
-              <div>
+              <div className={terrainLocked ? 'opacity-60' : ''}>
                 <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
                   Landmass Template
                 </label>
                 <select
                   value={recipe.template}
+                  disabled={terrainLocked}
                   onChange={(e) =>
                     setRecipe((prev) => ({
                       ...prev,
                       template: e.target.value as TerrainTemplateId,
                     }))
                   }
-                  className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-3 py-2 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+                  className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-3 py-2 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none disabled:cursor-not-allowed"
                 >
                   {TERRAIN_TEMPLATES.map((tpl) => (
                     <option key={tpl.id} value={tpl.id}>
@@ -1476,7 +1576,7 @@ export function TerrainStudioModal({
               </div>
 
               {/* Seed & Reroll + Orientation */}
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className={`grid grid-cols-2 gap-2.5 ${terrainLocked ? 'opacity-60' : ''}`}>
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
                     World Seed
@@ -1485,18 +1585,20 @@ export function TerrainStudioModal({
                     <input
                       type="text"
                       value={recipe.seed}
+                      disabled={terrainLocked}
                       onChange={(e) =>
                         setRecipe((prev) => ({ ...prev, seed: e.target.value }))
                       }
-                      className="min-w-0 flex-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2.5 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+                      className="min-w-0 flex-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2.5 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none disabled:cursor-not-allowed"
                     />
                     <button
                       type="button"
+                      disabled={terrainLocked}
                       onClick={() =>
                         setRecipe((prev) => ({ ...prev, seed: generateRandomSeed() }))
                       }
                       title="Reroll Seed"
-                      className="flex shrink-0 items-center justify-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 text-[var(--ww-accent)] hover:bg-[var(--ww-surface-elevated)] cursor-pointer"
+                      className="flex shrink-0 items-center justify-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 text-[var(--ww-accent)] hover:bg-[var(--ww-surface-elevated)] disabled:cursor-not-allowed cursor-pointer"
                     >
                       <Dices className="h-3.5 w-3.5" />
                     </button>
@@ -1512,8 +1614,9 @@ export function TerrainStudioModal({
                       <button
                         key={opt.id}
                         type="button"
+                        disabled={terrainLocked}
                         onClick={() => handleOrientationChange(opt.id)}
-                        className={`rounded-lg border px-1 py-1.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                        className={`rounded-lg border px-1 py-1.5 text-[10px] font-medium transition-colors disabled:cursor-not-allowed cursor-pointer ${
                           recipe.orientation === opt.id
                             ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
                             : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
@@ -1527,7 +1630,7 @@ export function TerrainStudioModal({
               </div>
 
               {/* 5 Core Terrain Sliders */}
-              <div className="space-y-2.5 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-3">
+              <div className={`space-y-2.5 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-3 ${terrainLocked ? 'opacity-60' : ''}`}>
                 {SLIDER_DEFS.map(({ key, label, low, high }) => (
                   <div key={key}>
                     <div className="mb-0.5 flex items-center justify-between text-[11px]">
@@ -1538,9 +1641,10 @@ export function TerrainStudioModal({
                       type="range"
                       min={0}
                       max={100}
+                      disabled={terrainLocked}
                       value={recipe.sliders[key]}
                       onChange={(e) => handleSliderChange(key, Number(e.target.value))}
-                      className="w-full accent-[var(--ww-accent)]"
+                      className="w-full accent-[var(--ww-accent)] disabled:cursor-not-allowed"
                     />
                     <div className="flex justify-between text-[10px] text-[var(--ww-text-muted)]">
                       <span>{low}</span>
@@ -1617,8 +1721,15 @@ export function TerrainStudioModal({
               </div>
             </div>
 
-            {/* Save Actions Footer */}
+              {/* Save Actions Footer */}
             <footer className="flex flex-col gap-2 border-t border-[var(--ww-border)] bg-[var(--ww-surface)] p-3.5">
+              {isCroppedRegion && (
+                <p className="text-center text-[10px] leading-snug text-[var(--ww-text-muted)]">
+                  {sessionParentMapId
+                    ? 'Saves linked under the parent map with a pin at this region’s center.'
+                    : 'Save the parent map first to auto-link pins.'}
+                </p>
+              )}
               <Button
                 type="button"
                 variant="primary"
@@ -1627,7 +1738,11 @@ export function TerrainStudioModal({
                 className="w-full justify-center"
               >
                 <Plus className="h-3.5 w-3.5" />
-                {savingAction === 'new-map' ? 'Baking Map…' : 'Create as New Map'}
+                {savingAction === 'new-map'
+                  ? 'Baking Map…'
+                  : isCroppedRegion
+                    ? 'Save Child Map'
+                    : 'Create as New Map'}
               </Button>
               {activeMap && onApplyAsBaseImage && !isCroppedRegion && (
                 <Button
