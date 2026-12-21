@@ -25,12 +25,16 @@ import { Badge, Button, Card, ProposalSheet, type ProposalItem } from '../../sha
 import {
   entityTypeToNameCategory,
   generateName,
+  generateProfileNameBatch,
   generateSpark,
+  getDefaultProfileIdForPack,
   NAME_CATEGORY_LABELS,
+  NameStylePanel,
+  resolveEntityCultureProfile,
   SPARK_CATEGORY_LABELS,
 } from '../generators';
 import { PerspectivesPanel } from '../knowledge';
-import { EntityRelationsPanel } from '../relations';
+import { EntityRelationsPanel, listRelationships } from '../relations';
 import { WandModal, type EntityTypeOption, type WandMode } from '../wands';
 import { useWorld, WorldModal } from '../worlds';
 import { ArtGeneratorModal } from './ArtGeneratorModal';
@@ -271,6 +275,36 @@ export function WikiPage(): React.JSX.Element {
     await refreshEntities();
     selectEntity(created.id);
     setIsEditing(true);
+  };
+
+  const handleRollEntityName = async () => {
+    const category = entityTypeToNameCategory(draftType);
+    if (!activeWorld || !activeBranch || !selectedEntity) {
+      setDraftName(generateName(activeSettingPack.id, category));
+      return;
+    }
+    try {
+      const canonicalId = selectedEntity.overridesEntityId ?? selectedEntity.id;
+      const rels = await listRelationships(activeWorld.id, activeBranch.id);
+      const linkedIds: string[] = [];
+      for (const r of rels) {
+        if (r.sourceEntityId === canonicalId) linkedIds.push(r.targetEntityId);
+        else if (r.targetEntityId === canonicalId) linkedIds.push(r.sourceEntityId);
+      }
+      const culture = await resolveEntityCultureProfile(canonicalId, linkedIds);
+      const batch = await generateProfileNameBatch({
+        customModel: culture?.model ?? null,
+        profileId: culture?.model
+          ? null
+          : (culture?.baseProfileId ?? getDefaultProfileIdForPack(activeSettingPack.id)),
+        packId: activeSettingPack.id,
+        category,
+        count: 1,
+      });
+      setDraftName(batch[0] ?? generateName(activeSettingPack.id, category));
+    } catch {
+      setDraftName(generateName(activeSettingPack.id, category));
+    }
   };
 
   const handleRollOfflineSpark = async () => {
@@ -891,11 +925,8 @@ export function WikiPage(): React.JSX.Element {
                           />
                           <button
                             type="button"
-                            onClick={() => {
-                              const category = entityTypeToNameCategory(draftType);
-                              setDraftName(generateName(activeSettingPack.id, category));
-                            }}
-                            title={`Roll offline ${activeSettingPack.shortLabel} ${NAME_CATEGORY_LABELS[entityTypeToNameCategory(draftType)]} name`}
+                            onClick={() => void handleRollEntityName()}
+                            title={`Roll offline ${activeSettingPack.shortLabel} ${NAME_CATEGORY_LABELS[entityTypeToNameCategory(draftType)]} name (uses linked culture if trained)`}
                             aria-label="Roll offline name"
                             className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[var(--ww-text-muted)] transition-colors hover:bg-[var(--ww-surface)] hover:text-[var(--ww-accent)] cursor-pointer"
                           >
@@ -1073,6 +1104,17 @@ export function WikiPage(): React.JSX.Element {
                   </div>
                 )}
               </Card>
+
+              {/* Culture / Markov Name Style (Factions & Locations) */}
+              {(selectedEntity.entityType === 'faction' ||
+                selectedEntity.entityType === 'location') && (
+                <NameStylePanel
+                  entityId={canonicalEntityId ?? selectedEntity.id}
+                  entityName={selectedEntity.name}
+                  entityType={selectedEntity.entityType}
+                  settingPackId={activeSettingPack.id}
+                />
+              )}
 
               {/* Competing Truth & Perspectives */}
               <PerspectivesPanel

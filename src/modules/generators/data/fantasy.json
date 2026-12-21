@@ -1,0 +1,154 @@
+{
+  "nordic-harsh": {
+    "given": [
+      "Astrid", "Bjorn", "Bram", "Dagny", "Eirik", "Freya", "Gunnar", "Halvard",
+      "Hilda", "Ingrid", "Ivar", "Jorunn", "Kari", "Ketil", "Leif", "Liv",
+      "Magnus", "Nanna", "Odin", "Olaf", "Ragnhild", "Ragnar", "Runa", "Signe",
+      "Sigrid", "Skadi", "Solveig", "Stig", "Sven", "Thora", "Torsten", "Ulf",
+      "Viggo", "Yngve", "Asger", "Brand", "Einar", "Freyr", "Gudrun", "Hakon"
+    ],
+    "family": [
+      "Askild", "Bergstrom", "Dahl", "Eklund", "Fjord", "Grim", "Halvorsen", "Hauge",
+      "Holm", "Ironhand", "Jarlson", "Kald", "Lindholm", "Nyman", "Olsen", "Ragnvald",
+      "Skov", "Sorensen", "Storm", "Thorvald", "Ulfson", "Vester", "Vik", "Winter"
+    ],
+    "placePrefixes": ["Fjord", "Skag", "Vind", "Kald", "Frost", "Jotun", "Haf", "Nord", "Sval", "Grim"],
+    "placeSuffixes": ["heim", "vik", "fjord", "borg", "dal", "gard", "holm", "ness", "skard", "voll"],
+    "factionTemplates": ["Clan {root}", "{adj} Shield-Oath", "The {root} Jarldom", "Sons of {root}"],
+    "factionAdjs": ["Iron", "Frost", "Black", "Storm", "Ashen", "Salt", "Winter", "Red"],
+    "vesselNouns": ["Axe", "Longship", "Horn", "Cloak", "Shield", "Ring", "Spear", "Tusk"]
+  },
+  "latin-imperial": {
+    "given": [
+      "Aurelius", "Aurelia", "Cassius", "Cassia", "Claudius", "Cornelia", "Decimus", "Drusilla",
+      "Fabius", "Flavia", "Gaius", "Julia", "Julius", "Livia", "Lucius", "Lucilla",
+      "Marcus", "Marcia", "Marius", "Maxima", "Nero", "Octavia", "Octavius", "Portia",
+      "Quintus", "Sabina", "Scipio", "Seneca", "Severus", "Tiberius", "Titus", "Tullia",
+      "Valeria", "Valerius", "Varro", "Vesta", "Antonius", "Brutus", "Caelia", "Domitia"
+    ],
+    "family": [
+      "Aemilius", "Balbus", "Cato", "Corvus", "Flaccus", "Gracchus", "Hadrian", "Justus",
+      "Laetus", "Marcellus", "Nerva", "Orontes", "Paulus", "Regulus", "Rufus", "Sallust",
+      "Silvanus", "Tacitus", "Trajan", "Urbanus", "Vergil", "Vitellius", "Aquinus", "Censor"
+    ],
+    "placePrefixes": ["Civita", "Portus", "Forum", "Castrum", "Mons", "Aqua", "Vallis", "Pons"],
+    "placeSuffixes": ["ium", "ia", "um", "a", "ensis", "opolis", "ona", "era"],
+    "factionTemplates": ["House {root}", "Legio {root}", "The {adj} Senate", "Collegium {root}"],
+    "factionAdjs": ["Golden", "Crimson", "August", "Marble", "Iron", "Sovereign", "Eternal"],
+    "vesselNouns": ["Aquila", "Gladius", "Signet", "Standard", "Trireme", "Galley", "Crown", "Scroll"]
+  },
+  "celtic-soft": {
+    "given": [
+      "Aedan", "Aisling", "Bran", "Brigid", "Caelan", "Ciara", "Callum", "Deirdre",
+      "Eamon", "Eilish", "Ewan", "Fionn", "Fiona", "Grainne", "Iona", "Kieran",
+      "Lir", "Maeve", "Maire", "Moira", "Niamh", "Oisin", "Orla", "Padraig",
+      "Ronan", "Rowan", "Saoirse", "Seamus", "Sinead", "Siobhan", "Sorcha", "Tadhg",
+      "Tara", "Tiernan", "Aine", "Cillian", "Daire", "Enya", "Lochlann", "Roisin"
+    ],
+    "family": [
+      "Brennan", "Byrne", "Cavanagh", "Clancy", "Conway", "Dolan", "Donovan", "Doyle",
+      "Farrell", "Finley", "Gallagher", "Keane", "Kerr", "MacLeod", "Madden", "Mahoney",
+      "Nolan", "O'Brien", "O'Hara", "Quinn", "Reilly", "Riordan", "Rooney", "Walsh"
+    ],
+    "placePrefixes": ["Glen", "Dun", "Loch", "Bally", "Kilm", "Cairn", "Inish", "Rath", "Strath", "Ard"],
+    "placeSuffixes": ["more", "bawn", "dore", "glen", "fin", "loch", "mere", "roe", "vale", "wynd"],
+    "factionTemplates": ["Clan {root}", "Circle of {root}", "The {adj} Bards", "Keepers of {root}"],
+    "factionAdjs": ["Silver", "Mist", "Emerald", "Quiet", "Oaken", "Rowan", "Moonlit"],
+    "vesselNouns": ["Harp", "Torc", "Cairn", "Lantern", "Chalice", "Currach", "Brooch", "Blade"]
+  },
+  "slavic-heavy": {
+    "given": [
+      "Aleksei", "Anastasia", "Bogdan", "Boleslav", "Daria", "Dmitri", "Dragan", "Elena",
+      "Goran", "Ilya", "Irina", "Ivan", "Jaromir", "Katya", "Kazimir", "Kira",
+      "Lazar", "Ludmila", "Marek", "Mila", "Milos", "Nadia", "Nikolai", "Olga",
+      "Pavel", "Petra", "Radek", "Radmila", "Sasha", "Sergei", "Sofia", "Stanislav",
+      "Tanya", "Vadim", "Vera", "Viktor", "Vladimir", "Yaroslava", "Zora", "Zoran"
+    ],
+    "family": [
+      "Belov", "Chernov", "Dobrsky", "Gavrilov", "Kalinin", "Kovacs", "Koval", "Kozlov",
+      "Lebedev", "Malkov", "Morozov", "Novak", "Orlov", "Petrov", "Popov", "Rakov",
+      "Sokolov", "Stankov", "Tarasov", "Vasiliev", "Volkov", "Voronov", "Zelenin", "Zhukov"
+    ],
+    "placePrefixes": ["Novo", "Krasno", "Star", "Bel", "Chern", "Gor", "Les", "Vlad", "Zim", "Rost"],
+    "placeSuffixes": ["grad", "gorod", "ov", "sk", "Pol", "burg", "itsa", "ovo", "enka", "mir"],
+    "factionTemplates": ["The {root} Boyars", "{adj} Brotherhood", "Order of {root}", "House {root}"],
+    "factionAdjs": ["Iron", "Frost", "Sable", "Red", "Winter", "White", "Amber"],
+    "vesselNouns": ["Sabre", "Bell", "Icon", "Censer", "Sledge", "Lantern", "Seal", "Barge"]
+  },
+  "mediterranean": {
+    "given": [
+      "Alessandro", "Alessia", "Angelo", "Beatrice", "Bianca", "Bruno", "Camilla", "Carlo",
+      "Chiara", "Cosimo", "Dante", "Eleni", "Emilio", "Federico", "Fiorella", "Francesco",
+      "Giulia", "Inez", "Isabella", "Lorenzo", "Lucia", "Marco", "Matteo", "Niko",
+      "Niccolo", "Ornella", "Paolo", "Rafael", "Rocco", "Salome", "Santiago", "Sandro",
+      "Sergio", "Silvia", "Sofia", "Thalia", "Tomas", "Valentina", "Vasco", "Zoe"
+    ],
+    "family": [
+      "Altieri", "Bellini", "Conti", "Corsini", "Doria", "Ferraro", "Galletti", "Grimaldi",
+      "Lombardi", "Marino", "Medici", "Mendoza", "Moretti", "Navarro", "Orsini", "Palermo",
+      "Rizzo", "Salazar", "Serrano", "Solari", "Toscano", "Valverde", "Vega", "Visconti"
+    ],
+    "placePrefixes": ["Porto", "Villa", "Costa", "Monte", "San", "Cala", "Ponte", "Torre"],
+    "placeSuffixes": ["sa", "na", "ra", "ia", "ella", "oro", "ano", "etta", "os", "ica"],
+    "factionTemplates": ["House {root}", "The {adj} League", "Merchants of {root}", "Guild of {root}"],
+    "factionAdjs": ["Gilded", "Azure", "Olive", "Solar", "Velvet", "Maritime", "Saffron"],
+    "vesselNouns": ["Caravel", "Astrolabe", "Mask", "Signet", "Compass", "Lute", "Galleon", "Chalice"]
+  },
+  "semitic-consonant": {
+    "given": [
+      "Adil", "Alia", "Amira", "Basim", "Dalia", "Farid", "Farah", "Gideon",
+      "Hakim", "Hana", "Ibrahim", "Idris", "Jamil", "Karam", "Karim", "Layla",
+      "Malik", "Mariam", "Nabil", "Nadia", "Nasir", "Noor", "Omar", "Qasim",
+      "Rami", "Rania", "Rashid", "Salim", "Salma", "Samir", "Samira", "Soraia",
+      "Tariq", "Yasmin", "Yusuf", "Zahir", "Zara", "Zayd", "Zeinab", "Aziz"
+    ],
+    "family": [
+      "Al-Harbi", "Al-Mansur", "Al-Rashid", "Barakat", "Darwish", "Fakhry", "Haddad", "Hakimi",
+      "Hashem", "Jabari", "Khoury", "Masri", "Nassar", "Qadir", "Rahman", "Sabbagh",
+      "Saladin", "Shaheen", "Taleb", "Yassin", "Zaidi", "Zurayk", "Amani", "Bishara"
+    ],
+    "placePrefixes": ["Al-", "Dar ", "Qasr ", "Wadi ", "Bab ", "Tel ", "Ain ", "Khor "],
+    "placeSuffixes": ["ar", "im", "un", "iyya", "abad", "ira", "esh", "an"],
+    "factionTemplates": ["House {root}", "The {adj} Caravan", "Order of {root}", "Keepers of {root}"],
+    "factionAdjs": ["Saffron", "Ochre", "Starlit", "Silent", "Golden", "Crescent", "Desert"],
+    "vesselNouns": ["Dhow", "Censer", "Astrolabe", "Signet", "Scimitar", "Lamp", "Talisman", "Scroll"]
+  },
+  "east-asian-tonal": {
+    "given": [
+      "Akira", "Aoi", "Bao", "Chen", "Daichi", "Fumiko", "Hana", "Haruto",
+      "Hiro", "Hui", "Jin", "Jun", "Kaede", "Kenji", "Lan", "Liang",
+      "Lin", "Mei", "Min", "Ming", "Naoki", "Qiang", "Ren", "Riku",
+      "Satoshi", "Shin", "Sora", "Su", "Takumi", "Wei", "Xiao", "Yan",
+      "Yuki", "Yuna", "Zhen", "Zhi", "Kazuo", "Keiko", "Hinata", "Taro"
+    ],
+    "family": [
+      "Aoki", "Chen", "Fujimoto", "Hayashi", "Huang", "Ito", "Kato", "Kim",
+      "Kobayashi", "Li", "Liu", "Mori", "Nakamura", "Sato", "Shimizu", "Song",
+      "Takahashi", "Tanaka", "Wang", "Watanabe", "Wu", "Xu", "Yamada", "Zhou"
+    ],
+    "placePrefixes": ["Kuro", "Shiro", "Aka", "Higashi", "Nishi", "Shan", "Hai", "Long", "Feng", "Tsu"],
+    "placeSuffixes": ["zawa", "yama", "kawa", "mori", "minato", "hai", "shan", "jing", "zhou", "do"],
+    "factionTemplates": ["The {root} Clan", "{adj} Lotus House", "Guild of {root}", "Court of {root}"],
+    "factionAdjs": ["Jade", "Crimson", "Mist", "Bamboo", "Silk", "Cloud", "Iron"],
+    "vesselNouns": ["Fan", "Seal", "Bell", "Lantern", "Blade", "Scroll", "Vessel", "Mirror"]
+  },
+  "steppe-nomad": {
+    "given": [
+      "Altai", "Altan", "Arslan", "Aylin", "Bataar", "Batbayar", "Bolormaa", "Chuluun",
+      "Darya", "Delger", "Erdene", "Ganbaatar", "Jochi", "Kadan", "Kublai", "Munkh",
+      "Naran", "Ogedei", "Orkhan", "Qutlugh", "Saran", "Sorkha", "Subutai", "Tamar",
+      "Temujin", "Temur", "Toghrul", "Tuya", "Ulan", "Yasar", "Zaya", "Zorig",
+      "Bayar", "Batu", "Khongor", "Mandukhai", "Nergui", "Oyun", "Solongo", "Tenger"
+    ],
+    "family": [
+      "Borjigin", "Chagatai", "Dzhungar", "Jalair", "Kerait", "Kipchak", "Manghit", "Merkit",
+      "Naiman", "Oirat", "Ongud", "Qarluq", "Sart", "Tatar", "Torgut", "Uighur",
+      "Altan", "Bataar", "Khasar", "Khori", "Ordos", "Selenge", "Tavan", "Uriankhai"
+    ],
+    "placePrefixes": ["Khara", "Ulaan", "Tsagaan", "Altai", "Orkhon", "Gobi", "Kherlen", "Sayan"],
+    "placeSuffixes": ["khoto", "nur", "gobi", "sum", "davaa", "gol", "tal", "ul"],
+    "factionTemplates": ["Horde of {root}", "The {adj} Banner", "Riders of {root}", "Tribe of {root}"],
+    "factionAdjs": ["Golden", "Gray", "Blue", "Storm", "Swift", "Sky", "Iron"],
+    "vesselNouns": ["Bow", "Standard", "Drum", "Saddle", "Horn", "Quiver", "Blade", "Relic"]
+  }
+}

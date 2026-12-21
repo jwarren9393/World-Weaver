@@ -86,3 +86,10 @@
 ### Round 2 — Multi-Provider Image AI Backends ✅
 - [x] Separate **Image Provider** selector from **Text Provider** (`nanogpt`, `openrouter`, `none`)
 - [x] Add OpenRouter Unified Image API (`/api/v1/images/models`, `/api/v1/images`, `input_references` gating, `size` vs. `resolution`/`aspect_ratio` guard, `402`/`403` credit-balance errors) behind a modular `ImageProviderAdapter` interface for future native OpenAI/Gemini adapters
+
+---
+
+## Offline Procedural Worldbuilding & Conlang Name Engine ✅
+- [x] Sealed-room `src/modules/generators/` module (zero AI, zero API keys, zero SQLite schema v3 migration)
+- [x] Genre-aware Name Generator, Tracery-style Spark Oracle (`characterHook`, `locationHook`, `conflictHook`, `artifactOrLead`), and Gap-Spotter **Roll Tension** matched to active Setting Pack
+- [x] Order-2 Markov + Phonotactic Conlang Name Engine (`markov.ts`, `nameProfiles.ts`, `customCultureStore.ts`, `NameStylePanel.tsx`) with 16 lazy-loaded linguistic profiles (8 Fantasy, 4 Modern, 4 Sci-Fi) and custom culture training saved in `app_kv` (`custom_name_profile:<entityId>`) with automatic inheritance across linked characters/locations

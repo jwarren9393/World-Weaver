@@ -1,6 +1,6 @@
 # World Weaver — Complete User Guide & Tutorial
 
-> **Version:** 0.9.1 · **Last updated:** 2026-12-21 · **Live App:** [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/)  
+> **Version:** 0.9.2 · **Last updated:** 2026-12-21 · **Live App:** [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/)  
 > **Work in Progress:** World Weaver is actively under development. Its core tools—interactive maps (including the 100% offline **Procedural Terrain Studio** plus optional AI map polish), timelines and branching, the Wiki, competing perspectives, AI Wands, Drop-In Play, portable `.ww-backup` exports, and optional Cloud Sync—are up and running today. A few planned features (such as map-aware AI lenses) are still on the roadmap and screens continue to be refined.
 
 > **A plain-English handbook for building living worlds, generating and illustrating interactive maps, branching timelines, and playing inside your own lore.**  
@@ -75,7 +75,7 @@ Press `Ctrl/Cmd + K` (or tap **Search** in the top bar) to search your active wo
 ### Slide-Over Notebook (`Ctrl/Cmd + /`) — Scratchpad, Spark Oracle & Name Roller
 Press `Ctrl/Cmd + /` (or tap **Notebook** in the top bar) to pull out your quick offline studio from the right side of the screen without losing your place:
 - **Scratchpad & Sparks:** Saves automatically as you type (`Saving…` → `Saved`). Pick a category (**Any Spark**, **Character Hook**, **Location Hook**, **Conflict / Rumor**, or **Artifact / Lead**) and click **Roll Spark** to append an instant, zero-AI writing prompt matched to your world's active **Setting Pack** (*Neutral*, *Fantasy*, *Modern*, or *Sci-Fi*). Click **Promote Spark →** to turn the latest spark directly into a Wiki entry at the `spark` stage, or click **Promote to Wiki** to promote the full scratchpad.
-- **Name Roller:** Switch to the **Name Roller** tab to pick **Person**, **Place**, **Faction**, or **Vessel / Item**, optionally tweak the seed, and click **Roll 5** for a fresh batch of 5 genre-matched names. Click the copy icon to copy a name, **+** to drop it into your scratchpad, or **Wiki →** to create a new `spark` Wiki entry with that name immediately.
+- **Name Roller:** Switch to the **Name Roller** tab to choose any of the **16 built-in linguistic profiles** (8 Fantasy/Historical, 4 Modern/Urban, 4 Sci-Fi/Space) or any **Custom Trained Culture** you created on a Faction or Location. Pick **Person**, **Place**, **Faction**, or **Vessel / Item**, optionally tweak the seed, and click **Roll 5** for a fresh batch of 5 cohesive names. Click the copy icon to copy a name, **+** to drop it into your scratchpad, or **Wiki →** to create a new `spark` Wiki entry with that name immediately.
 
 ### Essential Keyboard Shortcuts
 
@@ -174,7 +174,8 @@ Click the status pills right beneath any entry's title to move it along its life
 
 ### Offline Name Roller & Spark Oracle in the Wiki (Zero AI)
 You don't need an AI key to beat a blank page in the Wiki:
-- **Inline Name Roll:** While editing any Wiki entry, click the subtle dice icon inside the **Name** input to instantly roll a genre-matched name tailored to your world's **Setting Pack** and the entry's type (`Character`/`Persona` → Person, `Location` → Place, `Faction` → Faction, `Item` → Vessel / Item).
+- **Inline Name Roll:** While editing any Wiki entry, click the subtle dice icon inside the **Name** input to instantly roll a cohesive name tailored to your world's **Setting Pack** and entry type (`Character`/`Persona` → Person, `Location` → Place, `Faction` → Faction, `Item` → Vessel / Item). If the entry is linked to a Faction or Location with a custom trained **Name Style / Culture**, it automatically uses that culture's naming rules!
+- **Custom Culture Training ("Name Style / Culture"):** Open any **Faction** or **Location** entry and scroll to **Name Style / Culture → Configure**. Pick any of the 16 built-in linguistic profiles as its default, **or** paste 8–50 example names (one per line or comma-separated) and click **Train Style** to build an offline naming model unique to that faction or region. Preview 5 sample rolls immediately, or click **Reset to Default** anytime. Trained cultures sync and back up automatically with your world.
 - **Roll Offline Spark:** Click **Roll Offline Spark** on the Wiki empty state (or **Spark** next to **Wand** in the left sidebar) to generate a complete zero-AI character, location, conflict, or artifact prompt and save it immediately as a new `spark` Wiki entry.
 
 ### Index Card Summary, Wikilinks, Hover Tooltips & Backlinks

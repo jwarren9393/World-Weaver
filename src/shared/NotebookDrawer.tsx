@@ -13,12 +13,18 @@ import { dbClient } from '../core/db';
 import {
   createRandomSeed,
   generateNameBatch,
+  generateProfileNameBatch,
   generateSpark,
+  getDefaultProfileIdForPack,
+  listCustomNameProfiles,
   NAME_CATEGORIES,
   NAME_CATEGORY_LABELS,
+  sortProfilesBySettingPack,
   SPARK_CATEGORIES,
   SPARK_CATEGORY_LABELS,
+  type CustomNameProfileRecord,
   type NameCategory,
+  type NameProfileId,
   type SparkCategory,
   type SparkResult,
 } from '../modules/generators';
@@ -66,11 +72,19 @@ export function NotebookDrawer({
 
   // Name Roller state
   const [nameCategory, setNameCategory] = useState<NameCategory>('person');
+  const [selectedProfileKey, setSelectedProfileKey] = useState<string>(() =>
+    getDefaultProfileIdForPack(settingPackId),
+  );
+  const [customProfiles, setCustomProfiles] = useState<CustomNameProfileRecord[]>([]);
   const [nameSeed, setNameSeed] = useState<string>(() => createRandomSeed());
   const [rolledNames, setRolledNames] = useState<string[]>(() =>
     generateNameBatch(settingPackId, 'person', 5),
   );
   const [copiedName, setCopiedName] = useState<string | null>(null);
+  const sortedProfiles = React.useMemo(
+    () => sortProfilesBySettingPack(settingPackId),
+    [settingPackId],
+  );
 
   const loadedFromDbRef = useRef(false);
   const timerRef = useRef<number | null>(null);
@@ -126,10 +140,61 @@ export function NotebookDrawer({
     };
   }, [open]);
 
-  // Refresh rolled names when pack, category, or seed changes
+  // Keep default selected profile aligned when Setting Pack changes (unless a custom culture is selected)
   useEffect(() => {
-    setRolledNames(generateNameBatch(settingPackId, nameCategory, 5, nameSeed));
-  }, [settingPackId, nameCategory, nameSeed]);
+    if (!selectedProfileKey.startsWith('custom:')) {
+      setSelectedProfileKey(getDefaultProfileIdForPack(settingPackId));
+    }
+  }, [settingPackId]);
+
+  // Load any saved custom cultures when the drawer opens
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void listCustomNameProfiles()
+      .then((list) => {
+        if (!cancelled) setCustomProfiles(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  // Refresh rolled names when pack, profile, category, or seed changes
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const isCustom = selectedProfileKey.startsWith('custom:');
+    const customRecord = isCustom
+      ? customProfiles.find((c) => `custom:${c.entityId}` === selectedProfileKey) ?? null
+      : null;
+
+    void generateProfileNameBatch({
+      customModel: customRecord?.model ?? null,
+      profileId: customRecord?.model
+        ? null
+        : customRecord?.baseProfileId
+          ? customRecord.baseProfileId
+          : (selectedProfileKey as NameProfileId),
+      packId: settingPackId,
+      category: nameCategory,
+      count: 5,
+      seed: nameSeed,
+    })
+      .then((batch) => {
+        if (!cancelled) setRolledNames(batch);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRolledNames(generateNameBatch(settingPackId, nameCategory, 5, nameSeed));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, settingPackId, selectedProfileKey, customProfiles, nameCategory, nameSeed]);
 
   useEffect(() => {
     if (!open) return;
@@ -347,6 +412,50 @@ export function NotebookDrawer({
           </div>
         ) : (
           <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
+            {/* Linguistic Profile / Custom Culture selector */}
+            <div className="space-y-1">
+              <label className="block text-[11px] font-medium text-[var(--ww-text-muted)]">
+                Linguistic Profile / Culture
+              </label>
+              <select
+                aria-label="Linguistic profile or culture"
+                value={selectedProfileKey}
+                onChange={(e) => setSelectedProfileKey(e.target.value)}
+                className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-3 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+              >
+                {customProfiles.length > 0 && (
+                  <optgroup label="Custom Trained Cultures">
+                    {customProfiles.map((cp) => (
+                      <option key={cp.entityId} value={`custom:${cp.entityId}`}>
+                        {cp.entityName}
+                        {cp.model ? ` (${cp.rawSamples.length} samples)` : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {(['fantasy', 'modern', 'scifi'] as const).map((group) => (
+                  <optgroup
+                    key={group}
+                    label={
+                      group === 'fantasy'
+                        ? 'Fantasy / Historical'
+                        : group === 'modern'
+                          ? 'Modern / Urban'
+                          : 'Sci-Fi / Space'
+                    }
+                  >
+                    {sortedProfiles
+                      .filter((p) => p.corpusGroup === group)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
+
             {/* Category pills */}
             <div className="flex flex-wrap gap-1">
               {NAME_CATEGORIES.map((cat) => (

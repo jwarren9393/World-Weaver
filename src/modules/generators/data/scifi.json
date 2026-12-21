@@ -1,0 +1,77 @@
+{
+  "orbital-callsign": {
+    "given": [
+      "Aero", "Axis", "Beacon", "Cipher", "Cobalt", "Comet", "Delta", "Drift",
+      "Echo", "Flux", "Ghost", "Glitch", "Halo", "Helix", "Ion", "Kestrel",
+      "Lumen", "Mach", "Nadir", "Nova", "Onyx", "Orbit", "Pulse", "Quasar",
+      "Radar", "Relay", "Rift", "Rogue", "Sable", "Signal", "Solar", "Spark",
+      "Static", "Stratos", "Vector", "Vesper", "Vortex", "Zenith", "Zero", "Zeta"
+    ],
+    "family": [
+      "Vance", "Reyes", "Takahashi", "Orlov", "Solis", "Kovac", "Mercer", "Chen",
+      "Voss", "Harrow", "Novak", "Calder", "Okafor", "Dorn", "Hale", "Sato",
+      "Lind", "Tarek", "Mori", "Korr", "Vega", "Al-Mansoor", "Bram", "Kessler"
+    ],
+    "placePrefixes": ["Relay", "Sector", "Gate", "Orbital", "Station", "Array", "Beacon", "Dock"],
+    "placeSuffixes": ["Prime", "Nine", "Core", "Rim", "Alpha", "Beta", "Delta", "Omega"],
+    "factionTemplates": ["{root} Flight", "{adj} Relay Net", "Wing {root}", "{root} Patrol"],
+    "factionAdjs": ["Orbital", "Vanguard", "Deep", "Signal", "High-G", "Zero-G"],
+    "vesselNouns": ["Beacon", "Transponder", "Thruster", "Capsule", "Pod", "Corvette", "Skiff", "Relay"]
+  },
+  "megacorp-tech": {
+    "given": [
+      "Aegis", "Alaris", "Arctus", "Axion", "Bion", "Celeris", "Cortex", "Cypher",
+      "Daxen", "Echelon", "Helios", "Hyper", "Infin", "Kinet", "Kryos", "Lumina",
+      "Matrix", "Mevra", "Nexis", "Nuvion", "Optix", "Orion", "Praxis", "Quantis",
+      "Solin", "Syntex", "Tachyon", "Telos", "Terrax", "Valen", "Vectra", "Veris",
+      "Vexor", "Xenon", "Xylos", "Zenth", "Zirco", "Zypher", "Koval", "Mirex"
+    ],
+    "family": [
+      "Corp", "Dynamics", "Systems", "Labs", "Bio", "Tech", "Industries", "Foundry",
+      "Orbital", "Logistics", "Networks", "Heavy", "Grid", "Solutions", "Aero", "Synth"
+    ],
+    "placePrefixes": ["Helios", "Aegis", "Axion", "Cygnus", "Meridian", "Quantis", "Vesper", "Telos"],
+    "placeSuffixes": ["Spindle", "Hub", "Arcology", "Vault", "Foundry", "Complex", "Ring", "Node"],
+    "factionTemplates": ["{root} Charter", "{root} Syndicate", "{root} Directorate", "{root} Consort"],
+    "factionAdjs": ["Solar", "Core", "Prime", "Executive", "Autonomous", "Apex"],
+    "vesselNouns": ["Nav-Core", "Cipher", "Shard", "Blackbox", "Freighter", "Array", "Chip", "Key"]
+  },
+  "colony-frontier": {
+    "given": [
+      "Bram", "Cade", "Calla", "Cora", "Dax", "Elias", "Emmett", "Faye",
+      "Finn", "Gideon", "Hana", "Harlan", "Iris", "Jace", "Jessa", "Jude",
+      "Kael", "Kara", "Lark", "Maren", "Milo", "Nora", "Orin", "Perrin",
+      "Rhea", "Ronan", "Rowan", "Sable", "Silas", "Talia", "Tarin", "Tessa",
+      "Vane", "Vera", "Wade", "Wren", "Yael", "Zane", "Zora", "Alec"
+    ],
+    "family": [
+      "Boone", "Caldwell", "Cross", "Dalton", "Drake", "Flint", "Graves", "Harlow",
+      "Hawke", "Holbrook", "Keller", "McAllister", "Mercer", "Nash", "Pike", "Quarles",
+      "Redmond", "Ryder", "Sawyer", "Sloan", "Steele", "Tanner", "Vance", "Wilder"
+    ],
+    "placePrefixes": ["New", "Far", "Red", "Iron", "Dust", "Cold", "Rim", "Outpost", "Drift", "Cinder"],
+    "placeSuffixes": ["Reach", "Landing", "Basin", "Hollow", "Crater", "Drift", "Station", "Camp"],
+    "factionTemplates": ["{root} Collective", "Free {root}", "{root} Miners", "{adj} Pioneers"],
+    "factionAdjs": ["Rimward", "Dustbelt", "Iron", "Frontier", "Outer", "Independent"],
+    "vesselNouns": ["Hauler", "Tug", "Rig", "Surveyor", "Cutter", "Lander", "Drill", "Crate"]
+  },
+  "alien-sibilant": {
+    "given": [
+      "Ashari", "Chissak", "Eshara", "Issari", "Kessir", "Lashai", "Messor", "Nashir",
+      "Oshai", "Qessar", "Rassil", "Saelis", "Sashira", "Seshin", "Shalar", "Sharai",
+      "Shissu", "Silaris", "Sollis", "Sossak", "Syshar", "Tashin", "Tessar", "Thassir",
+      "Tissai", "Ushari", "Vassir", "Veshai", "Xalish", "Xessar", "Yashin", "Zassir",
+      "Zeshai", "Zilaris", "Zorish", "Isseth", "Kassai", "Leshin", "Nessar", "Sivai"
+    ],
+    "family": [
+      "Aethiss", "Chass", "Issar", "Kesh", "Liss", "Nesh", "Ossar", "Qesh",
+      "Ress", "Sael", "Shai", "Siss", "Tesh", "Thass", "Vesh", "Xish",
+      "Yash", "Zess", "Zish", "Ashil", "Essin", "Kass", "Mossar", "Vass"
+    ],
+    "placePrefixes": ["Ssar", "Vesh", "Xal", "Thas", "Kess", "Shal", "Zor", "Ess"],
+    "placeSuffixes": ["is", "ai", "eth", "or", "ari", "ash", "iss", "in"],
+    "factionTemplates": ["The {root} Spire", "Conclave of {root}", "{adj} Brood", "Order of {root}"],
+    "factionAdjs": ["Sibilant", "Chitin", "Glass", "Nebula", "Obsidian", "Pale"],
+    "vesselNouns": ["Spindle", "Censer", "Monolith", "Prism", "Shell", "Needle", "Chime", "Vessel"]
+  }
+}

@@ -1,4 +1,13 @@
 import { normalizeSettingPackId, type SettingPackId } from '../worlds';
+import type { MarkovModel } from './markov';
+import {
+  generateNameFromCompiledProfile,
+  generateNameFromCustomModel,
+  getCachedProfileCorpus,
+  isNameProfileId,
+  loadNameProfileCorpus,
+  type NameProfileId,
+} from './nameProfiles';
 import { createGeneratorRng, pickOne, randInt } from './prng';
 
 export type NameCategory = 'person' | 'place' | 'faction' | 'vesselOrItem';
@@ -512,6 +521,70 @@ export function generateNameBatch(
     if (seen.has(key)) continue;
     seen.add(key);
     results.push(candidate);
+  }
+
+  return results;
+}
+
+export interface ProfileBatchOptions {
+  /** Built-in linguistic profile ID (lazy-loaded on demand). */
+  profileId?: NameProfileId | null;
+  /** Optional custom user-trained Markov model (takes precedence over built-in profile). */
+  customModel?: MarkovModel | null;
+  /** Fallback Setting Pack when neither customModel nor profileId is specified. */
+  packId?: SettingPackId | string | null;
+  category: NameCategory;
+  count?: number;
+  seed?: string | number;
+  temperature?: number;
+}
+
+/**
+ * Generate a batch of distinct names using a custom Markov model, a lazy-loaded
+ * built-in linguistic profile, or the synchronous Setting Pack generator fallback.
+ */
+export async function generateProfileNameBatch(
+  options: ProfileBatchOptions,
+): Promise<string[]> {
+  const target = Math.max(1, Math.min(25, Math.floor(options.count ?? 5)));
+  const rng = createGeneratorRng(options.seed);
+  const temperature = options.temperature ?? 1.0;
+
+  let customModel = options.customModel ?? null;
+  let profileId: NameProfileId | null =
+    options.profileId && isNameProfileId(options.profileId) ? options.profileId : null;
+  let corpus = profileId ? getCachedProfileCorpus(profileId) : null;
+
+  if (!customModel && profileId && !corpus) {
+    corpus = await loadNameProfileCorpus(profileId);
+  }
+
+  const seen = new Set<string>();
+  const results: string[] = [];
+  const maxAttempts = target * 16;
+  const fallbackPack = normalizeSettingPackId(options.packId);
+
+  for (let i = 0; i < maxAttempts && results.length < target; i++) {
+    let candidate = '';
+    if (customModel) {
+      candidate = generateNameFromCustomModel(customModel, options.category, rng, temperature);
+    } else if (profileId && corpus) {
+      candidate = generateNameFromCompiledProfile(
+        profileId,
+        corpus,
+        options.category,
+        rng,
+        temperature,
+      );
+    } else {
+      candidate = generateNameWithRng(fallbackPack, options.category, rng);
+    }
+    const trimmed = candidate.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    results.push(trimmed);
   }
 
   return results;

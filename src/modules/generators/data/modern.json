@@ -1,0 +1,85 @@
+{
+  "contemporary-en": {
+    "given": [
+      "Abigail", "Aiden", "Allison", "Andrew", "Ashley", "Benjamin", "Brooke", "Caleb",
+      "Cameron", "Charlotte", "Chloe", "Claire", "Daniel", "Devon", "Dylan", "Eleanor",
+      "Eli", "Elizabeth", "Emma", "Ethan", "Evelyn", "Gavin", "Grace", "Hannah",
+      "Harper", "Henry", "Isaac", "Jack", "Jacob", "Jordan", "Julia", "Lauren",
+      "Liam", "Logan", "Lucas", "Madison", "Mason", "Maya", "Natalie", "Noah",
+      "Olivia", "Owen", "Parker", "Rachel", "Riley", "Samuel", "Savannah", "Zoe"
+    ],
+    "family": [
+      "Adams", "Allen", "Anderson", "Baker", "Bennett", "Brooks", "Carter", "Clark",
+      "Collins", "Cooper", "Davis", "Edwards", "Ellis", "Foster", "Gray", "Green",
+      "Hall", "Harris", "Hayes", "Hill", "Howard", "Hughes", "James", "Jenkins",
+      "Kelly", "King", "Lewis", "Martin", "Miller", "Moore", "Morgan", "Morris",
+      "Murphy", "Nelson", "Parker", "Price", "Reed", "Roberts", "Scott", "Stewart",
+      "Sullivan", "Taylor", "Turner", "Walker", "Ward", "Watson", "White", "Wright"
+    ],
+    "placePrefixes": ["Oak", "Maple", "Cedar", "Harbor", "Fair", "West", "North", "Clear", "Ridge", "Park"],
+    "placeSuffixes": ["wood", "view", "field", "haven", "ridge", "side", "hurst", "dale", "port", "brook"],
+    "factionTemplates": ["{root} Foundation", "{root} Partners", "Civic {root} Group", "{root} Trust"],
+    "factionAdjs": ["Harborline", "Civic", "Midtown", "Metro", "Beacon", "First", "United"],
+    "vesselNouns": ["Ledger", "Manifest", "Dossier", "Report", "Permit", "Keycard", "Archive", "Memo"]
+  },
+  "continental-eu": {
+    "given": [
+      "Adele", "Amelie", "Anders", "Anja", "Anton", "Astrid", "Benoit", "Camille",
+      "Clara", "Emil", "Eva", "Felix", "Florence", "Florian", "Frederik", "Greta",
+      "Hanna", "Henrik", "Hugo", "Ines", "Jakob", "Jonas", "Juliette", "Klara",
+      "Lars", "Lea", "Lukas", "Margaux", "Marie", "Mathilde", "Matti", "Maximilian",
+      "Mikkel", "Nadine", "Nico", "Nina", "Oskar", "Paula", "Sander", "Soren",
+      "Sophie", "Stefan", "Theo", "Tomas", "Valerie", "Viktor", "Yannick", "Zoe"
+    ],
+    "family": [
+      "Andersson", "Bauer", "Berger", "Bernard", "Bianchi", "Dahl", "Dubois", "Fischer",
+      "Fontaine", "Hansen", "Hoffmann", "Jensen", "Jansen", "Klein", "Koch", "Kramer",
+      "Laurent", "Lefevre", "Lindholm", "Meyer", "Moreau", "Muller", "Nielsen", "Novak",
+      "Petersen", "Richter", "Rossi", "Schmidt", "Schneider", "Schulz", "Sorensen", "Weber"
+    ],
+    "placePrefixes": ["Alten", "Neuen", "Berg", "Rhein", "Nord", "Sud", "Bruck", "Linden", "Val", "Mont"],
+    "placeSuffixes": ["berg", "burg", "heim", "dorf", "hof", "platz", "strasse", "ville", "mont", "stad"],
+    "factionTemplates": ["{root} Union", "{root} Bank", "Institut {root}", "{root} Holding"],
+    "factionAdjs": ["Central", "Euro", "Alpen", "Nordic", "Maritime", "Federal"],
+    "vesselNouns": ["Charter", "Ferry", "Express", "Brief", "Contract", "Ledger", "Pass", "Box"]
+  },
+  "corporate-clean": {
+    "given": [
+      "Avery", "Blake", "Caitlin", "Cole", "Connor", "Dana", "Derek", "Elena",
+      "Elliot", "Grant", "Haley", "Ian", "Jacqueline", "Jared", "Kendall", "Kirsten",
+      "Kyle", "Landon", "Lindsay", "Marcus", "Megan", "Mitchell", "Morgan", "Nathan",
+      "Nolan", "Paige", "Preston", "Quinn", "Reese", "Ryan", "Samantha", "Seth",
+      "Spencer", "Sydney", "Taylor", "Tessa", "Trevor", "Tyler", "Vanessa", "Wesley"
+    ],
+    "family": [
+      "Aldrich", "Balfour", "Blackwell", "Caldwell", "Chambers", "Cross", "Delaney", "Dempsey",
+      "Fairchild", "Garrison", "Halstead", "Harrington", "Kensington", "Langford", "Mercer", "Monroe",
+      "Pendleton", "Prentice", "Prescott", "Sinclair", "Sterling", "Sutton", "Thornton", "Vance"
+    ],
+    "placePrefixes": ["Meridian", "Vertex", "Summit", "Keystone", "Apex", "Nexus", "Vector", "Horizon"],
+    "placeSuffixes": ["Plaza", "Tower", "Park", "Campus", "Center", "Commons", "Hub", "Suite"],
+    "factionTemplates": ["{root} Global", "{root} Holdings", "{root} Advisory", "{root} Capital"],
+    "factionAdjs": ["Vanguard", "Apex", "Clearwater", "Northstar", "Meridian", "Prime"],
+    "vesselNouns": ["Protocol", "Audit", "Asset", "Drive", "Badge", "Prospectus", "Deck", "Code"]
+  },
+  "street-gritty": {
+    "given": [
+      "Ace", "Benny", "Bobby", "Carla", "Chico", "Dante", "Dex", "Eddie",
+      "Frankie", "Gabe", "Gina", "Hector", "Javi", "Jess", "Joey", "Jules",
+      "Lou", "Manny", "Margo", "Mickey", "Mona", "Nico", "Rafa", "Ray",
+      "Rico", "Rocco", "Rosa", "Sal", "Sammy", "Slick", "Talia", "Tino",
+      "Tony", "Val", "Vic", "Vince", "Vinnie", "Wes", "Zack", "Zeke"
+    ],
+    "family": [
+      "Alvarez", "Boyle", "Brennan", "Bruno", "Capelli", "Castillo", "Corso", "Cruz",
+      "Delgado", "Diaz", "Duffy", "Esposito", "Falcone", "Ferraro", "Gallo", "Gomez",
+      "Kowalski", "Lombardo", "Malone", "Mancini", "Moreno", "Navarro", "Ortega", "Ramos",
+      "Reyes", "Romano", "Russo", "Santoro", "Serrano", "Torres", "Vargas", "Walsh"
+    ],
+    "placePrefixes": ["Dock", "Iron", "Redline", "South", "Rail", "Scrap", "Dead", "Low", "Canal", "Brick"],
+    "placeSuffixes": ["yard", "row", "block", "strip", "alley", "pier", "lot", "corner", "bridge", "end"],
+    "factionTemplates": ["The {root} Crew", "{root} Syndicate", "{root} Dockworkers", "{adj} Nine"],
+    "factionAdjs": ["Black", "Eastside", "Night", "Rust", "Cold", "Broken"],
+    "vesselNouns": ["Tape", "Keys", "Piece", "Stash", "Van", "Rig", "Phone", "Note"]
+  }
+}
