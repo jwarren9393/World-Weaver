@@ -3,7 +3,7 @@
 > **Owner profile:** Non-technical creative director. Keep all user-facing explanations in plain, jargon-free English. Keep all technical plumbing, schemas, and invariants detailed in `PROJECT_REFERENCE.md` for the external Gemini Checkpoint Agent.
 
 ## Active Phase Pointer
-- **Current Status:** Phase 5 Two-Lane Cloudflare R2 Sync (`src/core/sync/` + `worker/`), root `README.md`, and Audits A/B/C are complete; `.ww-backup` local export/restore remains open in `docs/ROADMAP.md`.
+- **Current Status:** Phase 6 Rounds 1 & 2 (**Multi-Provider Text & Image AI Backends**: NanoGPT, OpenRouter, OpenAI, Gemini, Custom text + NanoGPT/OpenRouter/Off images) complete; `.ww-backup` local export/restore remains open in `docs/ROADMAP.md`.
 - **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)
 - See [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) for the exact next-phase kickoff checklist and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full phased roadmap.
 
@@ -32,7 +32,7 @@ npm run deploy:sync # Deploy optional Two-Lane R2 Sync Worker (worker/)
    - Multi-tab access is guarded by `acquireTabLock()` (Web Locks API + `BroadcastChannel`).
    - `navigator.storage.persist()` is requested on boot via `src/core/db/storage.ts`.
 4. **Zero Secrets in SQLite, Backups, Sync, or Git:**
-   - NanoGPT API key (`ww_secret_nanogpt_api_key`) and future R2 sync credentials live **only** in `localStorage`.
+   - Per-provider AI API keys (`ww_secret_nanogpt_api_key`, `ww_secret_openrouter_api_key`, `ww_secret_openai_api_key`, `ww_secret_gemini_api_key`, `ww_secret_custom_api_key`) and R2 sync credentials (`ww_secret_sync_token`, `ww_secret_sync_passphrase`) live **only** in `localStorage`.
    - Never store secrets in SQLite (`app_kv` or any table), never include them in `.ww-backup` or R2 sync payloads, and never commit `.env` or keys to Git.
 5. **Mode Isolation & User-Initiated AI:**
    - Keep `Atlas`, `Chronicle`, `Wiki`, `Play`, and `Settings` calm and uncluttered (anti-cockpit rule).

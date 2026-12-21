@@ -1,8 +1,19 @@
 import {
+  buildOpenRouterImageHeaders,
+  buildOpenRouterImagePayload,
+  decodeBase64ImageToBlob,
+  formatOpenRouterImageError,
+  normalizeOpenRouterImageModels,
+  OPENROUTER_IMAGES_API_BASE,
+} from './openrouterImages';
+import {
   getApiOrigin,
-  getChatBaseUrl,
   getNanoGptApiKey,
   getNanoGptSettings,
+  getProviderApiKey,
+  getTextBaseUrl,
+  getTextProviderPreset,
+  isLocalCustomEndpoint,
 } from './settings';
 import { parseSseStream } from './sse';
 import {
@@ -12,15 +23,20 @@ import {
   type CreditUsageResult,
   type GeneratedImageResult,
   type ImageGenerationRequest,
+  type ImageProviderId,
   type NanoGptImageModel,
   type NanoGptModel,
   type NanoGptSettings,
   type StreamCallbacks,
+  type TextProviderId,
 } from './types';
 
 export interface NanoGptClientDeps {
   fetchFn?: typeof fetch;
+  /** NanoGPT API key reader (used for image/credit endpoints and NanoGPT text calls). */
   getApiKey?: () => string;
+  /** Optional per-provider API key reader for text/chat routing. */
+  getProviderApiKey?: (provider: TextProviderId) => string;
   getSettings?: () => NanoGptSettings;
 }
 
@@ -186,31 +202,107 @@ function normalizeImageModels(payload: unknown): NanoGptImageModel[] {
 export class NanoGptClient {
   private readonly fetchFn: typeof fetch;
   private readonly getApiKey: () => string;
+  private readonly getProviderApiKeyFn: ((provider: TextProviderId) => string) | null;
   private readonly getSettings: () => NanoGptSettings;
   private activeController: AbortController | null = null;
+  private readonly openRouterImageModelCache = new Map<string, NanoGptImageModel>();
 
   constructor(deps: NanoGptClientDeps = {}) {
     this.fetchFn = deps.fetchFn ?? ((input, init) => globalThis.fetch(input, init));
     this.getApiKey = deps.getApiKey ?? (() => getNanoGptApiKey());
+    this.getProviderApiKeyFn = deps.getProviderApiKey ?? null;
     this.getSettings = deps.getSettings ?? (() => getNanoGptSettings());
   }
 
+  private readNanoGptApiKey(): string {
+    return this.getApiKey().trim();
+  }
+
+  private readImageApiKey(provider: Exclude<ImageProviderId, 'none'>): string {
+    if (this.getProviderApiKeyFn) {
+      return this.getProviderApiKeyFn(provider).trim();
+    }
+    if (provider === 'nanogpt') {
+      return this.readNanoGptApiKey();
+    }
+    return getProviderApiKey(provider).trim();
+  }
+
   private requireApiKey(): string {
-    const key = this.getApiKey().trim();
+    const key = this.readNanoGptApiKey();
     if (!key) {
       throw new NanoGptError('No NanoGPT API key configured. Add your key in Settings.', null);
     }
     return key;
   }
 
+  private readTextApiKey(settings: NanoGptSettings): string {
+    if (this.getProviderApiKeyFn) {
+      return this.getProviderApiKeyFn(settings.textProvider).trim();
+    }
+    if (settings.textProvider === 'nanogpt') {
+      return this.readNanoGptApiKey();
+    }
+    return getProviderApiKey(settings.textProvider).trim();
+  }
+
+  private requireTextConfig(settings: NanoGptSettings): {
+    baseUrl: string;
+    apiKey: string;
+    providerLabel: string;
+  } {
+    const preset = getTextProviderPreset(settings.textProvider);
+    const baseUrl = getTextBaseUrl(settings);
+    if (!baseUrl) {
+      throw new NanoGptError(
+        'Custom AI Base URL is missing or invalid. Enter an https:// URL (or http://localhost / http://127.0.0.1) in Settings.',
+        null,
+      );
+    }
+    const apiKey = this.readTextApiKey(settings);
+    if (!apiKey && !isLocalCustomEndpoint(settings)) {
+      throw new NanoGptError(`No ${preset.label} API key configured. Add your key in Settings.`, null);
+    }
+    return { baseUrl, apiKey, providerLabel: preset.label };
+  }
+
   private buildHeaders(apiKey: string, includeJson = false): Record<string, string> {
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${apiKey}`,
-    };
+    const headers: Record<string, string> = {};
+    if (apiKey) {
+      headers['Authorization'] = `Bearer ${apiKey}`;
+    }
     if (includeJson) {
       headers['Content-Type'] = 'application/json';
     }
     return headers;
+  }
+
+  private buildTextHeaders(
+    settings: NanoGptSettings,
+    apiKey: string,
+    includeJson = false,
+  ): Record<string, string> {
+    const headers = this.buildHeaders(apiKey, includeJson);
+    if (settings.textProvider === 'openrouter' && typeof window !== 'undefined') {
+      if (window.location?.origin) {
+        headers['HTTP-Referer'] = window.location.origin;
+      }
+      headers['X-Title'] = 'World Weaver';
+    }
+    return headers;
+  }
+
+  private wrapFetchError(error: unknown, providerLabel: string): Error {
+    if (error instanceof NanoGptError || error instanceof NanoGptCancelledError) {
+      return error;
+    }
+    if (error instanceof TypeError) {
+      return new NanoGptError(
+        `Could not reach ${providerLabel} from the browser (${error.message}). Check your API key, Base URL, internet connection, or whether the provider allows direct browser requests (CORS).`,
+        null,
+      );
+    }
+    return error instanceof Error ? error : new Error(String(error));
   }
 
   private async readErrorMessage(res: Response): Promise<string> {
@@ -235,12 +327,28 @@ export class NanoGptClient {
 
   async listModels(): Promise<NanoGptModel[]> {
     const settings = this.getSettings();
-    const apiKey = this.getApiKey().trim();
-    const url = `${getChatBaseUrl(settings)}/models?detailed=true`;
-    const res = await this.fetchFn(url, {
-      method: 'GET',
-      headers: apiKey ? this.buildHeaders(apiKey) : undefined,
-    });
+    const preset = getTextProviderPreset(settings.textProvider);
+    const baseUrl = getTextBaseUrl(settings);
+    if (!baseUrl) {
+      throw new NanoGptError(
+        'Custom AI Base URL is missing or invalid. Enter an https:// URL (or http://localhost / http://127.0.0.1) in Settings.',
+        null,
+      );
+    }
+    const apiKey = this.readTextApiKey(settings);
+    const url =
+      settings.textProvider === 'nanogpt' ? `${baseUrl}/models?detailed=true` : `${baseUrl}/models`;
+    const headers = this.buildTextHeaders(settings, apiKey, false);
+
+    let res: Response;
+    try {
+      res = await this.fetchFn(url, {
+        method: 'GET',
+        headers: Object.keys(headers).length > 0 ? headers : undefined,
+      });
+    } catch (error) {
+      throw this.wrapFetchError(error, preset.label);
+    }
     if (!res.ok) {
       throw new NanoGptError(await this.readErrorMessage(res), res.status);
     }
@@ -249,7 +357,38 @@ export class NanoGptClient {
 
   async listImageModels(options?: { subscriptionOnly?: boolean }): Promise<NanoGptImageModel[]> {
     const settings = this.getSettings();
-    const apiKey = this.getApiKey().trim();
+    if (settings.imageProvider === 'none') {
+      return [];
+    }
+
+    if (settings.imageProvider === 'openrouter') {
+      if (options?.subscriptionOnly) {
+        return [];
+      }
+      const apiKey = this.readImageApiKey('openrouter');
+      const url = `${OPENROUTER_IMAGES_API_BASE}/images/models`;
+      const headers = buildOpenRouterImageHeaders(apiKey, false);
+      let res: Response;
+      try {
+        res = await this.fetchFn(url, {
+          method: 'GET',
+          headers: Object.keys(headers).length > 0 ? headers : undefined,
+        });
+      } catch (error) {
+        throw this.wrapFetchError(error, 'OpenRouter');
+      }
+      if (!res.ok) {
+        throw formatOpenRouterImageError(res.status, await this.readErrorMessage(res));
+      }
+      const models = normalizeOpenRouterImageModels(await res.json());
+      this.openRouterImageModelCache.clear();
+      for (const m of models) {
+        this.openRouterImageModelCache.set(m.id, m);
+      }
+      return models;
+    }
+
+    const apiKey = this.readImageApiKey('nanogpt');
     const url = `${getApiOrigin(settings)}/api/models/image?detailed=true`;
     const res = await this.fetchFn(url, {
       method: 'GET',
@@ -258,7 +397,10 @@ export class NanoGptClient {
     if (!res.ok) {
       throw new NanoGptError(await this.readErrorMessage(res), res.status);
     }
-    const all = normalizeImageModels(await res.json());
+    const all = normalizeImageModels(await res.json()).map((m) => ({
+      ...m,
+      provider: 'nanogpt' as const,
+    }));
     if (options?.subscriptionOnly) {
       return all.filter((m) => m.subscriptionIncluded === true);
     }
@@ -338,8 +480,8 @@ export class NanoGptClient {
     this.activeController = controller;
 
     const settings = this.getSettings();
-    const apiKey = this.requireApiKey();
-    const url = `${getChatBaseUrl(settings)}/chat/completions`;
+    const { baseUrl, apiKey, providerLabel } = this.requireTextConfig(settings);
+    const url = `${baseUrl}/chat/completions`;
     const model = request.model ?? settings.defaultModel;
     const temperature = request.sampling?.temperature ?? settings.sampling.temperature;
     const topP = request.sampling?.topP ?? settings.sampling.topP;
@@ -348,7 +490,7 @@ export class NanoGptClient {
     try {
       const res = await this.fetchFn(url, {
         method: 'POST',
-        headers: this.buildHeaders(apiKey, true),
+        headers: this.buildTextHeaders(settings, apiKey, true),
         signal: controller.signal,
         body: JSON.stringify({
           model,
@@ -364,7 +506,10 @@ export class NanoGptClient {
         throw new NanoGptError(await this.readErrorMessage(res), res.status);
       }
       if (!res.body) {
-        throw new NanoGptError('NanoGPT response did not include a readable stream.', res.status);
+        throw new NanoGptError(
+          `${providerLabel} response did not include a readable stream.`,
+          res.status,
+        );
       }
 
       const reader = res.body.getReader();
@@ -381,7 +526,7 @@ export class NanoGptClient {
       if (controller.signal.aborted) {
         throw new NanoGptCancelledError();
       }
-      throw error;
+      throw this.wrapFetchError(error, providerLabel);
     } finally {
       if (this.activeController === controller) {
         this.activeController = null;
@@ -391,25 +536,30 @@ export class NanoGptClient {
 
   async complete(request: CompletionRequest): Promise<string> {
     const settings = this.getSettings();
-    const apiKey = this.requireApiKey();
-    const url = `${getChatBaseUrl(settings)}/chat/completions`;
+    const { baseUrl, apiKey, providerLabel } = this.requireTextConfig(settings);
+    const url = `${baseUrl}/chat/completions`;
     const model = request.model ?? settings.defaultModel;
     const temperature = request.sampling?.temperature ?? settings.sampling.temperature;
     const topP = request.sampling?.topP ?? settings.sampling.topP;
     const maxTokens = request.sampling?.maxTokens ?? settings.sampling.maxTokens;
 
-    const res = await this.fetchFn(url, {
-      method: 'POST',
-      headers: this.buildHeaders(apiKey, true),
-      body: JSON.stringify({
-        model,
-        messages: request.messages,
-        temperature,
-        top_p: topP,
-        ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
-        stream: false,
-      }),
-    });
+    let res: Response;
+    try {
+      res = await this.fetchFn(url, {
+        method: 'POST',
+        headers: this.buildTextHeaders(settings, apiKey, true),
+        body: JSON.stringify({
+          model,
+          messages: request.messages,
+          temperature,
+          top_p: topP,
+          ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
+          stream: false,
+        }),
+      });
+    } catch (error) {
+      throw this.wrapFetchError(error, providerLabel);
+    }
 
     if (!res.ok) {
       throw new NanoGptError(await this.readErrorMessage(res), res.status);
@@ -423,7 +573,76 @@ export class NanoGptClient {
 
   async generateImage(request: ImageGenerationRequest): Promise<GeneratedImageResult> {
     const settings = this.getSettings();
-    const apiKey = this.requireApiKey();
+    if (settings.imageProvider === 'none') {
+      throw new NanoGptError(
+        'Image generation is turned off. Choose an Image Provider in Settings to generate art or render sketches.',
+        null,
+      );
+    }
+
+    if (settings.imageProvider === 'openrouter') {
+      const apiKey = this.readImageApiKey('openrouter');
+      if (!apiKey) {
+        throw new NanoGptError(
+          'No OpenRouter API key configured for image generation. Add your OpenRouter key in Settings.',
+          null,
+        );
+      }
+      const model = request.model ?? settings.defaultImageModel;
+      const modelMeta = model ? this.openRouterImageModelCache.get(model) : undefined;
+      const body = buildOpenRouterImagePayload({ ...request, model }, modelMeta);
+
+      let res: Response;
+      try {
+        res = await this.fetchFn(`${OPENROUTER_IMAGES_API_BASE}/images`, {
+          method: 'POST',
+          headers: buildOpenRouterImageHeaders(apiKey, true),
+          body: JSON.stringify(body),
+        });
+      } catch (error) {
+        throw this.wrapFetchError(error, 'OpenRouter');
+      }
+
+      if (!res.ok) {
+        throw formatOpenRouterImageError(res.status, await this.readErrorMessage(res));
+      }
+
+      const json = (await res.json()) as {
+        data?: Array<{
+          b64_json?: string;
+          media_type?: string;
+          url?: string;
+          revised_prompt?: string;
+        }>;
+      };
+      const first = json.data?.[0];
+      const revisedPrompt = first?.revised_prompt;
+
+      if (first?.b64_json) {
+        const decoded = decodeBase64ImageToBlob(first.b64_json, first.media_type);
+        return { ...decoded, revisedPrompt };
+      }
+
+      if (first?.url) {
+        const imgRes = await this.fetchFn(first.url);
+        if (!imgRes.ok) {
+          throw new NanoGptError(
+            `Failed to download generated image (${imgRes.status}).`,
+            imgRes.status,
+          );
+        }
+        const blob = await imgRes.blob();
+        const mimeType = blob.type || first.media_type || 'image/png';
+        return { blob, mimeType, revisedPrompt };
+      }
+
+      throw new NanoGptError('OpenRouter image response did not contain image data.', res.status);
+    }
+
+    const apiKey = this.readImageApiKey('nanogpt');
+    if (!apiKey) {
+      throw new NanoGptError('No NanoGPT API key configured. Add your key in Settings.', null);
+    }
     const origin = getApiOrigin(settings);
     const model = request.model ?? settings.defaultImageModel;
     if (!model) {
@@ -461,14 +680,8 @@ export class NanoGptClient {
     const revisedPrompt = first?.revised_prompt;
 
     if (first?.b64_json) {
-      const b64 = first.b64_json.replace(/^data:[^;]+;base64,/, '');
-      const binary = atob(b64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      const mimeType = 'image/png';
-      return { blob: new Blob([bytes], { type: mimeType }), mimeType, revisedPrompt };
+      const decoded = decodeBase64ImageToBlob(first.b64_json, 'image/png');
+      return { ...decoded, revisedPrompt };
     }
 
     const url = first?.url ?? json.imageDataUrl ?? json.imageUrl;

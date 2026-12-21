@@ -10,7 +10,9 @@ import {
   X,
 } from 'lucide-react';
 import {
+  getImageProviderPreset,
   getNanoGptSettings,
+  hasActiveImageAiConfig,
   nanoGptClient,
   type NanoGptImageModel,
 } from '../../core/ai';
@@ -195,13 +197,25 @@ export function RenderSketchModal({
   ]);
 
   const loadModels = async (subOnly: boolean, preferredModelId?: string) => {
+    const settings = getNanoGptSettings();
+    if (settings.imageProvider === 'none') {
+      setModels([]);
+      setSelectedModelId('');
+      return;
+    }
     setLoadingModels(true);
     setError(null);
     try {
-      const list = await nanoGptClient.listImageModels({ subscriptionOnly: subOnly });
+      const effectiveSubOnly = settings.imageProvider === 'nanogpt' ? subOnly : false;
+      const list = await nanoGptClient.listImageModels({ subscriptionOnly: effectiveSubOnly });
       setModels(list);
       const compatible = list.filter((m) => m.supportsImageToImage);
-      const pool = compatible.length > 0 ? compatible : list;
+      const pool =
+        settings.imageProvider === 'openrouter'
+          ? compatible
+          : compatible.length > 0
+            ? compatible
+            : list;
       setSelectedModelId((prev) => {
         const candidate = preferredModelId ?? prev;
         if (candidate && pool.some((m) => m.id === candidate)) return candidate;
@@ -216,20 +230,35 @@ export function RenderSketchModal({
 
   useEffect(() => {
     if (!open) return;
-    const defaultModel = getNanoGptSettings().defaultImageModel;
-    void loadModels(subscriptionOnly, defaultModel);
+    const settings = getNanoGptSettings();
+    if (settings.imageProvider === 'none') return;
+    void loadModels(subscriptionOnly, settings.defaultImageModel);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, subscriptionOnly]);
+
+  const aiSettings = getNanoGptSettings();
+  const imageProvider = aiSettings.imageProvider;
+  const imagePreset = getImageProviderPreset(imageProvider);
+  const imageDisabled = imageProvider === 'none';
+  const imageConfigReady = hasActiveImageAiConfig(aiSettings);
+  const isNanoGptImage = imageProvider === 'nanogpt';
+  const isOpenRouterImage = imageProvider === 'openrouter';
 
   const displayedModels = useMemo(() => {
     if (!img2imgOnly) return models;
     const compatible = models.filter((m) => m.supportsImageToImage);
+    // For OpenRouter, strictly filter to models that support input_references (do not fall back to incompatible models).
+    if (imageProvider === 'openrouter') return compatible;
     return compatible.length > 0 ? compatible : models;
-  }, [models, img2imgOnly]);
+  }, [models, img2imgOnly, imageProvider]);
 
   if (!open) return null;
 
-  const selectedModel = displayedModels.find((m) => m.id === selectedModelId) ?? models.find((m) => m.id === selectedModelId);
+  const selectedModel =
+    displayedModels.find((m) => m.id === selectedModelId) ??
+    models.find((m) => m.id === selectedModelId);
+  const selectedLacksImg2Img =
+    isOpenRouterImage && Boolean(selectedModel && !selectedModel.supportsImageToImage);
   const adherenceConfig =
     SKETCH_ADHERENCE_OPTIONS.find((a) => a.id === adherence) ?? SKETCH_ADHERENCE_OPTIONS[1]!;
 
@@ -257,6 +286,9 @@ export function RenderSketchModal({
         model: selectedModelId,
         imageDataUrl: sketchDataUrl,
         strength: adherenceConfig.strength,
+        supportedParameters: selectedModel?.supportedParameters,
+        supportsImageToImage: selectedModel?.supportsImageToImage,
+        inputModalities: selectedModel?.inputModalities,
       });
 
       const stored = await mediaStore.put(result.blob, {
@@ -357,6 +389,20 @@ export function RenderSketchModal({
         </header>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-6">
+          {imageDisabled ? (
+            <div className="rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-4 py-3 text-sm text-[var(--ww-text-muted)]">
+              Image generation is currently turned off. Open{' '}
+              <strong className="font-medium text-[var(--ww-text)]">Settings → Image Provider</strong>{' '}
+              and choose NanoGPT or OpenRouter to render sketches into illustrated maps.
+            </div>
+          ) : !imageConfigReady ? (
+            <div className="rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-4 py-2.5 text-xs text-[var(--ww-text-muted)]">
+              Add your {imagePreset.label} API key under{' '}
+              <strong className="font-medium text-[var(--ww-text)]">Settings → Image Provider</strong>{' '}
+              to render sketches into illustrated maps.
+            </div>
+          ) : null}
+
           {error && (
             <div className="rounded-xl border border-[var(--ww-danger)]/40 bg-[var(--ww-danger)]/10 px-4 py-2.5 text-sm text-[var(--ww-danger)]">
               {error}
@@ -463,19 +509,22 @@ export function RenderSketchModal({
                   />
                   Img2Img compatible
                 </label>
-                <label className="flex items-center gap-1.5 text-xs text-[var(--ww-text-muted)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={subscriptionOnly}
-                    onChange={(e) => setSubscriptionOnly(e.target.checked)}
-                    className="accent-[var(--ww-accent)]"
-                  />
-                  Subscription included only
-                </label>
+                {isNanoGptImage && (
+                  <label className="flex items-center gap-1.5 text-xs text-[var(--ww-text-muted)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={subscriptionOnly}
+                      onChange={(e) => setSubscriptionOnly(e.target.checked)}
+                      className="accent-[var(--ww-accent)]"
+                    />
+                    Subscription included only
+                  </label>
+                )}
                 <button
                   type="button"
+                  disabled={imageDisabled}
                   onClick={() => void loadModels(subscriptionOnly)}
-                  className="flex items-center gap-1 text-xs text-[var(--ww-accent)] hover:underline cursor-pointer"
+                  className="flex items-center gap-1 text-xs text-[var(--ww-accent)] hover:underline disabled:opacity-50 cursor-pointer"
                 >
                   <RefreshCw className={`h-3 w-3 ${loadingModels ? 'animate-spin' : ''}`} />
                   Refresh
@@ -485,6 +534,7 @@ export function RenderSketchModal({
 
             <select
               value={selectedModelId}
+              disabled={imageDisabled || loadingModels}
               onChange={(e) => {
                 setSelectedModelId(e.target.value);
                 setConfirmPaidOpen(false);
@@ -493,21 +543,43 @@ export function RenderSketchModal({
             >
               {displayedModels.length === 0 && (
                 <option value="">
-                  {loadingModels ? 'Loading models…' : 'No matching image models found'}
+                  {imageDisabled
+                    ? 'Image generation disabled'
+                    : loadingModels
+                      ? 'Loading models…'
+                      : isOpenRouterImage
+                        ? 'No Img2Img-compatible OpenRouter models found'
+                        : 'No matching image models found'}
                 </option>
               )}
-              {displayedModels.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} {m.isPaid ? '(Paid)' : m.subscriptionIncluded ? '(Subscription)' : ''}
-                  {m.supportsImageToImage ? ' · Img2Img' : ''}
-                </option>
-              ))}
+              {displayedModels.map((m) => {
+                const disabledOption = isOpenRouterImage && !m.supportsImageToImage;
+                return (
+                  <option key={m.id} value={m.id} disabled={disabledOption}>
+                    {m.name}{' '}
+                    {m.provider === 'openrouter'
+                      ? `(${m.pricingLabel ?? 'Paid credits'})`
+                      : m.isPaid
+                        ? '(Paid)'
+                        : m.subscriptionIncluded
+                          ? '(Subscription)'
+                          : ''}
+                    {m.supportsImageToImage
+                      ? ' · Img2Img'
+                      : isOpenRouterImage
+                        ? ' · No Img2Img'
+                        : ''}
+                  </option>
+                );
+              })}
             </select>
 
             {selectedModel?.isPaid && (
               <p className="flex items-center gap-1.5 text-xs text-[var(--ww-warning)]">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                This model is billed per-image (not covered by subscription). You will be asked to confirm before generating.
+                {isOpenRouterImage
+                  ? 'OpenRouter image models require paid account credits (no free tier). You will be asked to confirm before generating.'
+                  : 'This model is billed per-image (not covered by subscription). You will be asked to confirm before generating.'}
               </p>
             )}
           </div>
@@ -623,7 +695,15 @@ export function RenderSketchModal({
             <Button
               type="button"
               variant={renderedPreview ? 'secondary' : 'primary'}
-              disabled={generating || sketchLoading || !sketchDataUrl || !selectedModelId}
+              disabled={
+                generating ||
+                sketchLoading ||
+                imageDisabled ||
+                !imageConfigReady ||
+                selectedLacksImg2Img ||
+                !sketchDataUrl ||
+                !selectedModelId
+              }
               onClick={handleGenerateClick}
             >
               <Sparkles className="h-4 w-4" />

@@ -1,12 +1,24 @@
 # World Weaver — Current Status
 
-**Last updated:** 2026-12-18  
-**Active Milestone:** Phase 5 Two-Lane R2 Sync + Audits A, B & C Complete (`.ww-backup` remaining)  
+**Last updated:** 2026-12-20  
+**Active Milestone:** Phase 6 Rounds 1 & 2 (**Multi-Provider Text & Image AI Backends**) Complete · Open: **`.ww-backup` local export/restore** & Phase 2 deferred map items  
 **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)  
 **Hosting & Deploy:** Cloudflare Workers Static Assets (`wrangler.toml` serving `dist/` with SPA fallback; build command `npm run build`, deploy `npx wrangler deploy`) + optional `world-weaver-sync` R2 Worker (`worker/wrangler.toml`, deploy `npm run deploy:sync`)  
-**Verification:** `npm test` — **26 files, 90 tests passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
+**Verification:** `npm test` — **28 files, 103 tests passing** · `npm run typecheck` — **passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
 
-## What Was Just Completed (Cloudflare R2 Sync Backend Provisioning)
+## What Was Just Completed (Phase 6 Round 2 — Multi-Provider Image Generation & Sketch-to-Map Routing)
+- **Decoupled `imageProvider` (`src/core/ai/types.ts`, `settings.ts`, `index.ts`):** Added `imageProvider` (`'nanogpt'` default, `'openrouter'`, `'none'`), `IMAGE_PROVIDER_PRESETS`, `getImageProviderApiKey()`, `getActiveImageApiKey()`, `hasActiveImageAiConfig()`, and modular `ImageProviderAdapter` interface. Completely independent of `textProvider` and reuses existing `ww_secret_nanogpt_api_key` / `ww_secret_openrouter_api_key` in `localStorage` without key leakage.
+- **OpenRouter Unified Image API (`src/core/ai/openrouterImages.ts`, `client.ts`):** Implemented `GET https://openrouter.ai/api/v1/images/models` (parsing `supported_parameters`, `input_references`, `input_modalities`, `resolutions`/`aspect_ratio`/`size`, and `pricing`) and `POST https://openrouter.ai/api/v1/images` (`input_references` gated to `data:image/...;base64,` on compatible models, strict guard against combining `size` with `resolution`/`aspect_ratio`, `b64_json` → `Blob` decoding, and plain-English HTTP `402`/`403` credit-balance errors). Kept NanoGPT image behavior unchanged.
+- **Settings & Image Modals (`SettingsPage.tsx`, `ArtGeneratorModal.tsx`, `RenderSketchModal.tsx`):** Added a separate **Image Provider & Catalog** section (with OpenRouter paid-credit note, manual image model ID input, `Img2Img` badge, and clean `Off (Disabled)` state), updated modals to check `hasActiveImageAiConfig()`, and disabled Sketch-to-Map model options lacking `supportsImageToImage` on OpenRouter.
+- **Tests:** Added `tests/ai.imageProviders.test.ts` (6 tests), bringing the suite to **28 files, 103 tests passing**.
+
+## Previously Completed (Phase 6 Round 1 — Multi-Provider Text / Chat AI Backends)
+- **Provider Presets & Device-Local Keys (`src/core/ai/types.ts`, `settings.ts`, `index.ts`):** Added `TextProviderId` (`nanogpt`, `openrouter`, `openai`, `gemini`, `custom`), `TEXT_PROVIDER_PRESETS`, `normalizeCustomBaseUrl()`, `getTextBaseUrl()`, `isLocalCustomEndpoint()`, `hasActiveTextAiConfig()`, and per-provider `localStorage` helpers storing keys strictly under `ww_secret_*` (`ww_secret_nanogpt_api_key` preserved for backwards compatibility).
+- **Client Routing (`src/core/ai/client.ts`):** Routed `listModels()` (plain `/models` on non-NanoGPT; `?detailed=true` on NanoGPT), `streamCompletion()`, and `complete()` through the active text provider with its own key (never leaking the NanoGPT key to other providers), OpenRouter attribution headers, and plain-English CORS/key/Base URL error messages. Kept `listImageModels()`, `generateImage()`, and `fetchCreditUsage()` strictly routed to NanoGPT using `ww_secret_nanogpt_api_key`.
+- **Consumer & Settings UI (`src/app/SettingsPage.tsx`, `PlayPage.tsx`, `librarian.ts`, `ArtGeneratorModal.tsx`, `RenderSketchModal.tsx`):** Renamed AI card to **AI Providers & Models**, added Text / Chat Provider selector, custom Base URL validation, manual Model ID input beside **Refresh Models**, gated NanoGPT-only controls (`Billing Mode`, `Use local dev proxy`, `Check Balance & Usage`), and kept the **Image Model Catalog (NanoGPT Only — Round 1)** section with a separate NanoGPT key input when another text provider is active.
+- **Tests:** Added `tests/ai.providers.test.ts` (6 tests) and expanded `tests/sync.snapshot.test.ts` secret exclusion assertions, bringing the suite to **27 files, 97 tests passing**.
+
+## Previously Completed (Cloudflare R2 Sync Backend Provisioning)
 - **Provisioned & Deployed `world-weaver-sync`:** Created the `world-weaver-sync` Cloudflare R2 bucket, configured gitignored `worker/allowed-origins.local` for the live app origin + local dev, uploaded `SYNC_TOKEN` as a Worker secret, deployed `world-weaver-sync`, and verified `GET /ping` (`{ ok: true, hasData: false }`).
 
 ## What Was Just Completed (Atlas Region, Corner Editing, Freeform & Pinch-Zoom Polish)
@@ -49,6 +61,10 @@
 - **Phase 3 (`src/modules/timeline/`, `src/modules/relations/`):** Schema v2 branch overrides/tombstones, global branch switcher, Eras, parallel-track Events, `BranchManagerModal` (Fork/Diff/Merge/Archive), Two-Way Chronicle ↔ Atlas sync, Diplomacy Web, Family Trees, and Gap-Spotter.
 - **Phase 2 (`src/modules/atlas/`):** Interactive maps, nested hierarchy with cycle guard, Pan/Zoom + Pointer/Stylus drawing (`freehand`, `polyline`, `polygon`, `ruler`), layers, era filters, pins, and universal search.
 - **Phase 1 (`src/modules/worlds/`, `entities/`, `knowledge/`, `wands/`, `core/cards/`):** Worlds, 9-type Wiki with `[[wikilink]]` & FTS5, Competing Perspectives, Universal AI Wand + `ProposalSheet`, NanoGPT Image Gen, and SillyTavern/Anima JSON & PNG cards.
+
+## Planned Next
+- Phase 6 Rounds 1 & 2 are complete. Optional native OpenAI/Gemini image adapters can be plugged into `ImageProviderAdapter` later without touching UI callers.
+- Remaining roadmap items: `.ww-backup` local export/restore (Phase 5), NanoGPT base map generation, and Map-aware AI Lenses (Phase 2).
 
 ## Known Limits & Remaining Phase 5 Items
 - `.ww-backup` local export/restore remains open in Phase 5.

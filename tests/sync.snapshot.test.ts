@@ -72,6 +72,10 @@ function createNodeDbAdapter(): { db: DatabaseSync; adapter: SyncDbAdapter } {
 describe('sync world ledger snapshot export & restore', () => {
   it('excludes secrets and UI scale keys from app_kv', () => {
     expect(isExcludedKvKey('ww_secret_nanogpt_api_key')).toBe(true);
+    expect(isExcludedKvKey('ww_secret_openrouter_api_key')).toBe(true);
+    expect(isExcludedKvKey('ww_secret_openai_api_key')).toBe(true);
+    expect(isExcludedKvKey('ww_secret_gemini_api_key')).toBe(true);
+    expect(isExcludedKvKey('ww_secret_custom_api_key')).toBe(true);
     expect(isExcludedKvKey('ww_secret_sync_token')).toBe(true);
     expect(isExcludedKvKey('my_api_key')).toBe(true);
     expect(isExcludedKvKey('ui_scale')).toBe(true);
@@ -107,6 +111,18 @@ describe('sync world ledger snapshot export & restore', () => {
       },
       {
         sql: `INSERT INTO app_kv (key, value, updated_at) VALUES ('ww_secret_leak', 'nope', 10);`,
+      },
+      {
+        sql: `INSERT INTO app_kv (key, value, updated_at) VALUES ('ww_secret_openrouter_api_key', 'nope', 10);`,
+      },
+      {
+        sql: `INSERT INTO app_kv (key, value, updated_at) VALUES ('ww_secret_openai_api_key', 'nope', 10);`,
+      },
+      {
+        sql: `INSERT INTO app_kv (key, value, updated_at) VALUES ('ww_secret_gemini_api_key', 'nope', 10);`,
+      },
+      {
+        sql: `INSERT INTO app_kv (key, value, updated_at) VALUES ('ww_secret_custom_api_key', 'nope', 10);`,
       },
       {
         sql: `INSERT INTO app_kv (key, value, updated_at) VALUES ('ui_scale', '1.1', 10);`,

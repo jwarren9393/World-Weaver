@@ -67,3 +67,19 @@
 ## AUDIT C — Final Pre-Daily-Driver Audit ✅
 - [x] Full end-to-end test pass (create world → draw map → fork branch → play → apply canon proposal → encrypted sync push/pull round-trip; `.ww-backup` remains open in Phase 5)
 - [x] Zero secrets in Git verification & secret/UI exclusion from SQLite/sync payloads
+
+---
+
+## Phase 6 — Multi-Provider AI Backends
+### Round 1 — Multi-Provider Text / Chat Backends ✅
+- [x] Add provider selector + OpenAI-compatible presets in `src/core/ai/` (`nanogpt` default, `openrouter`, `openai`, `gemini`, `custom` Base URL)
+- [x] Store each provider's API key strictly in `localStorage` (`ww_secret_*` prefix, never in SQLite, backups, Cloud Sync, or Git); preserve existing `ww_secret_nanogpt_api_key` seamlessly
+- [x] Keep **Balance & Usage**, **Billing Mode (`payg`/`subscription`)**, and **Use local dev proxy** gated to NanoGPT; hide cleanly on other text providers
+- [x] Support both **Refresh Models** (for providers whose `/models` endpoint responds) and a **manual Model ID input** fallback for OpenAI-compatible/custom endpoints
+- [x] Add optional headers support where helpful (e.g. OpenRouter `HTTP-Referer` / `X-Title`) and clear CORS/auth error messages for direct-browser requests
+- [x] Keep **Image Generation** (`ArtGeneratorModal`, `RenderSketchModal`) working strictly against NanoGPT during Round 1, with a calm notice if the user's text provider is not NanoGPT and no NanoGPT key is saved
+- [x] Update unit tests and all living docs (`README.md`, `AGENTS.md`, `PROJECT_REFERENCE.md`, `docs/CURRENT_STATUS.md`, `docs/ROADMAP.md`, `docs/USER_GUIDE.md`, and regenerated `docs/USER_GUIDE.pdf`)
+
+### Round 2 — Multi-Provider Image AI Backends ✅
+- [x] Separate **Image Provider** selector from **Text Provider** (`nanogpt`, `openrouter`, `none`)
+- [x] Add OpenRouter Unified Image API (`/api/v1/images/models`, `/api/v1/images`, `input_references` gating, `size` vs. `resolution`/`aspect_ratio` guard, `402`/`403` credit-balance errors) behind a modular `ImageProviderAdapter` interface for future native OpenAI/Gemini adapters

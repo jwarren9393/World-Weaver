@@ -20,8 +20,8 @@ import {
   X,
 } from 'lucide-react';
 import {
-  getNanoGptApiKey,
   getNanoGptSettings,
+  hasActiveTextAiConfig,
   NanoGptCancelledError,
   nanoGptClient,
 } from '../../core/ai';
@@ -180,9 +180,9 @@ export function PlayPage(): React.JSX.Element {
   }, [entities]);
 
   const aiSettings = getNanoGptSettings();
-  const hasAiKey = Boolean(getNanoGptApiKey());
+  const hasAiConfig = hasActiveTextAiConfig(aiSettings);
   const hasDefaultModel = Boolean(aiSettings.defaultModel.trim());
-  const aiReady = hasAiKey && hasDefaultModel;
+  const aiReady = hasAiConfig && hasDefaultModel;
 
   // Load world-level catalogs & sessions
   const worldDataReqRef = useRef(0);
@@ -387,7 +387,7 @@ export function PlayPage(): React.JSX.Element {
   }) => {
     if (!activeSession || !contextPacket || streaming) return;
     if (!aiReady) {
-      setPlayError('Configure your NanoGPT API key and default model in Settings first.');
+      setPlayError('Connect your AI API key and pick a default model in Settings first.');
       return;
     }
 
@@ -899,7 +899,7 @@ export function PlayPage(): React.JSX.Element {
             {!aiReady && (
               <div className="flex items-center justify-between gap-3 border-b border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-4 py-2 text-xs">
                 <span className="text-[var(--ww-text-muted)]">
-                  Connect your NanoGPT API key and pick a default model to stream story beats.
+                  Connect your AI API key and pick a default model in Settings to stream story beats.
                 </span>
                 <Link
                   to="/settings"

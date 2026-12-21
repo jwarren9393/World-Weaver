@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Image as ImageIcon, RefreshCw, Sparkles, X } from 'lucide-react';
 import {
+  getImageProviderPreset,
   getNanoGptSettings,
+  hasActiveImageAiConfig,
   nanoGptClient,
   type NanoGptImageModel,
 } from '../../core/ai';
@@ -51,10 +53,17 @@ export function ArtGeneratorModal({
   }, [open, worldArtStylePrompt, entity]);
 
   const loadModels = async (subOnly: boolean, preferredModelId?: string) => {
+    const settings = getNanoGptSettings();
+    if (settings.imageProvider === 'none') {
+      setModels([]);
+      setSelectedModelId('');
+      return;
+    }
     setLoadingModels(true);
     setError(null);
     try {
-      const list = await nanoGptClient.listImageModels({ subscriptionOnly: subOnly });
+      const effectiveSubOnly = settings.imageProvider === 'nanogpt' ? subOnly : false;
+      const list = await nanoGptClient.listImageModels({ subscriptionOnly: effectiveSubOnly });
       setModels(list);
       setSelectedModelId((prev) => {
         const candidate = preferredModelId ?? prev;
@@ -70,13 +79,21 @@ export function ArtGeneratorModal({
 
   useEffect(() => {
     if (!open) return;
-    const defaultModel = getNanoGptSettings().defaultImageModel;
-    void loadModels(subscriptionOnly, defaultModel);
+    const settings = getNanoGptSettings();
+    if (settings.imageProvider === 'none') return;
+    void loadModels(subscriptionOnly, settings.defaultImageModel);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, subscriptionOnly]);
 
   if (!open) return null;
 
+  const aiSettings = getNanoGptSettings();
+  const imageProvider = aiSettings.imageProvider;
+  const imagePreset = getImageProviderPreset(imageProvider);
+  const imageDisabled = imageProvider === 'none';
+  const imageConfigReady = hasActiveImageAiConfig(aiSettings);
+  const isNanoGptImage = imageProvider === 'nanogpt';
+  const isOpenRouterImage = imageProvider === 'openrouter';
   const selectedModel = models.find((m) => m.id === selectedModelId);
 
   const runGeneration = async () => {
@@ -97,6 +114,9 @@ export function ArtGeneratorModal({
       const result = await nanoGptClient.generateImage({
         prompt: prompt.trim(),
         model: selectedModelId,
+        supportedParameters: selectedModel?.supportedParameters,
+        supportsImageToImage: selectedModel?.supportsImageToImage,
+        inputModalities: selectedModel?.inputModalities,
       });
 
       const kind =
@@ -189,6 +209,20 @@ export function ArtGeneratorModal({
         </header>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-6">
+          {imageDisabled ? (
+            <div className="rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-4 py-3 text-sm text-[var(--ww-text-muted)]">
+              Image generation is currently turned off. Open{' '}
+              <strong className="font-medium text-[var(--ww-text)]">Settings → Image Provider</strong>{' '}
+              and choose NanoGPT or OpenRouter to generate portraits and art.
+            </div>
+          ) : !imageConfigReady ? (
+            <div className="rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-4 py-2.5 text-xs text-[var(--ww-text-muted)]">
+              Add your {imagePreset.label} API key under{' '}
+              <strong className="font-medium text-[var(--ww-text)]">Settings → Image Provider</strong>{' '}
+              to generate art.
+            </div>
+          ) : null}
+
           {error && (
             <div className="rounded-xl border border-[var(--ww-danger)]/40 bg-[var(--ww-danger)]/10 px-4 py-2.5 text-sm text-[var(--ww-danger)]">
               {error}
@@ -211,18 +245,21 @@ export function ArtGeneratorModal({
             <div className="flex items-center justify-between">
               <label className="text-xs font-medium text-[var(--ww-text-muted)]">Image Model</label>
               <div className="flex items-center gap-3">
-                <label className="flex items-center gap-1.5 text-xs text-[var(--ww-text-muted)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={subscriptionOnly}
-                    onChange={(e) => setSubscriptionOnly(e.target.checked)}
-                  />
-                  Subscription-only
-                </label>
+                {isNanoGptImage && (
+                  <label className="flex items-center gap-1.5 text-xs text-[var(--ww-text-muted)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={subscriptionOnly}
+                      onChange={(e) => setSubscriptionOnly(e.target.checked)}
+                    />
+                    Subscription-only
+                  </label>
+                )}
                 <button
                   type="button"
+                  disabled={imageDisabled}
                   onClick={() => void loadModels(subscriptionOnly)}
-                  className="inline-flex items-center gap-1 text-xs text-[var(--ww-accent)] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs text-[var(--ww-accent)] hover:underline disabled:opacity-50 cursor-pointer"
                 >
                   <RefreshCw className="h-3 w-3" /> Refresh
                 </button>
@@ -232,13 +269,24 @@ export function ArtGeneratorModal({
             <select
               value={selectedModelId}
               onChange={(e) => setSelectedModelId(e.target.value)}
-              disabled={loadingModels}
+              disabled={loadingModels || imageDisabled}
               className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-3 py-2 text-sm text-[var(--ww-text)]"
             >
-              {models.length === 0 && <option value="">No image models available</option>}
+              {models.length === 0 && (
+                <option value="">
+                  {imageDisabled ? 'Image generation disabled' : 'No image models available'}
+                </option>
+              )}
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.name} {m.isPaid ? '(Paid)' : m.subscriptionIncluded ? '(Subscription)' : ''}
+                  {m.name}{' '}
+                  {m.provider === 'openrouter'
+                    ? `(${m.pricingLabel ?? 'Paid credits'})`
+                    : m.isPaid
+                      ? '(Paid)'
+                      : m.subscriptionIncluded
+                        ? '(Subscription)'
+                        : ''}
                   {m.supportsImageToImage ? ' · Img2Img' : ''}
                 </option>
               ))}
@@ -246,8 +294,12 @@ export function ArtGeneratorModal({
 
             {selectedModel?.isPaid && (
               <div className="flex items-center gap-2 text-xs text-[var(--ww-warning)]">
-                <Badge tone="warning">Paid model</Badge>
-                <span>Generating with this model uses pay-as-you-go balance.</span>
+                <Badge tone="warning">{isOpenRouterImage ? 'Paid credits' : 'Paid model'}</Badge>
+                <span>
+                  {isOpenRouterImage
+                    ? 'OpenRouter image models require a paid credit balance (no free tier).'
+                    : 'Generating with this model uses pay-as-you-go balance.'}
+                </span>
               </div>
             )}
           </div>
@@ -270,7 +322,8 @@ export function ArtGeneratorModal({
                     Confirm Paid Image Generation
                   </p>
                   <p className="text-xs text-[var(--ww-text-muted)]">
-                    "{selectedModel?.name}" is a paid model and will deduct credits from your NanoGPT balance.
+                    "{selectedModel?.name}" is a paid model and will deduct credits from your{' '}
+                    {isOpenRouterImage ? 'OpenRouter' : 'NanoGPT'} balance.
                   </p>
                 </div>
               </div>
@@ -297,7 +350,7 @@ export function ArtGeneratorModal({
           </Button>
           <Button
             type="button"
-            disabled={generating || !selectedModelId}
+            disabled={generating || imageDisabled || !imageConfigReady || !selectedModelId}
             onClick={handleGenerateClick}
           >
             <Sparkles className="h-4 w-4" /> {generating ? 'Generating…' : 'Generate Art'}

@@ -2,7 +2,7 @@
 
 World Weaver is a private, offline-first living world engine and narrative roleplay studio that runs right in your browser (and installs like a native app on phone, tablet, or desktop).
 
-I built World Weaver because I wanted one calm, uncluttered place to map out a setting, track how history and factions change over time, and actually *play* scenes inside that world—without bloated dashboards, middleman servers, or AI tools that forget who knows what. You bring your own NanoGPT API key, your worlds stay on your device, and there is no World Weaver account.
+I built World Weaver because I wanted one calm, uncluttered place to map out a setting, track how history and factions change over time, and actually *play* scenes inside that world—without bloated dashboards, middleman servers, or AI tools that forget who knows what. You bring your own AI API key (NanoGPT, OpenRouter, OpenAI, Google Gemini, or any OpenAI-compatible endpoint such as Ollama/LM Studio), your worlds stay on your device, and there is no World Weaver account.
 
 If you're into deep worldbuilding, alternate timelines, and character-driven roleplay where maps, lore, and living memory stay connected, grab it and make it yours.
 
@@ -13,7 +13,7 @@ If you're into deep worldbuilding, alternate timelines, and character-driven rol
 - **One connected 4D world (Branch + Time + Space + Perspective):** A city on your map, an event in your timeline, a faction secret in your wiki, and a roleplay scene in Play Mode all point to the same living truth—anchored to where it is, when it happened, which timeline branch you're on, and who actually knows about it.
 - **Worldbuilding and play under one roof:** No more building lore in one app and copy-pasting walls of text into another. Click any pin on your map, pick a date, and **Drop In** straight into a live scene with the right cast, location, and era already loaded.
 - **Calm, user-initiated AI:** AI helps when you ask—drafting entries with Wands, illustrating portraits, or running a scene—and every AI change to your canon goes through a reviewable **Proposal Sheet** so nothing overwrites your world behind your back.
-- **Private and local-first by default:** Your worlds, maps, artwork, and stories live in your browser's local SQLite database and OPFS media storage, with multi-tab locking and strict no-auto-wipe protection. Nothing leaves your device except the prompts you send to NanoGPT (and optional cloud sync if you deploy your own Cloudflare R2 bucket).
+- **Private and local-first by default:** Your worlds, maps, artwork, and stories live in your browser's local SQLite database and OPFS media storage, with multi-tab locking and strict no-auto-wipe protection. Nothing leaves your device except the prompts you send to your chosen AI provider (and optional cloud sync if you deploy your own Cloudflare R2 bucket).
 
 ## How It All Fits Together
 
@@ -21,7 +21,7 @@ If you're into deep worldbuilding, alternate timelines, and character-driven rol
 
 - **Nested maps:** Import your own map images (reused from a shared library without duplicate uploads) or start from a blank canvas, then nest regional or city maps inside world pins with breadcrumb navigation.
 - **Pan, zoom, and stylus drawing:** Draw borders, routes, regions (**Corners** or **Freeform** mode with draggable corner handles), freehand notes, and aspect-ratio-accurate travel rulers with mouse, touch, or pen (`Pen only` mode, tap/swipe **Eraser**, **Clear** canvas, context-aware Undo, and fullscreen mode on mobile/tablet).
-- **Sketch-to-Map ("Render Sketch"):** Flatten rough canvas sketches and translate visible stroke labels, layer names, and pins into illustrated cartography via NanoGPT image-to-image, saving non-destructively as a new map or base image.
+- **Sketch-to-Map ("Render Sketch"):** Flatten rough canvas sketches and translate visible stroke labels, layer names, and pins into illustrated cartography via NanoGPT or OpenRouter image-to-image, saving non-destructively as a new map or base image.
 - **Layers, eras, and Drop In:** Toggle map layers, filter pins and strokes by era or timeline date, and click any pin to jump to its Wiki entry, inspect its Chronicle link, or **Drop In** directly into Play Mode at that exact place and time.
 
 ### Chronicle & Branching (Timelines & Relationships)
@@ -45,7 +45,7 @@ If you're into deep worldbuilding, alternate timelines, and character-driven rol
 ### Universal AI Wands & Image Studio
 
 - **AI Wands:** Use `Create`, `Edit`, or `Base On` anywhere you're building lore, reviewing every suggested change in `ProposalSheet` before it touches SQLite.
-- **NanoGPT Image Gen:** Generate portraits and world art with your world's `art_style_prompt` and visual entity fields automatically plumbed in, saved with WebP thumbnails and a browsable Art History gallery.
+- **Art & Portraits Studio:** Generate portraits and world art via **NanoGPT** or **OpenRouter** (or disable images entirely) with your world's `art_style_prompt` and visual entity fields automatically plumbed in, saved with WebP thumbnails and a browsable Art History gallery.
 
 ### Appearance & Atmosphere
 
@@ -58,14 +58,15 @@ If you're into deep worldbuilding, alternate timelines, and character-driven rol
 - **Optional Two-Lane Cloudflare R2 Sync:** Want to move between desktop, tablet, and phone? Deploy the included Cloudflare Worker + R2 bucket (`worker/`) for strictly **manual** Pull / Push sync:
   - **Lane 1 (`world_ledger_v1.json`):** Syncs your worlds, branches, wiki, maps, timelines, relationships, and play sessions with ETag conflict checks (so two devices never silently overwrite each other) and optional AES-256-GCM passphrase encryption.
   - **Lane 2 (`media/<sha256>.<ext>`):** Syncs maps, portraits, generated art, and thumbnails separately by content hash, uploading or downloading only files that are new or missing locally.
-- **What never leaves your device:** Your NanoGPT API key, R2 sync token, encryption passphrase, and UI/reading font sizes stay strictly in local browser storage and are never written to SQLite, backups, or cloud sync payloads.
+- **What never leaves your device:** Your AI provider API keys, R2 sync token, encryption passphrase, and UI/reading font sizes stay strictly in local browser storage and are never written to SQLite, backups, or cloud sync payloads.
 
 ## Getting Started & Technical Details
 
 ### Requirements
 
 - Node.js (v20+ recommended)
-- A [NanoGPT](https://nano-gpt.com) API key (pay-as-you-go or subscription; browse text and image models inside Settings)
+- A text/chat API key for **NanoGPT**, **OpenRouter**, **OpenAI**, **Google Gemini**, or a **Custom (OpenAI-compatible)** server (like Ollama or LM Studio).
+- For **Wiki Art & Sketch-to-Map**, choose **NanoGPT** (Pay-as-you-go or Subscription), **OpenRouter** (paid credit balance required — no free-tier image models), or **Off (Disabled)** independently of your text provider.
 
 ### Run Locally
 
@@ -79,7 +80,7 @@ npm run dev
 Open **http://localhost:5173** in your browser, then:
 
 1. Click **New World** in the top bar to name your setting and choose a calendar.
-2. Go to **Settings → AI & NanoGPT**, paste your NanoGPT API key, and pick your default text and image models.
+2. Go to **Settings → AI Providers & Models**, choose your **Text / Chat Provider** (and optional separate **Image Provider**), paste your API key(s), and pick or type your default models.
 3. Start sketching maps in **Atlas**, logging eras in **Chronicle**, or building entries in **Wiki** (press `Ctrl/Cmd + /` anytime for your scratchpad Notebook).
 4. Click any map pin and hit **Drop In**—or open **Play**—to step into a live scene.
 
@@ -95,7 +96,7 @@ Open your local or deployed World Weaver URL in Chrome, Edge, or Safari and choo
 | Routing & Icons | React Router 7, Lucide React |
 | Offline & Storage | Vite PWA (Workbox), `@sqlite.org/sqlite-wasm` (`opfs-sahpool` + FTS5), OPFS media store |
 | Hosting & Sync (Optional) | Cloudflare Workers Static Assets + Cloudflare R2 Two-Lane Sync Worker |
-| Testing | Vitest 5 (`npm test` — 90 tests) |
+| Testing | Vitest 5 (`npm test` — 103 tests) |
 
 ### CLI Commands
 
@@ -119,5 +120,5 @@ Open your local or deployed World Weaver URL in Chrome, Edge, or Safari and choo
 ## Honest Scope
 
 - World Weaver is built for **narrative & lore**—it intentionally excludes RPG stat sheets, dice rollers, inventories, economies, and long-form book manuscript editors.
-- Portable `.ww-backup` file export/restore, NanoGPT base map generation, and map-aware AI lenses are planned on the roadmap and not yet implemented.
+- Portable `.ww-backup` file export/restore, native OpenAI/Gemini image adapters, base map generation from scratch, and map-aware AI lenses are planned on the roadmap and not yet implemented.
 - Clearing your browser's site data for World Weaver's origin wipes local storage—set up Two-Lane R2 Sync (or keep your own backups once available) before clearing browser data.

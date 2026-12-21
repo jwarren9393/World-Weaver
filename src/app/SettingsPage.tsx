@@ -18,16 +18,26 @@ import {
   Moon,
 } from 'lucide-react';
 import {
-  clearNanoGptApiKey,
-  getNanoGptApiKey,
+  clearProviderApiKey,
+  getImageProviderApiKey,
+  getImageProviderPreset,
   getNanoGptSettings,
+  getProviderApiKey,
+  getTextBaseUrl,
+  getTextProviderPreset,
+  IMAGE_PROVIDER_PRESETS,
+  isLocalCustomEndpoint,
   nanoGptClient,
+  normalizeCustomBaseUrl,
   saveNanoGptSettings,
-  setNanoGptApiKey,
+  setProviderApiKey,
+  TEXT_PROVIDER_PRESETS,
   type CreditUsageResult,
+  type ImageProviderId,
   type NanoGptImageModel,
   type NanoGptModel,
   type NanoGptSettings,
+  type TextProviderId,
 } from '../core/ai';
 import { dbClient } from '../core/db';
 import { mediaStore } from '../core/media';
@@ -57,11 +67,24 @@ export function SettingsPage(): React.JSX.Element {
   const { state: dbState, retry: retryDb, requestPersistence } = useDb();
   const { refreshWorlds } = useWorld();
 
-  // NanoGPT state
-  const [apiKeyInput, setApiKeyInput] = useState<string>(() => getNanoGptApiKey());
+  // AI Providers & Models state
+  const [aiSettings, setAiSettings] = useState<NanoGptSettings>(() => getNanoGptSettings());
+  const [apiKeyInput, setApiKeyInput] = useState<string>(() =>
+    getProviderApiKey(getNanoGptSettings().textProvider),
+  );
   const [showKey, setShowKey] = useState(false);
   const [keySavedFlash, setKeySavedFlash] = useState(false);
-  const [aiSettings, setAiSettings] = useState<NanoGptSettings>(() => getNanoGptSettings());
+  const [keySavedVersion, setKeySavedVersion] = useState(0);
+
+  // Separate image provider key input shown when imageProvider !== 'none' and !== textProvider
+  const [imageKeyInput, setImageKeyInput] = useState<string>(() =>
+    getImageProviderApiKey(getNanoGptSettings().imageProvider),
+  );
+  const [showImageKey, setShowImageKey] = useState(false);
+  const [imageKeySavedFlash, setImageKeySavedFlash] = useState(false);
+  const [imageModelIdInput, setImageModelIdInput] = useState<string>(
+    () => getNanoGptSettings().defaultImageModel,
+  );
 
   const [usage, setUsage] = useState<CreditUsageResult | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
@@ -71,6 +94,7 @@ export function SettingsPage(): React.JSX.Element {
   const [modelsLoading, setModelsLoading] = useState(false);
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [modelFilter, setModelFilter] = useState('');
+  const [modelIdInput, setModelIdInput] = useState<string>(() => getNanoGptSettings().defaultModel);
 
   const [showImageCatalog, setShowImageCatalog] = useState(false);
   const [imageModels, setImageModels] = useState<NanoGptImageModel[]>([]);
@@ -127,20 +151,111 @@ export function SettingsPage(): React.JSX.Element {
     return subscribeSyncSettings((next) => setSyncSettings(next));
   }, []);
 
+  const activeProviderPreset = getTextProviderPreset(aiSettings.textProvider);
+  const activeImagePreset = getImageProviderPreset(aiSettings.imageProvider);
+  const isNanoGptActive = aiSettings.textProvider === 'nanogpt';
+  const isNanoGptImage = aiSettings.imageProvider === 'nanogpt';
+  const isImageEnabled = aiSettings.imageProvider !== 'none';
+  const imageSharesTextKey =
+    isImageEnabled && aiSettings.imageProvider === aiSettings.textProvider;
+  const activeSavedKey = useMemo(
+    () => getProviderApiKey(aiSettings.textProvider),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [aiSettings.textProvider, keySavedVersion],
+  );
+  const activeSavedImageKey = useMemo(
+    () => getImageProviderApiKey(aiSettings.imageProvider),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [aiSettings.imageProvider, keySavedVersion],
+  );
+  const normalizedCustomUrl =
+    aiSettings.textProvider === 'custom' ? normalizeCustomBaseUrl(aiSettings.customBaseUrl) : '';
+  const customUrlInvalid =
+    aiSettings.textProvider === 'custom' &&
+    aiSettings.customBaseUrl.trim().length > 0 &&
+    !normalizedCustomUrl;
+  const activeTextBaseUrl = getTextBaseUrl(aiSettings);
+  const isLocalCustom = isLocalCustomEndpoint(aiSettings);
+
   const updateAiSettings = (patch: Partial<NanoGptSettings>) => {
-    setAiSettings((prev) => saveNanoGptSettings({ ...prev, ...patch }));
+    setAiSettings((prev) => {
+      const next = saveNanoGptSettings({ ...prev, ...patch });
+      if (patch.defaultModel !== undefined) {
+        setModelIdInput(next.defaultModel);
+      }
+      if (patch.defaultImageModel !== undefined) {
+        setImageModelIdInput(next.defaultImageModel);
+      }
+      return next;
+    });
+  };
+
+  const handleSelectTextProvider = (provider: TextProviderId) => {
+    if (provider === aiSettings.textProvider) return;
+    updateAiSettings({ textProvider: provider });
+    setApiKeyInput(getProviderApiKey(provider));
+    setImageKeyInput(getImageProviderApiKey(aiSettings.imageProvider));
+    setShowKey(false);
+    setModels([]);
+    setModelsError(null);
+    setModelFilter('');
+    setUsage(null);
+    setUsageError(null);
+  };
+
+  const handleSelectImageProvider = (provider: ImageProviderId) => {
+    if (provider === aiSettings.imageProvider) return;
+    updateAiSettings({ imageProvider: provider, defaultImageModel: '' });
+    setImageKeyInput(getImageProviderApiKey(provider));
+    setShowImageKey(false);
+    setImageModels([]);
+    setImageModelsError(null);
   };
 
   const handleSaveKey = () => {
-    setNanoGptApiKey(apiKeyInput);
+    setProviderApiKey(aiSettings.textProvider, apiKeyInput);
+    if (imageSharesTextKey) {
+      setImageKeyInput(apiKeyInput.trim());
+    }
+    setKeySavedVersion((v) => v + 1);
     setKeySavedFlash(true);
     window.setTimeout(() => setKeySavedFlash(false), 2000);
   };
 
   const handleClearKey = () => {
-    clearNanoGptApiKey();
+    clearProviderApiKey(aiSettings.textProvider);
     setApiKeyInput('');
-    setUsage(null);
+    if (imageSharesTextKey) {
+      setImageKeyInput('');
+    }
+    if (isNanoGptActive) {
+      setUsage(null);
+    }
+    setKeySavedVersion((v) => v + 1);
+  };
+
+  const handleSaveImageKey = () => {
+    if (aiSettings.imageProvider === 'none') return;
+    setProviderApiKey(aiSettings.imageProvider, imageKeyInput);
+    if (imageSharesTextKey) {
+      setApiKeyInput(imageKeyInput.trim());
+    }
+    setKeySavedVersion((v) => v + 1);
+    setImageKeySavedFlash(true);
+    window.setTimeout(() => setImageKeySavedFlash(false), 2000);
+  };
+
+  const handleClearImageKey = () => {
+    if (aiSettings.imageProvider === 'none') return;
+    clearProviderApiKey(aiSettings.imageProvider);
+    setImageKeyInput('');
+    if (imageSharesTextKey) {
+      setApiKeyInput('');
+    }
+    if (isNanoGptImage) {
+      setUsage(null);
+    }
+    setKeySavedVersion((v) => v + 1);
   };
 
   const persistSyncInputs = (): SyncSettings => {
@@ -420,116 +535,187 @@ export function SettingsPage(): React.JSX.Element {
         </div>
       </Card>
 
-      {/* 2. AI & NanoGPT */}
+      {/* 2. AI Providers & Models */}
       <Card elevated className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Sparkles className="h-5 w-5 text-[var(--ww-accent)]" />
             <div>
-              <h2 className="font-literary text-lg font-semibold">AI &amp; NanoGPT</h2>
+              <h2 className="font-literary text-lg font-semibold">AI Providers &amp; Models</h2>
               <p className="text-xs text-[var(--ww-text-muted)]">
-                Your API key stays only on this device and is never included in backups or cloud sync
+                Each provider’s API key stays only on this device and is never included in backups or cloud sync
               </p>
             </div>
           </div>
-          {getNanoGptApiKey() ? (
+          {activeSavedKey ? (
             <Badge tone="success">
               <CheckCircle2 className="h-3.5 w-3.5" /> Key saved locally
             </Badge>
+          ) : isLocalCustom ? (
+            <Badge tone="accent">Local endpoint (key optional)</Badge>
           ) : (
             <Badge tone="neutral">No key set</Badge>
           )}
         </div>
 
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <div className="relative flex-1">
-            <input
-              type={showKey ? 'text' : 'password'}
-              value={apiKeyInput}
-              onChange={(e) => setApiKeyInput(e.target.value)}
-              placeholder="Paste your NanoGPT API key…"
-              autoComplete="off"
-              className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3 py-2 pr-10 text-sm focus:border-[var(--ww-accent)] focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => setShowKey((v) => !v)}
-              aria-label={showKey ? 'Hide API key' : 'Show API key'}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--ww-text-muted)] hover:text-[var(--ww-text)] cursor-pointer"
-            >
-              {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
+        {/* Text / Chat Provider Selector */}
+        <div className="space-y-2">
+          <label className="block text-sm font-medium">Text / Chat Provider</label>
+          <div className="flex flex-wrap gap-2">
+            {TEXT_PROVIDER_PRESETS.map((preset) => {
+              const active = aiSettings.textProvider === preset.id;
+              return (
+                <Button
+                  key={preset.id}
+                  size="sm"
+                  variant={active ? 'primary' : 'secondary'}
+                  onClick={() => handleSelectTextProvider(preset.id)}
+                >
+                  {preset.label}
+                </Button>
+              );
+            })}
           </div>
-          <Button variant="primary" onClick={handleSaveKey}>
-            {keySavedFlash ? 'Saved!' : 'Save Key'}
-          </Button>
-          <Button variant="secondary" onClick={handleClearKey}>
-            Clear
-          </Button>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <span className="block text-sm font-medium">Billing Mode</span>
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant={aiSettings.billingMode === 'payg' ? 'primary' : 'secondary'}
-                onClick={() => updateAiSettings({ billingMode: 'payg' })}
-              >
-                Pay-as-you-go
-              </Button>
-              <Button
-                size="sm"
-                variant={aiSettings.billingMode === 'subscription' ? 'primary' : 'secondary'}
-                onClick={() => updateAiSettings({ billingMode: 'subscription' })}
-              >
-                Subscription
-              </Button>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3.5 py-2.5">
-            <div>
-              <span className="block text-sm font-medium">Use local dev proxy</span>
-              <span className="block text-xs text-[var(--ww-text-muted)]">
-                Routes via /nano-gpt during local Vite dev/preview
-              </span>
-            </div>
-            <input
-              type="checkbox"
-              checked={aiSettings.useDevProxy}
-              onChange={(e) => updateAiSettings({ useDevProxy: e.target.checked })}
-              className="h-4 w-4 accent-[var(--ww-accent)]"
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Button size="sm" onClick={handleCheckUsage} disabled={usageLoading}>
-            <RefreshCw className={`h-3.5 w-3.5 ${usageLoading ? 'animate-spin' : ''}`} />
-            {usageLoading ? 'Checking…' : 'Check Balance & Usage'}
-          </Button>
-          {usage && (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              {usage.balanceUsd !== null && (
-                <Badge tone="success">Balance: ${usage.balanceUsd.toFixed(4)}</Badge>
-              )}
-              {usage.subscriptionRemainingLabel && (
-                <Badge tone="accent">Subscription: {usage.subscriptionRemainingLabel}</Badge>
-              )}
-            </div>
+          <p className="text-xs text-[var(--ww-text-muted)]">
+            {activeProviderPreset.docsHint} {activeProviderPreset.browserNote}
+          </p>
+          {activeTextBaseUrl && !isNanoGptActive && (
+            <p className="text-[11px] text-[var(--ww-text-muted)]">
+              Endpoint: <code className="text-[var(--ww-text)]">{activeTextBaseUrl}</code>
+            </p>
           )}
-          {usageError && <span className="text-xs text-[var(--ww-danger)]">{usageError}</span>}
         </div>
 
-        {/* Text Model Picker */}
+        {/* Custom Base URL (only for custom provider) */}
+        {aiSettings.textProvider === 'custom' && (
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium">Base URL (OpenAI-compatible)</label>
+            <input
+              type="url"
+              value={aiSettings.customBaseUrl}
+              onChange={(e) => updateAiSettings({ customBaseUrl: e.target.value })}
+              placeholder="https://api.example.com/v1 or http://localhost:11434/v1"
+              autoComplete="off"
+              className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3 py-2 text-sm focus:border-[var(--ww-accent)] focus:outline-none"
+            />
+            {customUrlInvalid ? (
+              <p className="text-xs text-[var(--ww-danger)]">
+                Enter a valid https:// URL, or http://localhost / http://127.0.0.1 for local servers.
+              </p>
+            ) : normalizedCustomUrl ? (
+              <p className="text-xs text-[var(--ww-text-muted)]">
+                Normalized endpoint:{' '}
+                <code className="text-[var(--ww-text)]">{normalizedCustomUrl}/chat/completions</code>
+              </p>
+            ) : (
+              <p className="text-xs text-[var(--ww-text-muted)]">
+                Example: Ollama uses <code className="text-[var(--ww-text)]">http://localhost:11434/v1</code>
+                ; LM Studio uses <code className="text-[var(--ww-text)]">http://localhost:1234/v1</code>.
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Active Provider API Key */}
+        <div className="space-y-1.5">
+          <label className="block text-sm font-medium">
+            {activeProviderPreset.label} API Key
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="relative flex-1">
+              <input
+                type={showKey ? 'text' : 'password'}
+                value={apiKeyInput}
+                onChange={(e) => setApiKeyInput(e.target.value)}
+                placeholder={activeProviderPreset.apiKeyPlaceholder}
+                autoComplete="off"
+                className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3 py-2 pr-10 text-sm focus:border-[var(--ww-accent)] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowKey((v) => !v)}
+                aria-label={showKey ? 'Hide API key' : 'Show API key'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--ww-text-muted)] hover:text-[var(--ww-text)] cursor-pointer"
+              >
+                {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+            <Button variant="primary" onClick={handleSaveKey}>
+              {keySavedFlash ? 'Saved!' : 'Save Key'}
+            </Button>
+            <Button variant="secondary" onClick={handleClearKey}>
+              Clear
+            </Button>
+          </div>
+        </div>
+
+        {/* NanoGPT-only billing, proxy, and usage controls */}
+        {isNanoGptActive && (
+          <>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <span className="block text-sm font-medium">Billing Mode</span>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant={aiSettings.billingMode === 'payg' ? 'primary' : 'secondary'}
+                    onClick={() => updateAiSettings({ billingMode: 'payg' })}
+                  >
+                    Pay-as-you-go
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={aiSettings.billingMode === 'subscription' ? 'primary' : 'secondary'}
+                    onClick={() => updateAiSettings({ billingMode: 'subscription' })}
+                  >
+                    Subscription
+                  </Button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3.5 py-2.5">
+                <div>
+                  <span className="block text-sm font-medium">Use local dev proxy</span>
+                  <span className="block text-xs text-[var(--ww-text-muted)]">
+                    Routes via /nano-gpt during local Vite dev/preview
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={aiSettings.useDevProxy}
+                  onChange={(e) => updateAiSettings({ useDevProxy: e.target.checked })}
+                  className="h-4 w-4 accent-[var(--ww-accent)]"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <Button size="sm" onClick={handleCheckUsage} disabled={usageLoading}>
+                <RefreshCw className={`h-3.5 w-3.5 ${usageLoading ? 'animate-spin' : ''}`} />
+                {usageLoading ? 'Checking…' : 'Check Balance & Usage'}
+              </Button>
+              {usage && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {usage.balanceUsd !== null && (
+                    <Badge tone="success">Balance: ${usage.balanceUsd.toFixed(4)}</Badge>
+                  )}
+                  {usage.subscriptionRemainingLabel && (
+                    <Badge tone="accent">Subscription: {usage.subscriptionRemainingLabel}</Badge>
+                  )}
+                </div>
+              )}
+              {usageError && <span className="text-xs text-[var(--ww-danger)]">{usageError}</span>}
+            </div>
+          </>
+        )}
+
+        {/* Text Model Picker + Manual Model ID */}
         <div className="space-y-2.5 border-t border-[var(--ww-border)] pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="text-sm font-medium">Default Text Model</span>
               <p className="text-xs text-[var(--ww-text-muted)]">
-                Current: <code className="text-[var(--ww-text)]">{aiSettings.defaultModel}</code>
+                Type or paste any model ID directly, or refresh the list from {activeProviderPreset.label}.
               </p>
             </div>
             <Button size="sm" onClick={handleLoadModels} disabled={modelsLoading}>
@@ -537,6 +723,29 @@ export function SettingsPage(): React.JSX.Element {
               {modelsLoading ? 'Loading…' : 'Refresh Models'}
             </Button>
           </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              type="text"
+              value={modelIdInput}
+              onChange={(e) => {
+                const value = e.target.value;
+                setModelIdInput(value);
+                if (value.trim()) {
+                  updateAiSettings({ defaultModel: value.trim() });
+                }
+              }}
+              onBlur={() => {
+                if (!modelIdInput.trim()) {
+                  setModelIdInput(aiSettings.defaultModel);
+                }
+              }}
+              placeholder={activeProviderPreset.defaultModelPlaceholder}
+              autoComplete="off"
+              className="flex-1 rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3 py-2 text-sm focus:border-[var(--ww-accent)] focus:outline-none"
+            />
+          </div>
+
           {modelsError && <p className="text-xs text-[var(--ww-danger)]">{modelsError}</p>}
 
           {models.length > 0 && (
@@ -572,87 +781,212 @@ export function SettingsPage(): React.JSX.Element {
           )}
         </div>
 
-        {/* Image Model Catalog */}
-        <div className="space-y-2.5 border-t border-[var(--ww-border)] pt-4">
+        {/* Image Provider & Model Catalog (decoupled from Text Provider) */}
+        <div className="space-y-3 border-t border-[var(--ww-border)] pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ImageIcon className="h-4 w-4 text-[var(--ww-accent)]" />
-              <span className="text-sm font-medium">Image Model Catalog</span>
+              <span className="text-sm font-medium">Image Provider &amp; Catalog</span>
             </div>
-            <div className="flex items-center gap-2">
-              <label className="flex items-center gap-1.5 text-xs text-[var(--ww-text-muted)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={aiSettings.subscriptionOnlyImages}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    updateAiSettings({ subscriptionOnlyImages: checked });
-                    if (showImageCatalog) {
-                      void handleLoadImageModels(checked);
-                    }
-                  }}
-                  className="accent-[var(--ww-accent)]"
-                />
-                Subscription-included only
-              </label>
-              <Button
-                size="sm"
-                onClick={() => {
-                  const next = !showImageCatalog;
-                  setShowImageCatalog(next);
-                  if (next && imageModels.length === 0) {
-                    void handleLoadImageModels(aiSettings.subscriptionOnlyImages);
-                  }
-                }}
-              >
-                {showImageCatalog ? 'Hide Catalog' : 'Browse Image Models'}
-              </Button>
-            </div>
+            {aiSettings.imageProvider === 'none' ? (
+              <Badge tone="neutral">Disabled</Badge>
+            ) : activeSavedImageKey ? (
+              <Badge tone="success">
+                <CheckCircle2 className="h-3 w-3" /> {activeImagePreset.label} key ready
+              </Badge>
+            ) : (
+              <Badge tone="warning">No {activeImagePreset.label} key</Badge>
+            )}
           </div>
 
-          {showImageCatalog && (
-            <div className="space-y-2">
-              {imageModelsLoading && (
-                <p className="text-xs text-[var(--ww-text-muted)]">Loading image catalog…</p>
-              )}
-              {imageModelsError && (
-                <p className="text-xs text-[var(--ww-danger)]">{imageModelsError}</p>
-              )}
-              {!imageModelsLoading && imageModels.length === 0 && !imageModelsError && (
-                <p className="text-xs text-[var(--ww-text-muted)]">
-                  No image models matched the current filter.
-                </p>
-              )}
-              {!imageModelsLoading && imageModels.length > 0 && (
-                <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface)] p-1.5">
-                  {imageModels.slice(0, 60).map((m) => {
-                    const selected = m.id === aiSettings.defaultImageModel;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => updateAiSettings({ defaultImageModel: m.id })}
-                        className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs cursor-pointer ${
-                          selected
-                            ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
-                            : 'hover:bg-[var(--ww-bg)]'
-                        }`}
-                      >
-                        <span className="truncate font-medium">{m.name}</span>
-                        <span className="ml-2 flex shrink-0 items-center gap-1.5 opacity-80">
-                          {m.supportsImageToImage && (
-                            <span className="rounded border border-current/30 px-1 py-0.2 text-[10px]">
-                              Img2Img
+          <div className="flex flex-wrap gap-2">
+            {IMAGE_PROVIDER_PRESETS.map((preset) => {
+              const active = aiSettings.imageProvider === preset.id;
+              return (
+                <Button
+                  key={preset.id}
+                  size="sm"
+                  variant={active ? 'primary' : 'secondary'}
+                  onClick={() => handleSelectImageProvider(preset.id)}
+                >
+                  {preset.label}
+                </Button>
+              );
+            })}
+          </div>
+
+          <p className="text-xs text-[var(--ww-text-muted)]">
+            {activeImagePreset.docsHint} {activeImagePreset.billingNote}
+          </p>
+
+          {aiSettings.imageProvider === 'openrouter' && (
+            <div className="flex items-start gap-2 rounded-xl border border-[var(--ww-warning)]/40 bg-[var(--ww-warning)]/10 px-3 py-2 text-xs text-[var(--ww-text)]">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ww-warning)]" />
+              <span>
+                OpenRouter image generation uses paid account credits (no free-tier image models).
+                Sketch-to-Map only enables models tagged <strong>Img2Img</strong>.
+              </span>
+            </div>
+          )}
+
+          {isImageEnabled && !imageSharesTextKey && (
+            <div className="space-y-1.5 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface)] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-[var(--ww-text)]">
+                  {activeImagePreset.label} API Key (Images Only)
+                </label>
+                {activeSavedImageKey ? (
+                  <Badge tone="success">
+                    <CheckCircle2 className="h-3 w-3" /> Key saved locally
+                  </Badge>
+                ) : (
+                  <Badge tone="neutral">No key set</Badge>
+                )}
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="relative flex-1">
+                  <input
+                    type={showImageKey ? 'text' : 'password'}
+                    value={imageKeyInput}
+                    onChange={(e) => setImageKeyInput(e.target.value)}
+                    placeholder={activeImagePreset.apiKeyPlaceholder}
+                    autoComplete="off"
+                    className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-3 py-1.5 pr-10 text-sm focus:border-[var(--ww-accent)] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowImageKey((v) => !v)}
+                    aria-label={showImageKey ? 'Hide image API key' : 'Show image API key'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--ww-text-muted)] hover:text-[var(--ww-text)] cursor-pointer"
+                  >
+                    {showImageKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                <Button size="sm" variant="primary" onClick={handleSaveImageKey}>
+                  {imageKeySavedFlash ? 'Saved!' : 'Save Key'}
+                </Button>
+                <Button size="sm" variant="secondary" onClick={handleClearImageKey}>
+                  Clear
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {isImageEnabled && imageSharesTextKey && (
+            <p className="text-[11px] text-[var(--ww-text-muted)]">
+              Reusing your saved {activeImagePreset.label} API key from Text / Chat above.
+            </p>
+          )}
+
+          {isImageEnabled && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex-1 min-w-[200px]">
+                  <input
+                    type="text"
+                    value={imageModelIdInput}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setImageModelIdInput(val);
+                      updateAiSettings({ defaultImageModel: val.trim() });
+                    }}
+                    placeholder={
+                      isNanoGptImage
+                        ? 'Default image model ID (optional)…'
+                        : 'e.g. bytedance-seed/seedream-4.5'
+                    }
+                    autoComplete="off"
+                    className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3 py-1.5 text-sm focus:border-[var(--ww-accent)] focus:outline-none"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  {isNanoGptImage && (
+                    <label className="flex items-center gap-1.5 text-xs text-[var(--ww-text-muted)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={aiSettings.subscriptionOnlyImages}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          updateAiSettings({ subscriptionOnlyImages: checked });
+                          if (showImageCatalog) {
+                            void handleLoadImageModels(checked);
+                          }
+                        }}
+                        className="accent-[var(--ww-accent)]"
+                      />
+                      Subscription-included only
+                    </label>
+                  )}
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      const next = !showImageCatalog;
+                      setShowImageCatalog(next);
+                      if (next && imageModels.length === 0) {
+                        void handleLoadImageModels(
+                          isNanoGptImage ? aiSettings.subscriptionOnlyImages : false,
+                        );
+                      }
+                    }}
+                  >
+                    {showImageCatalog ? 'Hide Catalog' : 'Browse Image Models'}
+                  </Button>
+                </div>
+              </div>
+
+              {showImageCatalog && (
+                <div className="space-y-2">
+                  {imageModelsLoading && (
+                    <p className="text-xs text-[var(--ww-text-muted)]">Loading image catalog…</p>
+                  )}
+                  {imageModelsError && (
+                    <p className="text-xs text-[var(--ww-danger)]">{imageModelsError}</p>
+                  )}
+                  {!imageModelsLoading && imageModels.length === 0 && !imageModelsError && (
+                    <p className="text-xs text-[var(--ww-text-muted)]">
+                      No image models matched the current filter.
+                    </p>
+                  )}
+                  {!imageModelsLoading && imageModels.length > 0 && (
+                    <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface)] p-1.5">
+                      {imageModels.slice(0, 60).map((m) => {
+                        const selected = m.id === aiSettings.defaultImageModel;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => updateAiSettings({ defaultImageModel: m.id })}
+                            className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs cursor-pointer ${
+                              selected
+                                ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                                : 'hover:bg-[var(--ww-bg)]'
+                            }`}
+                          >
+                            <span className="truncate font-medium">{m.name}</span>
+                            <span className="ml-2 flex shrink-0 items-center gap-1.5 opacity-80">
+                              {m.supportsImageToImage && (
+                                <span className="rounded border border-current/30 px-1 py-0.2 text-[10px]">
+                                  Img2Img
+                                </span>
+                              )}
+                              <span>
+                                {m.provider === 'openrouter'
+                                  ? (m.pricingLabel ?? 'Paid credits')
+                                  : m.subscriptionIncluded
+                                    ? 'Included'
+                                    : m.isPaid
+                                      ? 'Paid'
+                                      : m.id}
+                              </span>
                             </span>
-                          )}
-                          <span>{m.subscriptionIncluded ? 'Included' : m.isPaid ? 'Paid' : m.id}</span>
-                        </span>
-                      </button>
-                    );
-                  })}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
+            </>
           )}
         </div>
       </Card>
@@ -665,7 +999,7 @@ export function SettingsPage(): React.JSX.Element {
             <div>
               <h2 className="font-literary text-lg font-semibold">Cloud Sync (Cloudflare R2)</h2>
               <p className="text-xs text-[var(--ww-text-muted)]">
-                Manual two-lane sync for your worlds and media. Your token, passphrase, NanoGPT key, and font sizes never leave this device.
+                Manual two-lane sync for your worlds and media. Your token, passphrase, AI API keys, and font sizes never leave this device.
               </p>
             </div>
           </div>

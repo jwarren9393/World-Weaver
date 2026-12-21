@@ -1,4 +1,4 @@
-import { getNanoGptApiKey, nanoGptClient } from '../../core/ai';
+import { hasActiveTextAiConfig, nanoGptClient } from '../../core/ai';
 import { listEntities, searchEntitiesFts } from '../entities';
 import { toEntityDossier } from './scoping';
 import type { EntityDossier } from './types';
@@ -113,7 +113,7 @@ export async function runLibrarianRetrieval(
   if (!trimmed) return [];
 
   let queries: string[] = [];
-  const hasApiKey = Boolean(getNanoGptApiKey());
+  const hasApiKey = hasActiveTextAiConfig();
 
   if (input.useAi && hasApiKey) {
     try {

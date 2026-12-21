@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-17 · **Version:** 0.6.3 · **Active Phase:** Phase 5 Two-Lane R2 Sync + Audits A, B & C Complete · **Tests:** 86 passing (24 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-20 · **Version:** 0.7.1 · **Active Phase:** Phase 6 Rounds 1 & 2 (Multi-Provider Text & Image AI Backends) Complete · **Tests:** 103 passing (28 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -17,7 +17,7 @@
 | **v1 Scope** | Narrative & lore only (no RPG stats/dice/inventory/economy; no long-form book/manuscript editor). |
 | **Mode Isolation** | 5 uncluttered modes: `Atlas`, `Chronicle`, `Wiki`, `Play`, `Settings`, plus Slide-Over `Notebook` (`Ctrl/Cmd + /`), Universal Search (`Ctrl/Cmd + K`), and an OS/browser Fullscreen toggle (`Maximize2`/`Minimize2`) in the top bar; `Atlas` locks the shell to `h-dvh overflow-hidden` so the floating dock stays pinned inside the viewport. |
 | **AI Policy** | User-initiated only (except Living Memory v2 silent fold loop in Play Mode, Phase 4). All AI canon mutations require review via `ProposalSheet`. |
-| **AI Backend** | **NanoGPT only** (text SSE + image catalog/generation; Pay-as-you-go & Subscription). |
+| **AI Backend** | **Text / Chat (Round 1):** Multi-provider OpenAI-compatible routing (`nanogpt` default, `openrouter`, `openai`, `gemini`, `custom`). **Images (Round 2):** Decoupled `imageProvider` (`nanogpt` default, `openrouter` Unified Image API, `none`). OpenAI/Gemini native image adapters remain pluggable via `ImageProviderAdapter`. |
 | **Cloud Sync** | Manual Pull/Push only via **Two-Lane Cloudflare R2** (Phase 5). |
 | **Platform** | Pure offline-first PWA; modular monolith ("Sealed Rooms") so a future Tauri v2 wrapper remains possible without rewrites. |
 
@@ -43,7 +43,7 @@
 
 | Rule | Implementation |
 | :--- | :--- |
-| **NanoGPT API Key** | Stored **only** in `localStorage` under `ww_secret_nanogpt_api_key` (`src/core/ai/settings.ts`). Never written to SQLite. |
+| **AI Provider API Keys** | Stored **only** in `localStorage` under `ww_secret_*` (`PROVIDER_API_KEY_STORAGE_KEYS` in `src/core/ai/settings.ts`): `ww_secret_nanogpt_api_key`, `ww_secret_openrouter_api_key`, `ww_secret_openai_api_key`, `ww_secret_gemini_api_key`, `ww_secret_custom_api_key`. Never written to SQLite. |
 | **Sync Credentials (Phase 5)** | `ww_secret_sync_token` and `ww_secret_sync_passphrase` live **only** in `localStorage` (`src/core/sync/settings.ts`), never in SQLite. |
 | **Backups & Sync** | Never export or sync `localStorage` secrets, UI scale, or reading font size. |
 | **Git** | `.gitignore` excludes `node_modules/`, `dist/`, `.wrangler/`, `.env`, `.env.*`, `*.local`. |
@@ -70,11 +70,11 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   ├── App.tsx                  # ThemeProvider + DbProvider + BrowserRouter
 │   │   ├── AppShell.tsx             # 5-mode nav (desktop rail / mobile bar), banners, Notebook trigger
 │   │   ├── DbContext.tsx            # React context wrapping dbClient
-│   │   └── SettingsPage.tsx         # Appearance, AI & NanoGPT, Cloud Sync (Two-Lane R2), Storage & Database Safety
+│   │   └── SettingsPage.tsx         # Appearance, AI Providers & Models, Cloud Sync (Two-Lane R2), Storage & Database Safety
 │   ├── core/
 │   │   ├── db/                      # SQLite WASM worker, v1/v2 schema, migrations, branches, tabLock, storage
 │   │   ├── media/                   # OPFS content-addressed store, SHA-256, WebP thumbnails
-│   │   ├── ai/                      # NanoGPT client, SSE parser, device-local settings
+│   │   ├── ai/                      # Multi-provider text & image routing (NanoGPT, OpenRouter, OpenAI, Gemini, Custom), SSE parser, device-local settings
 │   │   ├── theme/                   # 5 literary skins (Light/Dark), scale/font persistence
 │   │   ├── cards/                   # SillyTavern/Anima JSON & PNG tEXt ('chara') import/export
 │   │   └── sync/                    # Two-Lane R2 SyncClient, ledger snapshot, AES-256-GCM crypto, settings
@@ -91,7 +91,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer, ProposalSheet
 ├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
-└── tests/                           # Vitest suites (26 files, 90 tests)
+└── tests/                           # Vitest suites (28 files, 103 tests)
 ```
 
 ---
@@ -166,19 +166,37 @@ All 19 tables in `src/core/db/schema.ts`:
 
 ---
 
-## 9. NanoGPT Client Foundation (`src/core/ai/`)
-- Base URLs (`getChatBaseUrl`):
-  - Pay-as-you-go: `${origin}/api/v1`
-  - Subscription: `${origin}/api/subscription/v1`
-  - Origin: `https://nano-gpt.com` (direct) or `/nano-gpt` (Vite dev/preview proxy).
-- `NanoGptClient` (`nanoGptClient`):
-  - `listModels()` → `GET ${chatBaseUrl}/models?detailed=true`
-  - `listImageModels({ subscriptionOnly? })` → `GET ${origin}/api/models/image?detailed=true` (parses `subscription: { included }`, `cost` maps, `iconLabel` / `inputImageConstraints` → `supportsImageToImage`, and `resolutions`)
-  - `generateImage({ prompt, model?, size?, n?, imageDataUrl?, strength? })` → `POST ${origin}/api/generate-image` (`b64_json` / URL → `Blob`)
-  - `fetchCreditUsage()` → `POST ${origin}/api/check-balance` (+ `GET ${origin}/api/subscription/v1/usage` in subscription mode)
-  - `streamCompletion(request, callbacks)` + `cancelActiveStream()` → SSE via `parseSseStream` (aborts throw `NanoGptCancelledError`)
-  - `complete(request)` → non-streaming completion.
-  - `generateImage(request)` → `POST ${origin}/api/generate-image` returning `{ blob, mimeType, revisedPrompt }` (handles `b64_json` or `url`).
+## 9. Multi-Provider AI Client (`src/core/ai/`)
+- **Text Provider Presets (`TEXT_PROVIDER_PRESETS` / `TextProviderId`):**
+  - `'nanogpt'` (default): reuses `getChatBaseUrl(settings)` (`payg`: `${origin}/api/v1`, `subscription`: `${origin}/api/subscription/v1`; origin `https://nano-gpt.com` or `/nano-gpt` proxy).
+  - `'openrouter'`: `https://openrouter.ai/api/v1` (sends `HTTP-Referer: window.location.origin` and `X-Title: 'World Weaver'` when `typeof window !== 'undefined'`).
+  - `'openai'`: `https://api.openai.com/v1`.
+  - `'gemini'`: `https://generativelanguage.googleapis.com/v1beta/openai`.
+  - `'custom'`: normalized `customBaseUrl` via `normalizeCustomBaseUrl()` (strips trailing slashes & `/chat/completions`; permits `https://` or `http://localhost` / `http://127.0.0.1`). Localhost endpoints allow keyless requests (`isLocalCustomEndpoint`).
+- **Device-Local Secrets (`settings.ts`):**
+  - `PROVIDER_API_KEY_STORAGE_KEYS`: `ww_secret_nanogpt_api_key`, `ww_secret_openrouter_api_key`, `ww_secret_openai_api_key`, `ww_secret_gemini_api_key`, `ww_secret_custom_api_key`.
+  - Helpers: `getProviderApiKey()`, `setProviderApiKey()`, `clearProviderApiKey()`, `getActiveTextApiKey()`, `hasActiveTextAiConfig()`, `getImageProviderApiKey()`, `getActiveImageApiKey()`, `hasActiveImageAiConfig()`, plus backwards-compatible `getNanoGptApiKey()`, `setNanoGptApiKey()`, `clearNanoGptApiKey()`.
+  - `sanitizeNanoGptSettings()` defaults missing `textProvider` and `imageProvider` to `'nanogpt'` for backwards compatibility.
+- **Image Provider Presets (`IMAGE_PROVIDER_PRESETS` / `ImageProviderId` / `ImageProviderAdapter`):**
+  - Completely decoupled from `textProvider` (`'nanogpt' | 'openrouter' | 'none'`). Never leaks one provider's key to another.
+  - `'nanogpt'` (default): `GET ${origin}/api/models/image?detailed=true`, `POST ${origin}/api/generate-image` (`subscriptionOnly` filter, `imageDataUrl` + `strength` Img2Img, `b64_json` / URL).
+  - `'openrouter'` (`src/core/ai/openrouterImages.ts`): OpenRouter Unified Image API (`https://openrouter.ai/api/v1`).
+    - Discovery: `GET /images/models` (Bearer key + browser `HTTP-Referer` & `X-Title: 'World Weaver'`). Parses `supported_parameters` (object map or array), `input_modalities`, `input_references` (sets `supportsImageToImage` only when both `input_references` and `image` modality are supported), `resolutions`/`aspect_ratio`/`size`, and `pricing` (`isPaid: true`, `subscriptionIncluded: false` — no free-tier image models).
+    - Generation: `POST /images` with `input_references: [dataUrl]` (only when `data:image/...;base64,` and supported by the model). **Sizing quirk guard:** never combines explicit `size` with `resolution`/`aspect_ratio`. Decodes `data[0].b64_json` (+ `media_type`) to `Blob` for OPFS storage; formats HTTP `402`/`403` into clear credit-balance errors.
+  - `'none'`: cleanly disables catalog loading (`[]`) and image generation.
+  - Native OpenAI (`/v1/images/generations` vs `/v1/images/edits` with current GPT Image models) or native Gemini image adapters are intentionally **not** routed through `/v1beta/openai` or legacy model IDs; the `ImageProviderAdapter` interface keeps them modular for future drop-in.
+- **Client Routing (`NanoGptClient` / `nanoGptClient`):**
+  - **Text/Chat (active `textProvider` + its own key; never leaks NanoGPT key to other providers):**
+    - `listModels()` → `GET ${textBaseUrl}/models?detailed=true` (NanoGPT) or `GET ${textBaseUrl}/models` (other providers).
+    - `streamCompletion(request, callbacks)` + `cancelActiveStream()` → `POST ${textBaseUrl}/chat/completions` SSE via `parseSseStream` (aborts throw `NanoGptCancelledError`).
+    - `complete(request)` → `POST ${textBaseUrl}/chat/completions` non-streaming.
+    - Wraps browser network `TypeError` into plain-English `NanoGptError` mentioning CORS/key/Base URL.
+  - **Images (active `imageProvider` + its own key):**
+    - `listImageModels({ subscriptionOnly? })` → routes to NanoGPT, OpenRouter, or returns `[]` (`none`). Caches OpenRouter model metadata for payload gating.
+    - `generateImage(request)` → routes to NanoGPT, OpenRouter (`src/core/ai/openrouterImages.ts`), or throws disabled error (`none`).
+  - **NanoGPT-Only Usage Check:**
+    - `fetchCreditUsage()` → `POST ${origin}/api/check-balance` (+ `GET ${origin}/api/subscription/v1/usage` in subscription mode).
+- **Consumer Checks:** `PlayPage.tsx` and `src/modules/dropin/librarian.ts` use `hasActiveTextAiConfig()`; `ArtGeneratorModal.tsx` and `RenderSketchModal.tsx` check `imageProvider` and `hasActiveImageAiConfig()` (strictly gating Sketch-to-Map models without `supportsImageToImage` on OpenRouter and handling `imageProvider === 'none'`).
 
 ---
 
@@ -247,7 +265,7 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 26 files, 90 tests
+npm test          # Vitest: 28 files, 103 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 
@@ -259,6 +277,8 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/media.store.test.ts` | SHA-256 hashing, deduplication, original + `_thumb.webp` storage, `get`/`exists`/`delete`/`list` |
 | `tests/ai.sse.test.ts` | Chunk-split SSE reassembly, `[DONE]`, `AbortSignal` → `NanoGptCancelledError` |
 | `tests/ai.client.test.ts` | Base URLs, `localStorage` key isolation, model/image catalogs, usage check, SSE streaming |
+| `tests/ai.providers.test.ts` | Per-provider `ww_secret_*` key storage & NanoGPT compatibility, `getTextBaseUrl()` & custom URL normalization, `hasActiveTextAiConfig()`, text routing vs. NanoGPT-only image routing, and CORS/auth/URL error messages |
+| `tests/ai.imageProviders.test.ts` | Decoupled `imageProvider` (`nanogpt`, `openrouter`, `none`), key-leak prevention, OpenRouter model parsing (`supported_parameters`, `input_references`, `input_modalities`, pricing), conflicting `size` vs. `resolution`/`aspect_ratio` guard, `b64_json` → `Blob`, and HTTP `402`/`403` credit-balance errors |
 | `tests/theme.test.ts` | All 5 skins × 2 modes, Parchment default, scale clamping & storage |
 | `tests/cards.test.ts` | `chara_card_v2` & legacy v1 JSON parsing, persona detection, PNG `tEXt` `chara` UTF-8 round-trip |
 | `tests/entities.wikilinks.test.ts` | `[[wikilink]]` parsing, FTS5 prefix query sanitization, world art style + visual field prompt assembly |

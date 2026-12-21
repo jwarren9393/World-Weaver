@@ -3,7 +3,7 @@
 > **Work in Progress:** World Weaver is actively under development. Its core tools—interactive maps, timelines and branching, the Wiki, competing perspectives, AI Wands, Drop-In Play, and optional Cloud Sync—are up and running today, while a few planned features (such as portable `.ww-backup` export files, generating base maps from scratch without a sketch, and map-aware AI lenses) are still on the roadmap and screens continue to be refined.
 
 > **A plain-English handbook for building living worlds, sketching and illustrating interactive maps, branching timelines, and playing inside your own lore.**  
-> **Platform:** Offline-First Web App & Installable App (Desktop, Tablet & Phone) · **AI Backend:** Bring-Your-Own NanoGPT Key
+> **Platform:** Offline-First Web App & Installable App (Desktop, Tablet & Phone) · **AI Backends:** Bring-Your-Own Key (NanoGPT, OpenRouter, OpenAI, Google Gemini, or Custom)
 
 ---
 
@@ -38,7 +38,7 @@ World Weaver is designed purely for **narrative, lore, maps, timelines, and char
 - RPG stat sheets, dice rollers, hit points, inventories, and game economies
 - Long-form book or chapter manuscript editors
 
-You do not need an account, and there is no World Weaver server storing your stories. Your worlds live directly on your device, and you bring your own **NanoGPT** API key if you want to use AI writing or illustration features. You can also use the entire app completely offline without any AI key at all.
+You do not need an account, and there is no World Weaver server storing your stories. Your worlds live directly on your device, and you bring your own API key from **NanoGPT**, **OpenRouter**, **OpenAI**, **Google Gemini**, or any **OpenAI-compatible server** (such as Ollama or LM Studio) if you want to use AI writing features. Image generation (Wiki Art and Sketch-to-Map) works independently with **NanoGPT**, **OpenRouter** (paid credits required), or can be turned **Off**. You can also use the entire app completely offline without any AI key at all.
 
 > **The Golden Rule of World Weaver:** Your canon is always protected. AI never silently rewrites your Wiki, maps, or timeline behind your back. Every AI-generated entry, edit, or post-scene lore extraction opens in a **Proposal Sheet** where you can **Accept**, **Edit**, or **Reject** each item individually before anything is saved. (The only background AI action is Play Mode's optional **Living Memory** summary fold, which only summarizes your active play chat and can be turned off anytime.)
 
@@ -54,7 +54,7 @@ World Weaver keeps your screen uncluttered by separating your work into **five f
 | **Chronicle** | Scroll / **Chronicle** | Build **Eras** and parallel-track **Events**, scrub through dates, fork and merge **"What-If" Branches**, and view **Diplomacy Webs**, **Family Trees**, and **Gap-Spotter**. |
 | **Wiki** | Book / **Wiki** | Create and link **Characters**, **Player Personas**, **Locations**, **Factions**, **Items**, **Species**, **Religions**, **Concepts**, and **Stubs**, record **Competing Perspectives**, generate portraits, and import/export character cards. |
 | **Play** | Feather / **Play** | Step into live roleplay scenes anchored to a map, pin, date, and timeline branch, with **Scene Moods**, **Living Memory**, branching story paths, and **Canon Proposals**. |
-| **Settings** | Gear / **Settings** | Change literary skins and font sizes, connect your NanoGPT API key and pick models, run manual **Cloud Sync**, and inspect database storage safety. |
+| **Settings** | Gear / **Settings** | Change literary skins and font sizes, choose your AI text provider and API keys, pick models, run manual **Cloud Sync**, and inspect database storage safety. |
 
 ### The Top Bar
 Across the top of every mode sits a compact bar showing where you are and giving you quick global tools:
@@ -91,7 +91,7 @@ Press `Ctrl/Cmd + /` (or tap **Notebook** in the top bar) to pull out a quick sc
 
 ## 3. First-Time Setup (5-Minute Quick Start)
 
-You can sketch maps, write Wiki entries, build timelines, and map relationships completely offline with no API key. Taking five minutes to configure your look, NanoGPT key, and first world unlocks everything.
+You can sketch maps, write Wiki entries, build timelines, and map relationships completely offline with no API key. Taking five minutes to configure your look, AI provider, and first world unlocks everything.
 
 ### Step 1: Pick Your Look (Settings → Appearance & Literary Skins)
 1. Open **Settings** from the left rail (or bottom bar on mobile).
@@ -99,12 +99,13 @@ You can sketch maps, write Wiki entries, build timelines, and map relationships 
 3. Adjust **Interface scale** (`85%` to `120%`) and **Reading font size** (`14px` to `22px`), checking the live **Typography Preview** right below. Tap **Reset** anytime to return to defaults.
 4. Note that appearance and font sizes stay strictly on your current device, so your phone and desktop can each have their own comfortable sizes.
 
-### Step 2: Connect NanoGPT (Settings → AI & NanoGPT)
-1. Paste your **NanoGPT API key** and click **Save Key** (use the eye icon to peek or **Clear** to remove it). Your key is stored only in your browser's local storage and is never written into your world database, synced to the cloud, or saved in backups.
-2. Select your **Billing Mode**: **Pay-as-you-go** or **Subscription**, depending on your NanoGPT plan. (Leave **Use local dev proxy** off unless you are running a local Vite development server and specifically want `/nano-gpt` proxying.)
-3. Click **Check Balance & Usage** to verify your key and see your USD balance or remaining subscription allowance.
-4. Under **Default Text Model**, click **Refresh Models**, filter by name or ID, and click your preferred model (used by AI Wands, Play Mode, Living Memory, and Gap-Spotter's *Collide these*).
-5. Under **Image Model Catalog**, toggle **Subscription-included only** if you want to browse only models covered by your subscription, then click **Browse Image Models** to choose a default image model. Models that support image-to-image transformation (needed for **Render Sketch** in Atlas) show an **Img2Img** badge, and each model shows **Included** or **Paid**.
+### Step 2: Connect Your AI Provider (Settings → AI Providers & Models)
+1. Under **Text / Chat Provider**, pick **NanoGPT** (default), **OpenRouter**, **OpenAI**, **Google Gemini**, or **Custom (OpenAI-compatible)** for services like Ollama or LM Studio.
+2. If you pick **Custom**, paste your server's Base URL (for example `https://api.example.com/v1` or `http://localhost:11434/v1` for local Ollama). Trailing slashes and `/chat/completions` are trimmed automatically, and an API key is optional for local `localhost` / `127.0.0.1` servers.
+3. Paste your API key for the chosen provider and click **Save Key** (use the eye icon to peek or **Clear** to remove it). Each provider's key is stored separately in your browser's local storage and is never written into your world database, synced to the cloud, or saved in backups.
+4. When using **NanoGPT**, choose your **Billing Mode** (**Pay-as-you-go** or **Subscription**), optionally leave **Use local dev proxy** off unless developing locally, and click **Check Balance & Usage** to verify your balance or remaining allowance.
+5. Under **Default Text Model**, you can type or paste any **Model ID** directly (helpful if a provider's model list is unavailable from the browser), or click **Refresh Models** to search and pick from the provider's list. This model powers AI Wands, Play Mode, Living Memory, and Gap-Spotter's *Collide these*.
+6. Under **Image Provider & Catalog**, choose your image backend independently of your text provider: **NanoGPT** (Pay-as-you-go or Subscription), **OpenRouter** (uses paid credits — no free-tier image models), or **Off (Disabled)**. If your image provider differs from your text provider, a separate API key box appears right there; otherwise it reuses the key you saved above. Type a model ID directly or click **Browse Image Models** — models that support Sketch-to-Map show an **Img2Img** badge.
 
 ### Step 3: Create Your First World
 Every map, Wiki entry, timeline, and Play session belongs to a **World**. You can create your first world right on the **Atlas** welcome screen (just type a name and click **Create World & Start Mapping**), or click **New World** / **+** in the top bar (or in Wiki/Play empty states).
@@ -141,7 +142,7 @@ The easiest way to burn out in a worldbuilding tool is treating it like homework
 | Record secrets, rumors, or competing beliefs on a Wiki entry | **Wiki → Competing Truth & Perspectives** (scroll below the entry body) |
 | Map `-100..+100` diplomacy scores, bloodlines, or brainstorm missing ties | **Chronicle → Relations** (or the **Relationships** panel inside any Wiki entry) |
 | Jump to a roleplay scene at a specific place and historical date | **Atlas** (click a pin → **Drop In**) or **Play → Drop In** |
-| Change colors, light/dark mode, text size, NanoGPT key/models, or run Cloud Sync | **Settings** |
+| Change colors, light/dark mode, text size, AI providers/keys/models, or run Cloud Sync | **Settings** |
 
 ---
 
@@ -358,7 +359,7 @@ If you want to move worlds between your desktop, tablet, and phone, you can conn
 4. **Strictly Manual Push & Pull:** Sync never runs behind your back. Click **Push to Cloud** to upload changes, or **Pull from Cloud** (with confirmation) to replace local worlds on this device with the cloud snapshot.
 5. **Two-Lane Speed:** Lane 1 syncs your structured worlds, branches, Wiki, maps, timelines, relationships, Notebook draft, and Play sessions; Lane 2 syncs map and portrait images separately, uploading or downloading only files that are new or missing.
 6. **Conflict Protection:** If another device pushed newer changes since your last sync, World Weaver stops and shows a **Conflict** notice so you can choose **Pull Latest** or **Overwrite Cloud** deliberately.
-7. **What Never Syncs:** Your NanoGPT API key, Sync Token, encryption passphrase, and per-device UI/reading font sizes stay strictly on each device (use **Clear Credentials** to wipe the sync token and passphrase from a shared device).
+7. **What Never Syncs:** Your AI provider API keys, Sync Token, encryption passphrase, and per-device UI/reading font sizes stay strictly on each device (use **Clear Credentials** to wipe the sync token and passphrase from a shared device).
 
 ### Installing & Updating the App (PWA)
 Open World Weaver in Chrome, Edge, or Safari and choose **Install App** (desktop) or **Add to Home Screen** (phone/tablet). Once installed, the app shell loads offline and launches in fullscreen display mode. (If you installed a home-screen shortcut from an earlier version, removing and re-adding it lets Android pick up fullscreen launch.) When a new update is published, a quiet banner invites you to **Reload** when ready.
@@ -371,10 +372,10 @@ Open World Weaver in Chrome, Edge, or Safari and choose **Install App** (desktop
 Another tab on the same browser holds the database lock so your edits cannot collide. Close the other World Weaver tab and click **Retry**.
 
 ### AI features say I need an API key or model, or fail to respond.
-Open **Settings → AI & NanoGPT**, paste your NanoGPT key, click **Save Key**, click **Refresh Models** under **Default Text Model**, and select a model. Also verify your **Billing Mode** (`Pay-as-you-go` vs. `Subscription`) matches your NanoGPT account and check your internet connection.
+Open **Settings → AI Providers & Models**, confirm the right **Text / Chat Provider** is selected, paste your API key (or check your Custom Base URL), click **Save Key**, and either type a **Model ID** directly or click **Refresh Models** to pick one. If using **NanoGPT**, also verify your **Billing Mode** (`Pay-as-you-go` vs. `Subscription`). If a browser CORS error appears for a third-party provider, check whether that provider permits direct browser calls or try **OpenRouter** / **NanoGPT** / a local server.
 
 ### My "Render Sketch" or "Art" model list is empty or shows models as Paid.
-Uncheck **Subscription-included only** (or **Img2Img compatible** in Render Sketch) and click **Refresh** to reload the catalog from NanoGPT. Note that Render Sketch requires an image-to-image capable model when transforming a sketch.
+Check **Settings → Image Provider & Catalog** to confirm an image provider (**NanoGPT** or **OpenRouter**) is selected with a saved API key. On **NanoGPT**, try unchecking **Subscription-included only** and click **Refresh**. On **OpenRouter**, all image models require a paid credit balance (none are free), and **Render Sketch** only enables models tagged **Img2Img**.
 
 ### On a tablet, my finger keeps drawing stray lines when I try to zoom or pan.
 Turn on **Pen only** in the Atlas style strip so single-finger touch always pans while your stylus draws. Even without **Pen only**, you can **tap and hold briefly (~320ms)** with one finger to pan on any drawing tool, and two-finger pinch-zoom automatically reverts stray first-finger points.
