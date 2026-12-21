@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
-import { Heart, Pencil, Trash2, Users } from 'lucide-react';
-import { Badge } from '../../shared';
+import { GitFork, Heart, Pencil, Trash2, Users } from 'lucide-react';
+import { Badge, Button } from '../../shared';
 import type { BloodlineFlag, RelationEntitySummary, RelationshipRecord } from './types';
 
 export interface FamilyTreeViewProps {
@@ -9,6 +9,7 @@ export interface FamilyTreeViewProps {
   onEdit: (rel: RelationshipRecord) => void;
   onDelete: (relId: string) => void;
   onNavigateEntity?: (entityId: string) => void;
+  onGenerateTree?: () => void;
 }
 
 const BLOODLINE_BADGE: Record<BloodlineFlag, { label: string; tone: 'success' | 'accent' | 'neutral' | 'warning' }> = {
@@ -24,6 +25,7 @@ export function FamilyTreeView({
   onEdit,
   onDelete,
   onNavigateEntity,
+  onGenerateTree,
 }: FamilyTreeViewProps): React.JSX.Element {
   const familyRels = useMemo(
     () => relationships.filter((r) => r.category === 'family'),
@@ -44,8 +46,13 @@ export function FamilyTreeView({
 
   if (familyRels.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-[var(--ww-border)] p-8 text-center text-sm text-[var(--ww-text-muted)]">
-        No family or bloodline links yet. Add a Family relationship to chart lineages, adoptions, and marriages.
+      <div className="space-y-3 rounded-2xl border border-dashed border-[var(--ww-border)] p-8 text-center text-sm text-[var(--ww-text-muted)]">
+        <p>No family or bloodline links yet. Add a Family relationship or generate an offline bloodline tree.</p>
+        {onGenerateTree && (
+          <Button size="sm" variant="secondary" onClick={onGenerateTree}>
+            <GitFork className="h-3.5 w-3.5 text-[var(--ww-accent)]" /> Generate Tree
+          </Button>
+        )}
       </div>
     );
   }
@@ -107,6 +114,13 @@ export function FamilyTreeView({
 
   return (
     <div className="space-y-5">
+      {onGenerateTree && (
+        <div className="flex justify-end">
+          <Button size="sm" variant="secondary" onClick={onGenerateTree}>
+            <GitFork className="h-3.5 w-3.5 text-[var(--ww-accent)]" /> Generate Tree
+          </Button>
+        </div>
+      )}
       {spouses.length > 0 && (
         <section className="space-y-2">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--ww-text-muted)]">

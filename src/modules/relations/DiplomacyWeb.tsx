@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Pencil, Trash2 } from 'lucide-react';
-import { Badge } from '../../shared';
+import { GitFork, Pencil, Trash2 } from 'lucide-react';
+import { Badge, Button } from '../../shared';
 import { computeCircularLayout, scoreToSentiment } from './graph';
 import type { RelationEntitySummary, RelationshipRecord } from './types';
 
@@ -10,6 +10,7 @@ export interface DiplomacyWebProps {
   onEdit: (rel: RelationshipRecord) => void;
   onDelete: (relId: string) => void;
   onNavigateEntity?: (entityId: string) => void;
+  onGenerateTree?: () => void;
 }
 
 const SVG_WIDTH = 640;
@@ -38,6 +39,7 @@ export function DiplomacyWeb({
   onEdit,
   onDelete,
   onNavigateEntity,
+  onGenerateTree,
 }: DiplomacyWebProps): React.JSX.Element {
   const [focusedEntityId, setFocusedEntityId] = useState<string | null>(null);
 
@@ -73,8 +75,13 @@ export function DiplomacyWeb({
 
   if (relationships.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-[var(--ww-border)] p-8 text-center text-sm text-[var(--ww-text-muted)]">
-        No relationships in this view yet. Add a link to map alliances, rivalries, and loyalties.
+      <div className="space-y-3 rounded-2xl border border-dashed border-[var(--ww-border)] p-8 text-center text-sm text-[var(--ww-text-muted)]">
+        <p>No relationships in this view yet. Add a link to map alliances, rivalries, and loyalties.</p>
+        {onGenerateTree && (
+          <Button size="sm" variant="secondary" onClick={onGenerateTree}>
+            <GitFork className="h-3.5 w-3.5 text-[var(--ww-accent)]" /> Generate Tree
+          </Button>
+        )}
       </div>
     );
   }
@@ -85,15 +92,22 @@ export function DiplomacyWeb({
       <div className="overflow-hidden rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)] p-3">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ww-text-muted)]">
           <span>Click a node to focus its connections.</span>
-          {focusedEntityId && (
-            <button
-              type="button"
-              onClick={() => setFocusedEntityId(null)}
-              className="font-medium text-[var(--ww-accent)] hover:underline cursor-pointer"
-            >
-              Show all ({nodeIds.length})
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {focusedEntityId && (
+              <button
+                type="button"
+                onClick={() => setFocusedEntityId(null)}
+                className="font-medium text-[var(--ww-accent)] hover:underline cursor-pointer"
+              >
+                Show all ({nodeIds.length})
+              </button>
+            )}
+            {onGenerateTree && (
+              <Button size="sm" variant="secondary" onClick={onGenerateTree}>
+                <GitFork className="h-3.5 w-3.5 text-[var(--ww-accent)]" /> Generate Tree
+              </Button>
+            )}
+          </div>
         </div>
 
         <svg

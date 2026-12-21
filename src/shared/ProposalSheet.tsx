@@ -43,6 +43,9 @@ export interface ProposalRelationshipPayload {
   label: string;
   sourceToTargetScore: number;
   targetToSourceScore: number;
+  bloodlineFlag?: 'bio' | 'half' | 'adopted' | 'spouse' | null;
+  validFromOrder?: number | null;
+  validToOrder?: number | null;
   notes: string;
 }
 
@@ -624,6 +627,7 @@ export function ProposalSheet({
                     <div className="space-y-1.5 border-t border-[var(--ww-border)]/60 pt-2.5 text-xs">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge tone="accent">{rp.category}</Badge>
+                        {rp.bloodlineFlag && <Badge tone="neutral">{rp.bloodlineFlag}</Badge>}
                         {rp.label && <span className="font-medium text-[var(--ww-text)]">{rp.label}</span>}
                         <span className="text-[var(--ww-text-muted)]">
                           ({rp.sourceName} → {rp.targetName}: {rp.sourceToTargetScore} / reverse:{' '}

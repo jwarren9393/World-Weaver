@@ -5,6 +5,7 @@ import {
   Eye,
   GitBranch,
   GitFork,
+  History,
   Layers,
   Pencil,
   Plus,
@@ -12,15 +13,34 @@ import {
   X,
 } from 'lucide-react';
 import { listMaps, type MapRecord } from '../atlas';
-import { listEntities, type EntityRecord } from '../entities';
-import { generateCompetingTruthProposals } from '../generators';
+import {
+  createEntity,
+  listEntities,
+  updateEntity,
+  type EntityRecord,
+  type EntityStatus,
+  type EntityType,
+} from '../entities';
+import {
+  generateCompetingTruthProposals,
+  simulateHistory,
+} from '../generators';
 import { createPerspective } from '../knowledge';
-import { RelationsView } from '../relations';
+import {
+  createRelationship,
+  listRelationships,
+  RelationsView,
+  updateRelationship,
+} from '../relations';
 import { useWorld } from '../worlds';
 import { Badge, Button, Card, ProposalSheet, type ProposalItem } from '../../shared';
 import { BranchManagerModal } from './BranchManagerModal';
 import { EraModal } from './EraModal';
 import { EventModal } from './EventModal';
+import {
+  SimulateHistoryModal,
+  type SimulateHistoryOptions,
+} from './SimulateHistoryModal';
 import {
   createEra,
   createEvent,
@@ -70,6 +90,9 @@ export function ChroniclePage(): React.JSX.Element {
   const [truthProposalOpen, setTruthProposalOpen] = useState(false);
   const [truthProposalItems, setTruthProposalItems] = useState<ProposalItem[]>([]);
   const [truthNotice, setTruthNotice] = useState<string | null>(null);
+  const [simModalOpen, setSimModalOpen] = useState(false);
+  const [simProposalOpen, setSimProposalOpen] = useState(false);
+  const [simProposalItems, setSimProposalItems] = useState<ProposalItem[]>([]);
 
   const filterMapId = searchParams.get('map');
   const filterPinId = searchParams.get('pin');
@@ -226,6 +249,210 @@ export function ChroniclePage(): React.JSX.Element {
     await refreshAll();
   };
 
+  const handleRollHistory = async (opts: SimulateHistoryOptions) => {
+    if (!activeWorld || !activeBranch) return;
+    const branchRelationships = await listRelationships(activeWorld.id, activeBranch.id);
+    const result = simulateHistory({
+      entities: entities.map((e) => ({
+        id: e.id,
+        overridesEntityId: e.overridesEntityId,
+        name: e.name,
+        entityType: e.entityType,
+        status: e.status,
+        summary: e.summary,
+        fields: e.fields,
+        aliases: e.aliases,
+      })),
+      eras: eras.map((er) => ({
+        id: er.id,
+        name: er.name,
+        startOrder: er.startOrder,
+        endOrder: er.endOrder,
+      })),
+      events: events.map((ev) => ({
+        id: ev.id,
+        title: ev.title,
+        sortOrder: ev.sortOrder,
+        track: ev.track,
+      })),
+      relationships: branchRelationships.map((r) => ({
+        id: r.id,
+        overridesRelationshipId: r.overridesRelationshipId,
+        sourceEntityId: r.sourceEntityId,
+        targetEntityId: r.targetEntityId,
+        category: r.category,
+        label: r.label,
+        sourceToTargetScore: r.sourceToTargetScore,
+        targetToSourceScore: r.targetToSourceScore,
+        notes: r.notes,
+      })),
+      packId: activeSettingPack.id,
+      startOrder: opts.startOrder,
+      stepYears: opts.stepYears,
+      intensity: opts.intensity,
+      seed: opts.seed,
+      seedStarterCastIfEmpty: opts.seedStarterCastIfEmpty,
+      includeCompetingTruths: opts.includeCompetingTruths,
+    });
+    setSimProposalItems(result.proposals);
+    setSimProposalOpen(true);
+  };
+
+  const applyHistoryProposals = async (resolved: ProposalItem[]) => {
+    if (!activeWorld || !activeBranch) return;
+
+    const nameToEntityId = new Map<string, string>();
+    for (const ent of entities) {
+      nameToEntityId.set(ent.name.toLowerCase(), ent.overridesEntityId ?? ent.id);
+    }
+
+    let createdEntities = 0;
+    let updatedEntities = 0;
+    let createdEvents = 0;
+    let changedRels = 0;
+    let createdPerspectives = 0;
+
+    // 1. Create starter entities first so events/relationships can link to them
+    for (const item of resolved) {
+      if (item.status !== 'accepted' && item.status !== 'edited') continue;
+      if (item.proposalKind !== 'create_entity' || !item.entityPayload) continue;
+      const ep = item.entityPayload;
+      if (!ep.name.trim()) continue;
+      const created = await createEntity({
+        worldId: activeWorld.id,
+        branchId: activeBranch.id,
+        entityType: (ep.entityType as EntityType) || 'character',
+        name: ep.name.trim(),
+        status: (ep.status as EntityStatus) || 'draft',
+        summary: ep.summary,
+        body: ep.body,
+        fields: ep.fields,
+        tags: ep.tags,
+        aliases: ep.aliases,
+      });
+      nameToEntityId.set(created.name.toLowerCase(), created.overridesEntityId ?? created.id);
+      createdEntities += 1;
+    }
+
+    // 2. Apply mortality/status edits strictly into activeBranch
+    for (const item of resolved) {
+      if (item.status !== 'accepted' && item.status !== 'edited') continue;
+      if (item.proposalKind !== 'edit_entity' || !item.entityPayload || !item.targetEntityId) continue;
+      const ep = item.entityPayload;
+      const existing = entities.find(
+        (e) => (e.overridesEntityId ?? e.id) === item.targetEntityId || e.id === item.targetEntityId,
+      );
+      await updateEntity(
+        item.targetEntityId,
+        {
+          status: (ep.status as EntityStatus) || existing?.status || 'retired',
+          fields: { ...(existing?.fields ?? {}), ...ep.fields },
+        },
+        activeBranch.id,
+      );
+      updatedEntities += 1;
+    }
+
+    // 3. Create simulated events
+    const eventTitleToId = new Map<string, string>();
+    for (const item of resolved) {
+      if (item.status !== 'accepted' && item.status !== 'edited') continue;
+      if (item.proposalKind !== 'create_event' || !item.eventPayload) continue;
+      const evp = item.eventPayload;
+      const participantIds = evp.participantNames
+        .map((n) => nameToEntityId.get(n.toLowerCase()))
+        .filter((id): id is string => Boolean(id));
+      const createdEv = await createEvent({
+        worldId: activeWorld.id,
+        branchId: activeBranch.id,
+        track: evp.track || 'main',
+        title: evp.title,
+        dateLabel: evp.dateLabel,
+        sortOrder: evp.sortOrder,
+        summary: evp.summary,
+        body: evp.body,
+        participantEntityIds: Array.from(new Set(participantIds)),
+      });
+      eventTitleToId.set(evp.title.toLowerCase(), createdEv.id);
+      createdEvents += 1;
+    }
+
+    // 4. Create or update relationships strictly into activeBranch
+    for (const item of resolved) {
+      if (item.status !== 'accepted' && item.status !== 'edited') continue;
+      const rp = item.relationshipPayload;
+      if (!rp) continue;
+
+      if (item.proposalKind === 'update_relationship' && item.targetRelationshipId) {
+        await updateRelationship(
+          item.targetRelationshipId,
+          {
+            label: rp.label,
+            sourceToTargetScore: rp.sourceToTargetScore,
+            targetToSourceScore: rp.targetToSourceScore,
+            notes: rp.notes,
+          },
+          activeBranch.id,
+        );
+        changedRels += 1;
+      } else if (item.proposalKind === 'create_relationship') {
+        const srcId = rp.sourceEntityId ?? nameToEntityId.get(rp.sourceName.toLowerCase());
+        const dstId = rp.targetEntityId ?? nameToEntityId.get(rp.targetName.toLowerCase());
+        if (!srcId || !dstId || srcId === dstId) continue;
+        await createRelationship({
+          worldId: activeWorld.id,
+          branchId: activeBranch.id,
+          sourceEntityId: srcId,
+          targetEntityId: dstId,
+          category: rp.category,
+          label: rp.label,
+          sourceToTargetScore: rp.sourceToTargetScore,
+          targetToSourceScore: rp.targetToSourceScore,
+          bloodlineFlag: rp.bloodlineFlag ?? null,
+          validFromOrder: rp.validFromOrder ?? null,
+          validToOrder: rp.validToOrder ?? null,
+          notes: rp.notes,
+        });
+        changedRels += 1;
+      }
+    }
+
+    // 5. Optional Competing Truth perspectives
+    for (const item of resolved) {
+      if (item.status !== 'accepted' && item.status !== 'edited') continue;
+      if (item.proposalKind !== 'create_perspective' || !item.perspectivePayload) continue;
+      const pp = item.perspectivePayload;
+      if (!pp.claimSummary.trim()) continue;
+      const resolvedEventId = eventTitleToId.get(pp.subjectName.toLowerCase()) ?? null;
+      if (!resolvedEventId) continue;
+      await createPerspective({
+        worldId: activeWorld.id,
+        branchId: activeBranch.id,
+        subjectEntityId: null,
+        subjectEventId: resolvedEventId,
+        perspectiveKind: pp.perspectiveKind,
+        holderEntityId:
+          pp.perspectiveKind === 'objective' ? null : (pp.holderEntityId ?? null),
+        claimSummary: pp.claimSummary,
+        claimBody: pp.claimBody,
+        confidence: pp.confidence,
+      });
+      createdPerspectives += 1;
+    }
+
+    await refreshAll();
+    const parts: string[] = [];
+    if (createdEvents > 0) parts.push(`${createdEvents} events`);
+    if (createdEntities > 0) parts.push(`${createdEntities} entries`);
+    if (updatedEntities > 0) parts.push(`${updatedEntities} updates`);
+    if (changedRels > 0) parts.push(`${changedRels} links`);
+    if (createdPerspectives > 0) parts.push(`${createdPerspectives} truths`);
+    if (parts.length > 0) {
+      setTruthNotice(`Applied simulation: ${parts.join(', ')}.`);
+      window.setTimeout(() => setTruthNotice(null), 4000);
+    }
+  };
+
   const clearAtlasLinkFilters = () => {
     const next = new URLSearchParams(searchParams);
     next.delete('map');
@@ -293,6 +520,15 @@ export function ChroniclePage(): React.JSX.Element {
               <Button
                 size="sm"
                 variant="secondary"
+                onClick={() => setSimModalOpen(true)}
+                title="Advance time with the 100% offline causal history simulator"
+              >
+                <History className="h-3.5 w-3.5 text-[var(--ww-accent)]" />
+                <span>Simulate History</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
                 onClick={() => {
                   setEditingEra(null);
                   setEraModalOpen(true);
@@ -329,6 +565,7 @@ export function ChroniclePage(): React.JSX.Element {
             summary: e.summary,
           }))}
           onNavigateEntity={(id) => navigate(`/wiki?entity=${id}`)}
+          onEntitiesChanged={refreshAll}
         />
       ) : (
         <div className="space-y-5">
@@ -685,6 +922,27 @@ export function ChroniclePage(): React.JSX.Element {
         onClose={() => setEventModalOpen(false)}
         onSave={handleSaveEvent}
         onDelete={handleDeleteEvent}
+      />
+
+      <SimulateHistoryModal
+        open={simModalOpen}
+        defaultStartOrder={
+          events.length > 0
+            ? Math.max(...events.map((ev) => ev.sortOrder))
+            : 0
+        }
+        entityCount={entities.length}
+        onClose={() => setSimModalOpen(false)}
+        onRoll={(opts) => void handleRollHistory(opts)}
+      />
+
+      <ProposalSheet
+        open={simProposalOpen}
+        title="Review Simulated History"
+        subtitle="100% offline causal history. Accept, edit, or reject every change before saving to this branch."
+        items={simProposalItems}
+        onClose={() => setSimProposalOpen(false)}
+        onApply={applyHistoryProposals}
       />
 
       <ProposalSheet

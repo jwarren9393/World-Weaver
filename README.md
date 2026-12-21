@@ -52,8 +52,9 @@ Your worlds stay privately on your device, there is no World Weaver account, and
 
 ### Chronicle & Branching (Timelines & Relationships)
 - **Eras & parallel tracks:** Organize history into colored Eras and parallel event tracks, then scrub any date to filter the Atlas and see the world as it stood in that moment.
+- **Offline Causal History ("Advance Time") Simulator:** Click **Simulate History** in Chronicle to roll decades or centuries of linked causal event chains (disputes → skirmishes/audits → truces/settlements → betrayals/succession crises) matched to your world's Setting Pack—tracking character mortality (`death_order`, `is_deceased`), asymmetric `-100..+100` sentiment shifts, optional starter cast seeding, and optional Competing Truth perspectives. Every change is reviewed in `ProposalSheet` before saving.
 - **Copy-on-write timeline branches:** Fork `Main Canon` into alternate timelines to explore "what if" scenarios. Branch edits and deletions never touch `Main Canon` until you review the diff and explicitly merge—or archive the branch.
-- **Diplomacy Web, Family Trees & Gap-Spotter:** Map asymmetric `-100..+100` faction and personal feelings, trace bloodlines (`bio`, `half`, `adopted`, `spouse`), and use the Gap-Spotter's offline **Roll Tension** button (matched to your world's Setting Pack) or optional AI *"Collide these"* drafting to turn unlinked characters into real connections.
+- **Diplomacy Web, Family Trees, Lineage/Org Generator & Gap-Spotter:** Map asymmetric `-100..+100` faction and personal feelings, trace bloodlines (`bio`, `half`, `adopted`, `spouse`), click **Generate Tree** to draft multi-generation Family Trees or 3-tier Org Hierarchies offline with realistic drama weights, and use the Gap-Spotter's offline **Roll Tension** button or optional AI *"Collide these"* drafting to turn unlinked characters into real connections.
 
 ### Wiki, Offline Generators & Competing Perspectives
 

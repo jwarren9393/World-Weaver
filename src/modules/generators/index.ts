@@ -114,3 +114,28 @@ export {
   type TensionInput,
   type TensionResult,
 } from './tensions';
+export {
+  clampSimScore,
+  isActorAliveAt,
+  parseEntityLifespan,
+  SIM_STATE_KV_PREFIX,
+  simStateKvKey,
+  simulateHistory,
+  type EntityLifespan,
+  type HistorySimInput,
+  type HistorySimResult,
+  type SimActorSnapshot,
+  type SimEraSnapshot,
+  type SimEventSnapshot,
+  type SimIntensity,
+  type SimRelationshipSnapshot,
+  type SimulatedMortalityUpdate,
+} from './historySim';
+export {
+  generateLineageTree,
+  type DramaLevel,
+  type LineageAnchorEntity,
+  type LineageGenInput,
+  type LineageGenResult,
+  type LineageMode,
+} from './lineageGen';

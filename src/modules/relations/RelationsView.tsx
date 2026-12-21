@@ -1,11 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dices, GitFork, Plus, Sparkles } from 'lucide-react';
 import { nanoGptClient } from '../../core/ai';
-import { Badge, Button, Card } from '../../shared';
-import { generateTension } from '../generators';
+import { Badge, Button, Card, ProposalSheet, type ProposalItem } from '../../shared';
+import { createEntity, type EntityStatus, type EntityType } from '../entities';
+import {
+  generateLineageTree,
+  generateTension,
+  type LineageMode,
+} from '../generators';
 import type { SettingPackId } from '../worlds';
 import { DiplomacyWeb } from './DiplomacyWeb';
 import { FamilyTreeView } from './FamilyTreeView';
+import {
+  GenerateLineageModal,
+  type GenerateLineageOptions,
+} from './GenerateLineageModal';
 import { findRelationshipGaps } from './graph';
 import {
   RelationshipModal,
@@ -33,6 +42,7 @@ export interface RelationsViewProps {
   settingPackId?: SettingPackId;
   entities: readonly RelationEntitySummary[];
   onNavigateEntity?: (entityId: string) => void;
+  onEntitiesChanged?: () => Promise<void> | void;
 }
 
 type RelationsSubTab = 'diplomacy' | 'family' | 'org' | 'all';
@@ -49,6 +59,7 @@ export function RelationsView({
   settingPackId = 'neutral',
   entities,
   onNavigateEntity,
+  onEntitiesChanged,
 }: RelationsViewProps): React.JSX.Element {
   const [relationships, setRelationships] = useState<RelationshipRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -60,6 +71,11 @@ export function RelationsView({
 
   const [collidingKey, setCollidingKey] = useState<string | null>(null);
   const [collideError, setCollideError] = useState<string | null>(null);
+  const [lineageModalOpen, setLineageModalOpen] = useState(false);
+  const [lineageDefaultMode, setLineageDefaultMode] = useState<LineageMode>('family');
+  const [lineageProposalOpen, setLineageProposalOpen] = useState(false);
+  const [lineageProposalItems, setLineageProposalItems] = useState<ProposalItem[]>([]);
+  const [lineageNotice, setLineageNotice] = useState<string | null>(null);
 
   const refreshReqRef = useRef(0);
   const refresh = useCallback(async () => {
@@ -220,15 +236,132 @@ export function RelationsView({
     }
   };
 
+  const openLineageGenerator = (mode: LineageMode) => {
+    setLineageDefaultMode(mode);
+    setLineageModalOpen(true);
+  };
+
+  const handleGenerateLineage = (opts: GenerateLineageOptions) => {
+    const anchor = opts.anchorEntityId
+      ? entities.find((e) => (e.overridesEntityId ?? e.id) === opts.anchorEntityId) ?? null
+      : null;
+    const result = generateLineageTree({
+      mode: opts.mode,
+      generations: opts.generations,
+      size: opts.size,
+      dramaLevel: opts.dramaLevel,
+      packId: settingPackId,
+      anchorEntity: anchor
+        ? {
+            id: anchor.id,
+            overridesEntityId: anchor.overridesEntityId,
+            name: anchor.name,
+            entityType: anchor.entityType,
+          }
+        : null,
+      seed: opts.seed,
+    });
+    setLineageProposalItems(result.proposals);
+    setLineageProposalOpen(true);
+  };
+
+  const applyLineageProposals = async (resolved: ProposalItem[]) => {
+    const nameToId = new Map<string, string>();
+    for (const ent of entities) {
+      nameToId.set(ent.name.toLowerCase(), canonicalId(ent));
+    }
+
+    let createdEntities = 0;
+    let createdRels = 0;
+
+    for (const item of resolved) {
+      if (item.status !== 'accepted' && item.status !== 'edited') continue;
+      if (item.proposalKind !== 'create_entity' || !item.entityPayload) continue;
+      const ep = item.entityPayload;
+      if (!ep.name.trim()) continue;
+      const created = await createEntity({
+        worldId,
+        branchId,
+        entityType: (ep.entityType as EntityType) || 'character',
+        name: ep.name.trim(),
+        status: (ep.status as EntityStatus) || 'draft',
+        summary: ep.summary,
+        body: ep.body,
+        fields: ep.fields,
+        tags: ep.tags,
+        aliases: ep.aliases,
+      });
+      nameToId.set(created.name.toLowerCase(), created.overridesEntityId ?? created.id);
+      createdEntities += 1;
+    }
+
+    for (const item of resolved) {
+      if (item.status !== 'accepted' && item.status !== 'edited') continue;
+      if (item.proposalKind !== 'create_relationship' || !item.relationshipPayload) continue;
+      const rp = item.relationshipPayload;
+      const srcId = rp.sourceEntityId ?? nameToId.get(rp.sourceName.toLowerCase());
+      const dstId = rp.targetEntityId ?? nameToId.get(rp.targetName.toLowerCase());
+      if (!srcId || !dstId || srcId === dstId) continue;
+      await createRelationship({
+        worldId,
+        branchId,
+        sourceEntityId: srcId,
+        targetEntityId: dstId,
+        category: rp.category,
+        label: rp.label,
+        sourceToTargetScore: rp.sourceToTargetScore,
+        targetToSourceScore: rp.targetToSourceScore,
+        bloodlineFlag: rp.bloodlineFlag ?? null,
+        validFromOrder: rp.validFromOrder ?? null,
+        validToOrder: rp.validToOrder ?? null,
+        notes: rp.notes,
+      });
+      createdRels += 1;
+    }
+
+    if (createdEntities > 0 && onEntitiesChanged) {
+      await onEntitiesChanged();
+    }
+    await refresh();
+    if (createdEntities > 0 || createdRels > 0) {
+      setLineageNotice(
+        `Saved ${createdEntities} ${createdEntities === 1 ? 'entry' : 'entries'} and ${createdRels} ${createdRels === 1 ? 'link' : 'links'}.`,
+      );
+      window.setTimeout(() => setLineageNotice(null), 3500);
+    }
+  };
+
   if (entities.length < 2) {
     return (
-      <Card elevated className="space-y-2 py-10 text-center">
-        <GitFork className="mx-auto h-7 w-7 text-[var(--ww-accent)]" />
-        <h3 className="font-literary text-lg font-semibold">Relationships &amp; Diplomacy</h3>
-        <p className="mx-auto max-w-md text-sm text-[var(--ww-text-muted)]">
-          Create at least two Wiki entries (characters, factions, or groups) to map diplomacy webs, family bloodlines, and rivalries.
-        </p>
-      </Card>
+      <>
+        <Card elevated className="space-y-3 py-10 text-center">
+          <GitFork className="mx-auto h-7 w-7 text-[var(--ww-accent)]" />
+          <h3 className="font-literary text-lg font-semibold">Relationships &amp; Diplomacy</h3>
+          <p className="mx-auto max-w-md text-sm text-[var(--ww-text-muted)]">
+            Create at least two Wiki entries (characters, factions, or groups) to map diplomacy webs, family bloodlines, and rivalries — or generate a full tree offline.
+          </p>
+          <div className="flex justify-center pt-1">
+            <Button size="sm" variant="secondary" onClick={() => openLineageGenerator('family')}>
+              <GitFork className="h-3.5 w-3.5 text-[var(--ww-accent)]" /> Generate Tree
+            </Button>
+          </div>
+        </Card>
+        <GenerateLineageModal
+          open={lineageModalOpen}
+          defaultMode={lineageDefaultMode}
+          entities={entities}
+          onClose={() => setLineageModalOpen(false)}
+          onGenerate={handleGenerateLineage}
+        />
+        <ProposalSheet
+          open={lineageProposalOpen}
+          title="Review Generated Tree"
+          subtitle="100% offline lineage or org hierarchy. Accept, edit, or reject before saving."
+          items={lineageProposalItems}
+          onClose={() => setLineageProposalOpen(false)}
+          onApply={applyLineageProposals}
+        />
+      </>
     );
   }
 
@@ -260,16 +393,25 @@ export function RelationsView({
           ))}
         </div>
 
-        <Button
-          size="sm"
-          onClick={() => {
-            setEditing(null);
-            setDraft(null);
-            setModalOpen(true);
-          }}
-        >
-          <Plus className="h-4 w-4" /> Relationship
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => openLineageGenerator(subTab === 'family' ? 'family' : 'org')}
+          >
+            <GitFork className="h-3.5 w-3.5 text-[var(--ww-accent)]" /> Generate Tree
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              setEditing(null);
+              setDraft(null);
+              setModalOpen(true);
+            }}
+          >
+            <Plus className="h-4 w-4" /> Relationship
+          </Button>
+        </div>
       </div>
 
       {loading ? (
@@ -287,6 +429,7 @@ export function RelationsView({
           }}
           onDelete={(id) => void handleDelete(id)}
           onNavigateEntity={onNavigateEntity}
+          onGenerateTree={() => openLineageGenerator('family')}
         />
       ) : (
         <DiplomacyWeb
@@ -299,6 +442,7 @@ export function RelationsView({
           }}
           onDelete={(id) => void handleDelete(id)}
           onNavigateEntity={onNavigateEntity}
+          onGenerateTree={() => openLineageGenerator('org')}
         />
       )}
 
@@ -406,6 +550,29 @@ export function RelationsView({
         onClose={() => setModalOpen(false)}
         onSave={handleSave}
       />
+
+      <GenerateLineageModal
+        open={lineageModalOpen}
+        defaultMode={lineageDefaultMode}
+        entities={entities}
+        onClose={() => setLineageModalOpen(false)}
+        onGenerate={handleGenerateLineage}
+      />
+
+      <ProposalSheet
+        open={lineageProposalOpen}
+        title="Review Generated Tree"
+        subtitle="100% offline lineage or org hierarchy. Accept, edit, or reject before saving."
+        items={lineageProposalItems}
+        onClose={() => setLineageProposalOpen(false)}
+        onApply={applyLineageProposals}
+      />
+
+      {lineageNotice && (
+        <div className="fixed bottom-20 right-5 z-40 rounded-xl border border-[var(--ww-accent)]/40 bg-[var(--ww-surface-elevated)] px-3.5 py-2 text-xs text-[var(--ww-text)] shadow-lg lg:bottom-5">
+          {lineageNotice}
+        </div>
+      )}
     </div>
   );
 }
