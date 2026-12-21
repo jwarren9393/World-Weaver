@@ -3,26 +3,53 @@ import {
   BookOpen,
   Feather,
   Plus,
+  Route,
   Trash2,
   X,
 } from 'lucide-react';
 import type { EntityRecord } from '../entities';
 import { Button } from '../../shared';
-import type { VectorNode, VectorRegion } from './vectorData';
+import type {
+  ConnectedRoadInfo,
+  VectorNode,
+  VectorNodeKind,
+  VectorRegion,
+  VectorTier,
+} from './vectorData';
 
 export interface VectorNodePopoverProps {
   node?: VectorNode | null;
   region?: VectorRegion | null;
   regionName?: string | null;
+  regions?: readonly VectorRegion[];
+  connectedRoads?: readonly ConnectedRoadInfo[];
+  connectingRoadActive?: boolean;
   entities: readonly EntityRecord[];
   onClose: () => void;
   onRename: (nextName: string) => Promise<void>;
+  onUpdateSummary: (nextSummary: string) => Promise<void>;
+  onUpdateNodeMeta?: (
+    patch: Partial<Pick<VectorNode, 'kind' | 'tier' | 'regionId'>>,
+  ) => Promise<void>;
+  onStartConnectRoad?: () => void;
+  onCancelConnectRoad?: () => void;
+  onRemoveRoad?: (roadId: string) => Promise<void>;
   onLinkEntity: (entityId: string | null) => Promise<void>;
   onPromoteToWiki: () => Promise<void>;
   onOpenEntity: (entityId: string) => void;
   onDropIn: () => void;
   onDelete: () => Promise<void>;
 }
+
+const NODE_KIND_OPTIONS: ReadonlyArray<{ value: VectorNodeKind; label: string }> = [
+  { value: 'capital', label: 'Capital' },
+  { value: 'city', label: 'City' },
+  { value: 'town', label: 'Town' },
+  { value: 'village', label: 'Village' },
+  { value: 'port', label: 'Port' },
+  { value: 'peak', label: 'Peak' },
+  { value: 'ruin', label: 'Ruins' },
+];
 
 function formatKindTitle(
   node: VectorNode | null | undefined,
@@ -69,9 +96,17 @@ export function VectorNodePopover({
   node,
   region,
   regionName,
+  regions = [],
+  connectedRoads = [],
+  connectingRoadActive = false,
   entities,
   onClose,
   onRename,
+  onUpdateSummary,
+  onUpdateNodeMeta,
+  onStartConnectRoad,
+  onCancelConnectRoad,
+  onRemoveRoad,
   onLinkEntity,
   onPromoteToWiki,
   onOpenEntity,
@@ -80,6 +115,7 @@ export function VectorNodePopover({
 }: VectorNodePopoverProps): React.JSX.Element | null {
   const item = node ?? region;
   const [nameDraft, setNameDraft] = useState(item?.name ?? '');
+  const [summaryDraft, setSummaryDraft] = useState(item?.summary ?? '');
   const [saving, setSaving] = useState(false);
   const [promoting, setPromoting] = useState(false);
 
@@ -94,12 +130,12 @@ export function VectorNodePopover({
 
   useEffect(() => {
     setNameDraft(item?.name ?? '');
-  }, [item?.id, item?.name]);
+    setSummaryDraft(item?.summary ?? '');
+  }, [item?.id, item?.name, item?.summary]);
 
   if (!item) return null;
 
-  const handleRenameSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const commitNameIfChanged = async () => {
     const trimmed = nameDraft.trim();
     if (!trimmed || trimmed === item.name) return;
     setSaving(true);
@@ -110,9 +146,21 @@ export function VectorNodePopover({
     }
   };
 
+  const commitSummaryIfChanged = async () => {
+    const trimmed = summaryDraft.trim();
+    if (trimmed === (item.summary ?? '').trim()) return;
+    await onUpdateSummary(trimmed);
+  };
+
+  const handleRenameSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await commitNameIfChanged();
+  };
+
   const handlePromote = async () => {
     setPromoting(true);
     try {
+      await commitSummaryIfChanged();
       await onPromoteToWiki();
     } finally {
       setPromoting(false);
@@ -120,7 +168,7 @@ export function VectorNodePopover({
   };
 
   return (
-    <div className="absolute top-3 left-3 right-3 z-20 flex max-h-[calc(100%-5rem)] flex-col overflow-hidden rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 shadow-xl backdrop-blur-sm sm:left-auto sm:w-72">
+    <div className="absolute top-3 left-3 right-3 z-20 flex max-h-[calc(100%-5rem)] flex-col overflow-hidden rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 shadow-xl backdrop-blur-sm sm:left-auto sm:w-76">
       <div className="flex items-center justify-between border-b border-[var(--ww-border)] px-3.5 py-2.5">
         <div className="min-w-0">
           <span className="block truncate font-literary text-sm font-semibold text-[var(--ww-text)]">
@@ -168,6 +216,21 @@ export function VectorNodePopover({
             {promoting ? 'Creating…' : 'Promote to Wiki'}
           </Button>
         )}
+
+        {node && onStartConnectRoad && (
+          <Button
+            type="button"
+            size="sm"
+            variant={connectingRoadActive ? 'primary' : 'secondary'}
+            onClick={() =>
+              connectingRoadActive ? onCancelConnectRoad?.() : onStartConnectRoad()
+            }
+            title="Connect a dashed road from this place to another"
+          >
+            <Route className="h-3.5 w-3.5" />
+            {connectingRoadActive ? 'Cancel Road' : 'Connect Road'}
+          </Button>
+        )}
       </div>
 
       <div className="space-y-3 overflow-y-auto p-3.5 text-xs">
@@ -181,12 +244,7 @@ export function VectorNodePopover({
               type="text"
               value={nameDraft}
               onChange={(e) => setNameDraft(e.target.value)}
-              onBlur={() => {
-                const trimmed = nameDraft.trim();
-                if (trimmed && trimmed !== item.name) {
-                  void onRename(trimmed);
-                }
-              }}
+              onBlur={() => void commitNameIfChanged()}
               placeholder="Place name"
               className="min-w-0 flex-1 rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2.5 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
             />
@@ -200,6 +258,84 @@ export function VectorNodePopover({
             </Button>
           </div>
         </form>
+
+        {/* Inline Summary / Notes */}
+        <div className="space-y-1">
+          <label className="block font-medium text-[var(--ww-text-muted)]">
+            Summary / Notes
+          </label>
+          <textarea
+            rows={2}
+            value={summaryDraft}
+            onChange={(e) => setSummaryDraft(e.target.value)}
+            onBlur={() => void commitSummaryIfChanged()}
+            placeholder="Quick lore note (pre-fills Promote to Wiki)…"
+            className="w-full resize-none rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2.5 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+          />
+        </div>
+
+        {/* Node Kind, LOD Tier & Region */}
+        {node && onUpdateNodeMeta && (
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="mb-1 block font-medium text-[var(--ww-text-muted)]">
+                Kind
+              </label>
+              <select
+                value={node.kind}
+                onChange={(e) =>
+                  void onUpdateNodeMeta({ kind: e.target.value as VectorNodeKind })
+                }
+                className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+              >
+                {NODE_KIND_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block font-medium text-[var(--ww-text-muted)]">
+                LOD Tier
+              </label>
+              <select
+                value={node.tier}
+                onChange={(e) =>
+                  void onUpdateNodeMeta({
+                    tier: Number(e.target.value) as VectorTier,
+                  })
+                }
+                className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+              >
+                <option value={1}>Tier 1 (World)</option>
+                <option value={2}>Tier 2 (Region)</option>
+                <option value={3}>Tier 3 (Local)</option>
+              </select>
+            </div>
+            {regions.length > 0 && (
+              <div className="col-span-2">
+                <label className="mb-1 block font-medium text-[var(--ww-text-muted)]">
+                  Region
+                </label>
+                <select
+                  value={node.regionId ?? ''}
+                  onChange={(e) =>
+                    void onUpdateNodeMeta({ regionId: e.target.value || null })
+                  }
+                  className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2.5 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+                >
+                  <option value="">None</option>
+                  {regions.map((reg) => (
+                    <option key={reg.id} value={reg.id}>
+                      {reg.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Link Existing Wiki Entry */}
         <div>
@@ -222,6 +358,37 @@ export function VectorNodePopover({
             })}
           </select>
         </div>
+
+        {/* Connected Roads List */}
+        {node && connectedRoads.length > 0 && (
+          <div className="space-y-1 border-t border-[var(--ww-border)] pt-2">
+            <span className="block text-[10px] font-medium uppercase tracking-wide text-[var(--ww-text-muted)]">
+              Connected Roads ({connectedRoads.length})
+            </span>
+            <div className="space-y-1">
+              {connectedRoads.map(({ feature, otherNode }) => (
+                <div
+                  key={feature.id}
+                  className="flex items-center justify-between gap-1.5 rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)]/70 px-2 py-1"
+                >
+                  <span className="min-w-0 truncate text-[11px] text-[var(--ww-text)]">
+                    {otherNode ? `To ${otherNode.name}` : feature.name}
+                  </span>
+                  {onRemoveRoad && (
+                    <button
+                      type="button"
+                      onClick={() => void onRemoveRoad(feature.id)}
+                      title={`Remove ${feature.name}`}
+                      className="shrink-0 rounded p-0.5 text-[var(--ww-text-muted)] hover:text-[var(--ww-danger)] cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="flex items-center justify-between border-t border-[var(--ww-border)] pt-2">
           <span className="text-[10px] text-[var(--ww-text-muted)]">

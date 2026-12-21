@@ -889,6 +889,8 @@ export function generateTerrainVectorData(
       points: pts,
       width: tier === 2 ? 1.5 : 1.0,
       tier,
+      fromNodeId: a.id,
+      toNodeId: b.id,
     });
   };
 

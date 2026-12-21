@@ -71,6 +71,9 @@ export interface AtlasCanvasProps {
   vectorVisibility?: VectorLayerVisibility;
   selectedVectorTarget?: SelectedVectorTarget | null;
   onSelectVectorTarget?: (target: SelectedVectorTarget | null) => void;
+  placingVectorPlace?: boolean;
+  onPlaceVectorNode?: (xNorm: number, yNorm: number) => void;
+  connectingFromNodeId?: string | null;
   showAllZoomTiers?: boolean;
   tool: AtlasTool;
   regionMode?: 'corners' | 'freeform';
@@ -513,6 +516,9 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     vectorVisibility,
     selectedVectorTarget = null,
     onSelectVectorTarget,
+    placingVectorPlace = false,
+    onPlaceVectorNode,
+    connectingFromNodeId = null,
     showAllZoomTiers = false,
     tool,
     regionMode = 'corners',
@@ -1053,6 +1059,19 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       tool !== 'stamp' &&
       tool !== 'label';
 
+    if (placingVectorPlace && tool === 'select' && !isMiddleButton) {
+      const norm = clientToNorm(e.clientX, e.clientY);
+      if (!norm) return;
+      pendingPinRef.current = {
+        pointerId: e.pointerId,
+        xNorm: norm.x,
+        yNorm: norm.y,
+        startX: e.clientX,
+        startY: e.clientY,
+      };
+      return;
+    }
+
     if (tool === 'select' || isMiddleButton || isTouchIgnoredByPenOnly) {
       panAnchorRef.current = {
         pointerId: e.pointerId,
@@ -1267,7 +1286,9 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       const pending = pendingPinRef.current;
       pendingPinRef.current = null;
       if (Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY) <= 12) {
-        if (tool === 'stamp') {
+        if (placingVectorPlace && tool === 'select') {
+          onPlaceVectorNode?.(pending.xNorm, pending.yNorm);
+        } else if (tool === 'stamp') {
           onPlaceStamp?.(pending.xNorm, pending.yNorm);
         } else if (tool === 'label') {
           onPlaceLabel?.(pending.xNorm, pending.yNorm);
@@ -1425,7 +1446,9 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       const pending = pendingPinRef.current;
       pendingPinRef.current = null;
       if (Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY) <= 12) {
-        if (tool === 'stamp') {
+        if (placingVectorPlace && tool === 'select') {
+          onPlaceVectorNode?.(pending.xNorm, pending.yNorm);
+        } else if (tool === 'stamp') {
           onPlaceStamp?.(pending.xNorm, pending.yNorm);
         } else if (tool === 'label') {
           onPlaceLabel?.(pending.xNorm, pending.yNorm);
@@ -1560,9 +1583,11 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
   }, [applyViewportDom, syncZoomDisplay]);
 
   const cursorClass =
-    tool === 'select'
-      ? 'cursor-grab active:cursor-grabbing'
-      : 'cursor-crosshair';
+    placingVectorPlace || connectingFromNodeId
+      ? 'cursor-crosshair'
+      : tool === 'select'
+        ? 'cursor-grab active:cursor-grabbing'
+        : 'cursor-crosshair';
 
   return (
     <div
@@ -1614,9 +1639,10 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
             showAllZoomTiers={showAllZoomTiers}
             mapWidth={mapWidth}
             mapHeight={mapHeight}
-            interactive={tool === 'select'}
+            interactive={tool === 'select' && !placingVectorPlace}
             entitiesById={entitiesById}
             selectedTarget={selectedVectorTarget}
+            connectingFromNodeId={connectingFromNodeId}
             onSelectTarget={(target) => {
               if (target) {
                 onSelectPin(null);

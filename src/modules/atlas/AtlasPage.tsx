@@ -87,9 +87,13 @@ import { TerrainStudioModal } from './TerrainStudioModal';
 import { VectorNodePopover } from './VectorNodePopover';
 import type { SelectedVectorTarget } from './VectorOverlayLayer';
 import {
+  addVectorNode,
+  connectVectorNodesWithRoad,
   DEFAULT_VECTOR_LAYER_VISIBILITY,
   deleteMapVectorData,
+  listRoadsForNode,
   loadMapVectorData,
+  removeVectorFeature,
   removeVectorNode,
   removeVectorRegion,
   saveMapVectorData,
@@ -97,6 +101,7 @@ import {
   updateVectorRegion,
   type MapVectorData,
   type VectorLayerVisibility,
+  type VectorNode,
 } from './vectorData';
 import {
   createMap,
@@ -197,6 +202,11 @@ export function AtlasPage(): React.JSX.Element {
     ...DEFAULT_VECTOR_LAYER_VISIBILITY,
   }));
   const [selectedVectorTarget, setSelectedVectorTarget] = useState<SelectedVectorTarget | null>(null);
+  const [placingVectorPlace, setPlacingVectorPlace] = useState(false);
+  const [connectingRoadFromId, setConnectingRoadFromId] = useState<string | null>(null);
+  const [vectorUndoStack, setVectorUndoStack] = useState<MapVectorData[]>([]);
+  const [vectorUndoToast, setVectorUndoToast] = useState<string | null>(null);
+  const vectorToastTimerRef = useRef<number | null>(null);
   const [activeStampKind, setActiveStampKind] = useState<StampKind>('mountain');
   const [stampCategoryFilter, setStampCategoryFilter] = useState<'all' | StampCategory>('all');
   const [activeStampSize, setActiveStampSize] = useState<StampSize>('m');
@@ -216,7 +226,7 @@ export function AtlasPage(): React.JSX.Element {
   const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
   const [strokeLabelDraft, setStrokeLabelDraft] = useState('');
   const [draftVertexCount, setDraftVertexCount] = useState(0);
-  const [undoHistory, setUndoHistory] = useState<Array<{ kind: 'stroke' | 'pin'; id: string }>>([]);
+  const [undoHistory, setUndoHistory] = useState<Array<{ kind: 'stroke' | 'pin' | 'vector'; id: string }>>([]);
   const [zoomPercent, setZoomPercent] = useState(100);
 
   const [mapModalOpen, setMapModalOpen] = useState(false);
@@ -316,6 +326,10 @@ export function AtlasPage(): React.JSX.Element {
       setSelectedPinId(focusPinId ?? null);
       setSelectedStrokeId(null);
       setSelectedVectorTarget(null);
+      setPlacingVectorPlace(false);
+      setConnectingRoadFromId(null);
+      setVectorUndoStack([]);
+      setVectorUndoToast(null);
       setUndoHistory([]);
       const next = new URLSearchParams(searchParams);
       next.set('map', mapId);
@@ -366,6 +380,10 @@ export function AtlasPage(): React.JSX.Element {
       setActiveMapTerrainRecipe(savedRecipe);
       setVectorData(savedVector);
       setSelectedVectorTarget(null);
+      setPlacingVectorPlace(false);
+      setConnectingRoadFromId(null);
+      setVectorUndoStack([]);
+      setVectorUndoToast(null);
       overlayMetaRef.current = savedMeta;
       setOverlayMeta(savedMeta);
 
@@ -453,14 +471,78 @@ export function AtlasPage(): React.JSX.Element {
     return map;
   }, [entities]);
 
+  const showVectorToast = useCallback((message: string) => {
+    setVectorUndoToast(message);
+    if (vectorToastTimerRef.current !== null) {
+      window.clearTimeout(vectorToastTimerRef.current);
+    }
+    vectorToastTimerRef.current = window.setTimeout(() => {
+      setVectorUndoToast(null);
+      vectorToastTimerRef.current = null;
+    }, 6500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (vectorToastTimerRef.current !== null) {
+        window.clearTimeout(vectorToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Cancel Add Place / Connect Road on Escape
+  useEffect(() => {
+    if (!placingVectorPlace && !connectingRoadFromId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setPlacingVectorPlace(false);
+        setConnectingRoadFromId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [placingVectorPlace, connectingRoadFromId]);
+
   const persistVectorData = useCallback(
-    async (next: MapVectorData) => {
+    async (next: MapVectorData, recordUndo?: { toastMessage?: string }) => {
       if (!activeMap) return;
+      if (recordUndo && vectorData) {
+        const snapshot = vectorData;
+        setVectorUndoStack((prev) => [...prev.slice(-19), snapshot]);
+        setUndoHistory((prev) => [
+          ...prev,
+          { kind: 'vector', id: `vec-${Date.now().toString(36)}` },
+        ]);
+        if (recordUndo.toastMessage) {
+          showVectorToast(recordUndo.toastMessage);
+        }
+      }
       setVectorData(next);
       await saveMapVectorData(activeMap.id, next);
     },
-    [activeMap],
+    [activeMap, vectorData, showVectorToast],
   );
+
+  const handleUndoVector = useCallback(async () => {
+    if (!activeMap || vectorUndoStack.length === 0) return;
+    const previous = vectorUndoStack[vectorUndoStack.length - 1];
+    if (!previous) return;
+    setVectorUndoStack((prev) => prev.slice(0, -1));
+    setUndoHistory((prev) => {
+      const idx = [...prev].reverse().findIndex((u) => u.kind === 'vector');
+      if (idx === -1) return prev;
+      const realIdx = prev.length - 1 - idx;
+      return [...prev.slice(0, realIdx), ...prev.slice(realIdx + 1)];
+    });
+    setVectorUndoToast(null);
+    if (vectorToastTimerRef.current !== null) {
+      window.clearTimeout(vectorToastTimerRef.current);
+      vectorToastTimerRef.current = null;
+    }
+    setVectorData(previous);
+    await saveMapVectorData(activeMap.id, previous);
+  }, [activeMap, vectorUndoStack]);
 
   const selectedVectorNode = useMemo(
     () =>
@@ -483,6 +565,78 @@ export function AtlasPage(): React.JSX.Element {
     return vectorData.regions.find((r) => r.id === selectedVectorNode.regionId)?.name ?? null;
   }, [selectedVectorNode, vectorData]);
 
+  const selectedNodeConnectedRoads = useMemo(() => {
+    if (!selectedVectorNode || !vectorData) return [];
+    return listRoadsForNode(vectorData, selectedVectorNode.id);
+  }, [selectedVectorNode, vectorData]);
+
+  const handleSelectVectorTarget = useCallback(
+    async (target: SelectedVectorTarget | null) => {
+      if (connectingRoadFromId && target?.kind === 'node' && vectorData) {
+        if (target.id !== connectingRoadFromId) {
+          const fromNode = vectorData.nodes.find((n) => n.id === connectingRoadFromId);
+          const toNode = vectorData.nodes.find((n) => n.id === target.id);
+          const { data: next, feature } = connectVectorNodesWithRoad(
+            vectorData,
+            connectingRoadFromId,
+            target.id,
+          );
+          setConnectingRoadFromId(null);
+          if (feature) {
+            await persistVectorData(next, {
+              toastMessage: `Connected ${fromNode?.name ?? 'place'} to ${toNode?.name ?? 'place'}`,
+            });
+          } else {
+            showVectorToast('Road already exists between those places');
+          }
+          setSelectedVectorTarget({ kind: 'node', id: connectingRoadFromId });
+        } else {
+          setConnectingRoadFromId(null);
+        }
+        return;
+      }
+      if (connectingRoadFromId && !target) {
+        setConnectingRoadFromId(null);
+        return;
+      }
+      setSelectedVectorTarget(target);
+    },
+    [connectingRoadFromId, vectorData, persistVectorData, showVectorToast],
+  );
+
+  const handlePlaceVectorNode = useCallback(
+    async (xNorm: number, yNorm: number) => {
+      if (!vectorData) return;
+      // Assign nearest realm region if one exists
+      const realmCandidates = vectorData.regions.filter(
+        (r) => r.kind === 'realm' || r.kind === 'province',
+      );
+      let nearestRegionId: string | null = null;
+      let bestDist = Infinity;
+      for (const reg of realmCandidates) {
+        const d = Math.hypot(reg.centerX - xNorm, reg.centerY - yNorm);
+        if (d < bestDist) {
+          bestDist = d;
+          nearestRegionId = reg.id;
+        }
+      }
+      const { data: next, node } = addVectorNode(vectorData, {
+        name: 'New Place',
+        kind: 'town',
+        x: xNorm,
+        y: yNorm,
+        tier: 2,
+        regionId: nearestRegionId,
+      });
+      setPlacingVectorPlace(false);
+      setSelectedPinId(null);
+      setSelectedStrokeId(null);
+      setSelectedVectorTarget({ kind: 'node', id: node.id });
+      await persistVectorData(next, { toastMessage: `Added ${node.name}` });
+    },
+    [vectorData, persistVectorData],
+  );
+
   const handleRenameVectorTarget = useCallback(
     async (nextName: string) => {
       if (!vectorData || !selectedVectorTarget) return;
@@ -490,9 +644,42 @@ export function AtlasPage(): React.JSX.Element {
         selectedVectorTarget.kind === 'node'
           ? updateVectorNode(vectorData, selectedVectorTarget.id, { name: nextName })
           : updateVectorRegion(vectorData, selectedVectorTarget.id, { name: nextName });
-      await persistVectorData(next);
+      await persistVectorData(next, {});
     },
     [vectorData, selectedVectorTarget, persistVectorData],
+  );
+
+  const handleUpdateVectorTargetSummary = useCallback(
+    async (nextSummary: string) => {
+      if (!vectorData || !selectedVectorTarget) return;
+      const next =
+        selectedVectorTarget.kind === 'node'
+          ? updateVectorNode(vectorData, selectedVectorTarget.id, { summary: nextSummary })
+          : updateVectorRegion(vectorData, selectedVectorTarget.id, { summary: nextSummary });
+      await persistVectorData(next, {});
+    },
+    [vectorData, selectedVectorTarget, persistVectorData],
+  );
+
+  const handleUpdateVectorNodeMeta = useCallback(
+    async (patch: Partial<Pick<VectorNode, 'kind' | 'tier' | 'regionId'>>) => {
+      if (!vectorData || selectedVectorTarget?.kind !== 'node') return;
+      const next = updateVectorNode(vectorData, selectedVectorTarget.id, patch);
+      await persistVectorData(next, {});
+    },
+    [vectorData, selectedVectorTarget, persistVectorData],
+  );
+
+  const handleRemoveVectorRoad = useCallback(
+    async (roadId: string) => {
+      if (!vectorData) return;
+      const road = vectorData.features.find((f) => f.id === roadId);
+      const next = removeVectorFeature(vectorData, roadId);
+      await persistVectorData(next, {
+        toastMessage: `Removed ${road?.name ?? 'road'}`,
+      });
+    },
+    [vectorData, persistVectorData],
   );
 
   const handleLinkVectorTargetEntity = useCallback(
@@ -514,13 +701,17 @@ export function AtlasPage(): React.JSX.Element {
     const kindNote = selectedVectorNode
       ? `${selectedVectorNode.kind}${selectedVectorNodeRegionName ? ` in ${selectedVectorNodeRegionName}` : ''}`
       : selectedVectorRegion?.kind ?? 'location';
+    const userNote = item.summary?.trim();
+    const summaryText = userNote
+      ? userNote
+      : `${item.name} — ${kindNote} on ${activeMap?.title ?? 'the map'}.`;
     const created = await createEntity({
       worldId: activeWorld.id,
       branchId: activeBranch.id,
       entityType: 'location',
       name: item.name,
-      summary: `${item.name} — ${kindNote} on ${activeMap?.title ?? 'the map'}.`,
-      body: '',
+      summary: summaryText,
+      body: userNote ? `*Map context:* ${kindNote} on ${activeMap?.title ?? 'the map'}.` : '',
       status: 'draft',
       tags: ['atlas', kindNote.split(' ')[0] ?? 'location'],
     });
@@ -540,13 +731,25 @@ export function AtlasPage(): React.JSX.Element {
 
   const handleDeleteVectorTarget = useCallback(async () => {
     if (!vectorData || !selectedVectorTarget) return;
+    const label =
+      (selectedVectorNode ?? selectedVectorRegion)?.name ??
+      (selectedVectorTarget.kind === 'node' ? 'place' : 'region');
     const next =
       selectedVectorTarget.kind === 'node'
         ? removeVectorNode(vectorData, selectedVectorTarget.id)
         : removeVectorRegion(vectorData, selectedVectorTarget.id);
     setSelectedVectorTarget(null);
-    await persistVectorData(next);
-  }, [vectorData, selectedVectorTarget, persistVectorData]);
+    setConnectingRoadFromId(null);
+    await persistVectorData(next, {
+      toastMessage: `Removed ${label}`,
+    });
+  }, [
+    vectorData,
+    selectedVectorTarget,
+    selectedVectorNode,
+    selectedVectorRegion,
+    persistVectorData,
+  ]);
 
   const persistOverlayMeta = useCallback(
     async (next: MapOverlayMetadata) => {
@@ -808,6 +1011,10 @@ export function AtlasPage(): React.JSX.Element {
     const last = undoHistory[undoHistory.length - 1];
     if (!last) return;
     setUndoHistory((prev) => prev.slice(0, -1));
+    if (last.kind === 'vector') {
+      await handleUndoVector();
+      return;
+    }
     if (last.kind === 'pin') {
       await deleteMapPin(last.id, activeBranch?.id);
       setPins((prev) => prev.filter((p) => p.id !== last.id));
@@ -823,7 +1030,7 @@ export function AtlasPage(): React.JSX.Element {
     if (last.id in overlayMetaRef.current.strokes) {
       await persistOverlayMeta(removeStrokeMeta(overlayMetaRef.current, last.id));
     }
-  }, [isDraftingPoints, undoHistory, activeBranch?.id, persistOverlayMeta, selectedPinId, selectedStrokeId]);
+  }, [isDraftingPoints, undoHistory, handleUndoVector, activeBranch?.id, persistOverlayMeta, selectedPinId, selectedStrokeId]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1723,29 +1930,53 @@ export function AtlasPage(): React.JSX.Element {
         })}
         <span className="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--ww-border)]" />
         {vectorData && (
-          <button
-            type="button"
-            onClick={() =>
-              setVectorVisibility((prev) => ({ ...prev, enabled: !prev.enabled }))
-            }
-            title={
-              vectorVisibility.enabled
-                ? 'Hide interactive vector settlements, roads, borders & names'
-                : 'Show interactive vector settlements, roads, borders & names'
-            }
-            className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
-              vectorVisibility.enabled
-                ? 'border-[var(--ww-accent)]/40 bg-[var(--ww-surface)] text-[var(--ww-text)] hover:border-[var(--ww-accent)]'
-                : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] line-through opacity-70 hover:opacity-100'
-            }`}
-          >
-            {vectorVisibility.enabled ? (
-              <Eye className="h-3 w-3 text-[var(--ww-accent)]" />
-            ) : (
-              <EyeOff className="h-3 w-3" />
-            )}
-            <span>Vector</span>
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() =>
+                setVectorVisibility((prev) => ({ ...prev, enabled: !prev.enabled }))
+              }
+              title={
+                vectorVisibility.enabled
+                  ? 'Hide interactive vector settlements, roads, borders & names'
+                  : 'Show interactive vector settlements, roads, borders & names'
+              }
+              className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                vectorVisibility.enabled
+                  ? 'border-[var(--ww-accent)]/40 bg-[var(--ww-surface)] text-[var(--ww-text)] hover:border-[var(--ww-accent)]'
+                  : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] line-through opacity-70 hover:opacity-100'
+              }`}
+            >
+              {vectorVisibility.enabled ? (
+                <Eye className="h-3 w-3 text-[var(--ww-accent)]" />
+              ) : (
+                <EyeOff className="h-3 w-3" />
+              )}
+              <span>Vector</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTool('select');
+                setConnectingRoadFromId(null);
+                setSelectedPinId(null);
+                setSelectedStrokeId(null);
+                setPlacingVectorPlace((prev) => !prev);
+                if (!vectorVisibility.enabled) {
+                  setVectorVisibility((prev) => ({ ...prev, enabled: true, settlements: true }));
+                }
+              }}
+              title="Click the map to place a new vector settlement or landmark"
+              className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                placingVectorPlace
+                  ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                  : 'border-[var(--ww-border)] bg-[var(--ww-surface)] text-[var(--ww-text)] hover:border-[var(--ww-accent)]/50'
+              }`}
+            >
+              <Plus className="h-3 w-3" />
+              <span>{placingVectorPlace ? 'Cancel Place' : 'Add Place'}</span>
+            </button>
+          </>
         )}
         <button
           type="button"
@@ -1778,7 +2009,10 @@ export function AtlasPage(): React.JSX.Element {
           vectorData={vectorData}
           vectorVisibility={vectorVisibility}
           selectedVectorTarget={selectedVectorTarget}
-          onSelectVectorTarget={setSelectedVectorTarget}
+          onSelectVectorTarget={(target) => void handleSelectVectorTarget(target)}
+          placingVectorPlace={placingVectorPlace}
+          onPlaceVectorNode={(xNorm, yNorm) => void handlePlaceVectorNode(xNorm, yNorm)}
+          connectingFromNodeId={connectingRoadFromId}
           showAllZoomTiers={showAllZoomTiers}
           tool={tool}
           regionMode={regionMode}
@@ -1833,15 +2067,77 @@ export function AtlasPage(): React.JSX.Element {
           />
         )}
 
+        {/* Active Vector Placement / Connect Road Hint Pill */}
+        {(placingVectorPlace || connectingRoadFromId) && (
+          <div className="pointer-events-auto absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--ww-accent)]/50 bg-[var(--ww-surface-elevated)]/95 px-3.5 py-1.5 text-xs font-medium text-[var(--ww-text)] shadow-lg backdrop-blur-sm">
+            <span>
+              {placingVectorPlace
+                ? 'Click anywhere on the map to add a place · Esc to cancel'
+                : 'Click another place to connect a road · Esc to cancel'}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setPlacingVectorPlace(false);
+                setConnectingRoadFromId(null);
+              }}
+              className="rounded-full p-0.5 text-[var(--ww-text-muted)] hover:text-[var(--ww-text)] cursor-pointer"
+              aria-label="Cancel mode"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Vector Edit Undo Toast */}
+        {vectorUndoToast && vectorUndoStack.length > 0 && (
+          <div className="pointer-events-auto absolute bottom-24 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)]/95 px-3.5 py-1.5 text-xs text-[var(--ww-text)] shadow-xl backdrop-blur-sm">
+            <span>{vectorUndoToast}</span>
+            <button
+              type="button"
+              onClick={() => void handleUndoVector()}
+              className="font-semibold text-[var(--ww-accent)] hover:underline cursor-pointer"
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              onClick={() => setVectorUndoToast(null)}
+              className="text-[var(--ww-text-muted)] hover:text-[var(--ww-text)] cursor-pointer"
+              aria-label="Dismiss"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+
         {/* Selected Vector Settlement / Region Floating Popover */}
         {(selectedVectorNode || selectedVectorRegion) && tool === 'select' && (
           <VectorNodePopover
             node={selectedVectorNode}
             region={selectedVectorRegion}
             regionName={selectedVectorNodeRegionName}
+            regions={vectorData?.regions ?? []}
+            connectedRoads={selectedNodeConnectedRoads}
+            connectingRoadActive={Boolean(
+              selectedVectorNode && connectingRoadFromId === selectedVectorNode.id,
+            )}
             entities={entities}
-            onClose={() => setSelectedVectorTarget(null)}
+            onClose={() => {
+              setSelectedVectorTarget(null);
+              setConnectingRoadFromId(null);
+            }}
             onRename={handleRenameVectorTarget}
+            onUpdateSummary={handleUpdateVectorTargetSummary}
+            onUpdateNodeMeta={handleUpdateVectorNodeMeta}
+            onStartConnectRoad={() => {
+              if (selectedVectorNode) {
+                setPlacingVectorPlace(false);
+                setConnectingRoadFromId(selectedVectorNode.id);
+              }
+            }}
+            onCancelConnectRoad={() => setConnectingRoadFromId(null)}
+            onRemoveRoad={handleRemoveVectorRoad}
             onLinkEntity={handleLinkVectorTargetEntity}
             onPromoteToWiki={handlePromoteVectorTargetToWiki}
             onOpenEntity={(entityId) => navigate(`/wiki?entity=${entityId}`)}

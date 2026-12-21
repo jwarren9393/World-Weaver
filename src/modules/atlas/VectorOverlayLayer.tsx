@@ -25,6 +25,7 @@ export interface VectorOverlayLayerProps {
   interactive: boolean;
   entitiesById?: ReadonlyMap<string, EntityRecord>;
   selectedTarget: SelectedVectorTarget | null;
+  connectingFromNodeId?: string | null;
   onSelectTarget: (target: SelectedVectorTarget | null) => void;
 }
 
@@ -159,6 +160,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
   interactive,
   entitiesById,
   selectedTarget,
+  connectingFromNodeId = null,
   onSelectTarget,
 }: VectorOverlayLayerProps): React.JSX.Element | null {
   const [hovered, setHovered] = useState<{
@@ -203,7 +205,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
     return {
       name: region.name,
       subtitle: formatRegionKindLabel(region.kind),
-      summary: formatEntitySummary(entity),
+      summary: formatEntitySummary(entity) || region.summary || '',
       status: entity?.status ?? null,
       xPx: hovered.xPx,
       yPx: hovered.yPx,
@@ -319,8 +321,14 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
             {vectorData.nodes.map((node) => {
               const isSelected =
                 selectedTarget?.kind === 'node' && selectedTarget.id === node.id;
+              const isConnectSource = connectingFromNodeId === node.id;
+              const isConnectCandidate = Boolean(connectingFromNodeId && !isConnectSource);
+              const isHoveredNode = hovered?.kind === 'node' && hovered.id === node.id;
               const visible =
-                isSelected || isVectorTierVisible(node.tier, zoomScale, showAllZoomTiers);
+                isSelected ||
+                isConnectSource ||
+                isConnectCandidate ||
+                isVectorTierVisible(node.tier, zoomScale, showAllZoomTiers);
               const cx = node.x * mapWidth;
               const cy = node.y * mapHeight;
               const hasWikiLink = Boolean(node.entityId);
@@ -366,15 +374,27 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                   }}
                 >
                   <g style={{ transform: 'scale(calc(1 / var(--map-scale, 1)))' }}>
-                    {isSelected && (
+                    {(isSelected || isConnectSource) && (
                       <circle
                         cx={0}
                         cy={0}
                         r={11}
                         fill="var(--ww-accent)"
-                        fillOpacity={0.18}
+                        fillOpacity={isConnectSource ? 0.28 : 0.18}
+                        stroke="var(--ww-accent)"
+                        strokeWidth={isConnectSource ? 2 : 1.6}
+                      />
+                    )}
+                    {isConnectCandidate && isHoveredNode && (
+                      <circle
+                        cx={0}
+                        cy={0}
+                        r={11}
+                        fill="var(--ww-accent)"
+                        fillOpacity={0.14}
                         stroke="var(--ww-accent)"
                         strokeWidth={1.6}
+                        strokeDasharray="3 2"
                       />
                     )}
                     {/* Generous invisible hit area for touch/desktop clicks */}

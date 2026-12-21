@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-21 · **Version:** 0.9.8 · **Active Phase:** Interactive Vector Atlas Overhaul Slice 1 (`vectorData.ts`, `terrainVectorGen.ts`, `VectorOverlayLayer.tsx`, `VectorNodePopover.tsx`, live SVG overlay & LOD for `Terrain` maps stored in `app_kv` `map_vector_data:<mapId>`) · **Tests:** 182 passing (39 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-21 · **Version:** 0.9.9 · **Active Phase:** Interactive Vector Atlas Overhaul Slice 1 Polish (`vectorData.ts`, `terrainVectorGen.ts`, `VectorOverlayLayer.tsx`, `VectorNodePopover.tsx`, `AtlasCanvas.tsx`, `AtlasPage.tsx`: Add Place, Connect Road + automatic road cleanup on delete, 20-step Undo stack + toast, inline Summary/Notes pre-filling Promote to Wiki) · **Tests:** 184 passing (39 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 

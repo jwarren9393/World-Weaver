@@ -35,6 +35,7 @@ export interface VectorRegion {
   polygon?: VectorPoint[];
   color?: string;
   tier: VectorTier;
+  summary?: string;
   entityId?: string | null;
 }
 
@@ -45,6 +46,8 @@ export interface VectorFeature {
   points: VectorPoint[];
   width: number;
   tier: VectorTier;
+  fromNodeId?: string;
+  toNodeId?: string;
   entityId?: string | null;
 }
 
@@ -207,6 +210,9 @@ export function parseMapVectorData(raw: unknown): MapVectorData | null {
           ? { color: r['color'].trim() }
           : {}),
         tier: sanitizeTier(r['tier']),
+        ...(typeof r['summary'] === 'string' && r['summary'].trim()
+          ? { summary: r['summary'].trim() }
+          : {}),
         ...(entityId !== undefined ? { entityId } : {}),
       });
     }
@@ -232,6 +238,12 @@ export function parseMapVectorData(raw: unknown): MapVectorData | null {
         points,
         width: Number.isFinite(width) && width > 0 ? width : 1.5,
         tier: sanitizeTier(f['tier']),
+        ...(typeof f['fromNodeId'] === 'string' && f['fromNodeId'].trim()
+          ? { fromNodeId: f['fromNodeId'].trim() }
+          : {}),
+        ...(typeof f['toNodeId'] === 'string' && f['toNodeId'].trim()
+          ? { toNodeId: f['toNodeId'].trim() }
+          : {}),
         ...(entityId !== undefined ? { entityId } : {}),
       });
     }
@@ -284,10 +296,173 @@ export function parseMapVectorData(raw: unknown): MapVectorData | null {
 
 // --- Immutable Edit Helpers ---
 
+/** Coordinate tolerance (normalized 0..1 map units) for legacy road endpoint matching. */
+export const ROAD_ENDPOINT_TOLERANCE = 0.015;
+
+function makeLocalVectorId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}-${Date.now().toString(36)}-${rand}`;
+}
+
+export function isRoadAnchoredToNode(
+  feature: VectorFeature,
+  node: Pick<VectorNode, 'id' | 'x' | 'y'>,
+  tolerance = ROAD_ENDPOINT_TOLERANCE,
+): boolean {
+  if (feature.kind !== 'road') return false;
+  if (feature.fromNodeId === node.id || feature.toNodeId === node.id) return true;
+  if (feature.points.length < 2) return false;
+  const start = feature.points[0];
+  const end = feature.points[feature.points.length - 1];
+  if (start && Math.hypot(start[0] - node.x, start[1] - node.y) <= tolerance) {
+    return true;
+  }
+  if (end && Math.hypot(end[0] - node.x, end[1] - node.y) <= tolerance) {
+    return true;
+  }
+  return false;
+}
+
+export interface ConnectedRoadInfo {
+  feature: VectorFeature;
+  otherNode: VectorNode | null;
+}
+
+export function listRoadsForNode(
+  data: MapVectorData,
+  nodeId: string,
+): ConnectedRoadInfo[] {
+  const node = data.nodes.find((n) => n.id === nodeId);
+  if (!node) return [];
+  const results: ConnectedRoadInfo[] = [];
+
+  for (const feat of data.features) {
+    if (!isRoadAnchoredToNode(feat, node)) continue;
+    let otherNode: VectorNode | null = null;
+    if (feat.fromNodeId === node.id && feat.toNodeId) {
+      otherNode = data.nodes.find((n) => n.id === feat.toNodeId) ?? null;
+    } else if (feat.toNodeId === node.id && feat.fromNodeId) {
+      otherNode = data.nodes.find((n) => n.id === feat.fromNodeId) ?? null;
+    } else if (feat.points.length >= 2) {
+      const start = feat.points[0]!;
+      const end = feat.points[feat.points.length - 1]!;
+      const distStart = Math.hypot(start[0] - node.x, start[1] - node.y);
+      const distEnd = Math.hypot(end[0] - node.x, end[1] - node.y);
+      const farPt = distStart <= distEnd ? end : start;
+      let bestDist = ROAD_ENDPOINT_TOLERANCE;
+      for (const candidate of data.nodes) {
+        if (candidate.id === node.id) continue;
+        const d = Math.hypot(candidate.x - farPt[0], candidate.y - farPt[1]);
+        if (d <= bestDist) {
+          bestDist = d;
+          otherNode = candidate;
+        }
+      }
+    }
+    results.push({ feature: feat, otherNode });
+  }
+  return results;
+}
+
+export function addVectorNode(
+  data: MapVectorData,
+  input: {
+    id?: string;
+    name: string;
+    kind: VectorNodeKind;
+    x: number;
+    y: number;
+    tier?: VectorTier;
+    regionId?: string | null;
+    summary?: string;
+  },
+): { data: MapVectorData; node: VectorNode } {
+  const node: VectorNode = {
+    id: input.id?.trim() || makeLocalVectorId('vnode'),
+    name: input.name.trim() || 'New Place',
+    kind: input.kind,
+    x: clamp01(input.x),
+    y: clamp01(input.y),
+    tier: input.tier ?? (input.kind === 'capital' || input.kind === 'city' ? 1 : input.kind === 'port' || input.kind === 'town' ? 2 : 3),
+    ...(input.regionId !== undefined ? { regionId: input.regionId } : {}),
+    ...(input.summary?.trim() ? { summary: input.summary.trim() } : {}),
+  };
+  return {
+    data: {
+      ...data,
+      nodes: [...data.nodes, node],
+    },
+    node,
+  };
+}
+
+export function connectVectorNodesWithRoad(
+  data: MapVectorData,
+  fromNodeId: string,
+  toNodeId: string,
+  customName?: string,
+): { data: MapVectorData; feature: VectorFeature | null } {
+  if (fromNodeId === toNodeId) return { data, feature: null };
+  const fromNode = data.nodes.find((n) => n.id === fromNodeId);
+  const toNode = data.nodes.find((n) => n.id === toNodeId);
+  if (!fromNode || !toNode) return { data, feature: null };
+
+  // Prevent duplicate road between the same pair of nodes
+  const alreadyConnected = data.features.some(
+    (f) =>
+      f.kind === 'road' &&
+      ((f.fromNodeId === fromNodeId && f.toNodeId === toNodeId) ||
+        (f.fromNodeId === toNodeId && f.toNodeId === fromNodeId) ||
+        (isRoadAnchoredToNode(f, fromNode) && isRoadAnchoredToNode(f, toNode))),
+  );
+  if (alreadyConnected) return { data, feature: null };
+
+  const tier: VectorTier =
+    fromNode.tier === 1 && toNode.tier === 1
+      ? 1
+      : fromNode.tier <= 2 && toNode.tier <= 2
+        ? 2
+        : 3;
+
+  const feature: VectorFeature = {
+    id: makeLocalVectorId('vfeat-road'),
+    name: customName?.trim() || `${fromNode.name}–${toNode.name} Road`,
+    kind: 'road',
+    points: [
+      [clamp01(fromNode.x), clamp01(fromNode.y)],
+      [clamp01(toNode.x), clamp01(toNode.y)],
+    ],
+    width: tier === 1 ? 1.8 : tier === 2 ? 1.4 : 1.0,
+    tier,
+    fromNodeId: fromNode.id,
+    toNodeId: toNode.id,
+  };
+
+  return {
+    data: {
+      ...data,
+      features: [...data.features, feature],
+    },
+    feature,
+  };
+}
+
+export function removeVectorFeature(
+  data: MapVectorData,
+  featureId: string,
+): MapVectorData {
+  return {
+    ...data,
+    features: data.features.filter((f) => f.id !== featureId),
+  };
+}
+
 export function updateVectorNode(
   data: MapVectorData,
   nodeId: string,
-  patch: Partial<Pick<VectorNode, 'name' | 'summary' | 'entityId' | 'tier' | 'kind'>>,
+  patch: Partial<
+    Pick<VectorNode, 'name' | 'summary' | 'entityId' | 'tier' | 'kind' | 'regionId'>
+  >,
 ): MapVectorData {
   return {
     ...data,
@@ -295,10 +470,13 @@ export function updateVectorNode(
       if (node.id !== nodeId) return node;
       const nextName =
         patch.name !== undefined ? patch.name.trim() || node.name : node.name;
+      const nextSummary =
+        patch.summary !== undefined ? patch.summary.trim() : node.summary;
       return {
         ...node,
         ...patch,
         name: nextName,
+        ...(nextSummary ? { summary: nextSummary } : { summary: undefined }),
       };
     }),
   };
@@ -308,16 +486,26 @@ export function removeVectorNode(
   data: MapVectorData,
   nodeId: string,
 ): MapVectorData {
+  const target = data.nodes.find((n) => n.id === nodeId);
   return {
     ...data,
     nodes: data.nodes.filter((node) => node.id !== nodeId),
+    features: target
+      ? data.features.filter((feat) => !isRoadAnchoredToNode(feat, target))
+      : data.features.filter(
+          (feat) =>
+            !(
+              feat.kind === 'road' &&
+              (feat.fromNodeId === nodeId || feat.toNodeId === nodeId)
+            ),
+        ),
   };
 }
 
 export function updateVectorRegion(
   data: MapVectorData,
   regionId: string,
-  patch: Partial<Pick<VectorRegion, 'name' | 'entityId' | 'tier' | 'color'>>,
+  patch: Partial<Pick<VectorRegion, 'name' | 'summary' | 'entityId' | 'tier' | 'color'>>,
 ): MapVectorData {
   return {
     ...data,
@@ -325,10 +513,13 @@ export function updateVectorRegion(
       if (region.id !== regionId) return region;
       const nextName =
         patch.name !== undefined ? patch.name.trim() || region.name : region.name;
+      const nextSummary =
+        patch.summary !== undefined ? patch.summary.trim() : region.summary;
       return {
         ...region,
         ...patch,
         name: nextName,
+        ...(nextSummary ? { summary: nextSummary } : { summary: undefined }),
       };
     }),
   };

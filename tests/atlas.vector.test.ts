@@ -48,15 +48,20 @@ import {
 import { createMap, deleteMap } from '../src/modules/atlas/repository';
 import { generateTerrainVectorData } from '../src/modules/atlas/terrainVectorGen';
 import {
+  addVectorNode,
+  connectVectorNodesWithRoad,
   deleteMapVectorData,
   getMaxVisibleVectorTier,
   isVectorTierVisible,
+  listRoadsForNode,
   loadMapVectorData,
   MAP_VECTOR_DATA_KV_PREFIX,
   parseMapVectorData,
+  removeVectorFeature,
   removeVectorNode,
   saveMapVectorData,
   updateVectorNode,
+  updateVectorRegion,
   vectorDataKvKey,
 } from '../src/modules/atlas/vectorData';
 
@@ -233,5 +238,153 @@ describe('atlas interactive vector overlay (Slice 1)', () => {
     // Malformed payloads return null cleanly
     expect(parseMapVectorData('not-json')).toBeNull();
     expect(parseMapVectorData({ version: 99 })).toBeNull();
+  });
+
+  it('removes roads anchored by ID or legacy coordinates and restores both via snapshot undo', async () => {
+    const base = {
+      version: 1 as const,
+      generatorKind: 'terrain' as const,
+      seed: 'cleanup-undo-1',
+      regions: [
+        {
+          id: 'reg-1',
+          name: 'Highvale',
+          kind: 'realm' as const,
+          centerX: 0.4,
+          centerY: 0.4,
+          tier: 1 as const,
+        },
+      ],
+      features: [
+        {
+          id: 'road-legacy',
+          name: 'Old Track',
+          kind: 'road' as const,
+          points: [
+            [0.2, 0.3] as [number, number],
+            [0.5, 0.3] as [number, number],
+          ],
+          width: 1.4,
+          tier: 2 as const,
+        },
+        {
+          id: 'road-unrelated',
+          name: 'Far Road',
+          kind: 'road' as const,
+          points: [
+            [0.7, 0.7] as [number, number],
+            [0.9, 0.8] as [number, number],
+          ],
+          width: 1.4,
+          tier: 2 as const,
+        },
+        {
+          id: 'river-1',
+          name: 'Blue River',
+          kind: 'river' as const,
+          points: [
+            [0.2, 0.3] as [number, number],
+            [0.25, 0.6] as [number, number],
+          ],
+          width: 2.0,
+          tier: 1 as const,
+        },
+      ],
+      nodes: [
+        { id: 'n-a', name: 'Battle', kind: 'town' as const, x: 0.2, y: 0.3, tier: 2 as const },
+        { id: 'n-b', name: 'Oakhaven', kind: 'city' as const, x: 0.5, y: 0.3, tier: 1 as const },
+        { id: 'n-c', name: 'Farport', kind: 'port' as const, x: 0.7, y: 0.7, tier: 2 as const },
+      ],
+    };
+
+    // Add a linked road via fromNodeId/toNodeId
+    const { data: withLinkedRoad, feature: linkedRoad } = connectVectorNodesWithRoad(base, 'n-a', 'n-c', 'Battle–Farport Road');
+    expect(linkedRoad).not.toBeNull();
+    expect(linkedRoad?.fromNodeId).toBe('n-a');
+    expect(linkedRoad?.toNodeId).toBe('n-c');
+
+    // Snapshot for undo
+    const snapshot = withLinkedRoad;
+
+    // Removing Battle removes both road-legacy (coord fallback) AND linkedRoad (node ID),
+    // while keeping road-unrelated and river-1 untouched.
+    const afterDelete = removeVectorNode(withLinkedRoad, 'n-a');
+    expect(afterDelete.nodes.some((n) => n.id === 'n-a')).toBe(false);
+    expect(afterDelete.features.some((f) => f.id === 'road-legacy')).toBe(false);
+    expect(afterDelete.features.some((f) => f.id === linkedRoad!.id)).toBe(false);
+    expect(afterDelete.features.some((f) => f.id === 'road-unrelated')).toBe(true);
+    expect(afterDelete.features.some((f) => f.id === 'river-1')).toBe(true);
+
+    // Restoring snapshot restores both node and connected roads
+    expect(snapshot.nodes.some((n) => n.id === 'n-a')).toBe(true);
+    expect(snapshot.features.some((f) => f.id === 'road-legacy')).toBe(true);
+    expect(snapshot.features.some((f) => f.id === linkedRoad!.id)).toBe(true);
+  });
+
+  it('round-trips node and region summaries, new places, and connected roads in app_kv', async () => {
+    const map = await createMap({
+      worldId: WORLD_ID,
+      title: 'Summary Test Map',
+      width: 2048,
+      height: 1280,
+    });
+
+    const seed = {
+      version: 1 as const,
+      generatorKind: 'terrain' as const,
+      seed: 'place-summary-42',
+      regions: [
+        {
+          id: 'reg-1',
+          name: 'Redmarch',
+          kind: 'realm' as const,
+          centerX: 0.4,
+          centerY: 0.5,
+          tier: 1 as const,
+        },
+      ],
+      features: [],
+      nodes: [
+        { id: 'n-1', name: 'Ironhold', kind: 'capital' as const, x: 0.3, y: 0.4, tier: 1 as const, regionId: 'reg-1' },
+      ],
+    };
+
+    const withPlace = addVectorNode(seed, {
+      name: 'Saltwick',
+      kind: 'port',
+      x: 1.2, // should clamp to 1
+      y: -0.1, // should clamp to 0
+      tier: 2,
+      regionId: 'reg-1',
+      summary: 'A misty harbor ruled by lantern-keepers.',
+    });
+    expect(withPlace.node.x).toBe(1);
+    expect(withPlace.node.y).toBe(0);
+
+    const withSummaries = updateVectorRegion(
+      updateVectorNode(withPlace.data, 'n-1', { summary: 'High seat of the iron wardens.' }),
+      'reg-1',
+      { summary: 'Wind-scoured borderland kingdom.' },
+    );
+
+    const connected = connectVectorNodesWithRoad(withSummaries, 'n-1', withPlace.node.id);
+    expect(connected.feature).not.toBeNull();
+    // Duplicate connection attempt returns null
+    const dup = connectVectorNodesWithRoad(connected.data, withPlace.node.id, 'n-1');
+    expect(dup.feature).toBeNull();
+
+    await saveMapVectorData(map.id, connected.data);
+    const loaded = await loadMapVectorData(map.id);
+    expect(loaded).not.toBeNull();
+    expect(loaded!.nodes.find((n) => n.id === 'n-1')?.summary).toBe('High seat of the iron wardens.');
+    expect(loaded!.nodes.find((n) => n.id === withPlace.node.id)?.summary).toBe('A misty harbor ruled by lantern-keepers.');
+    expect(loaded!.regions.find((r) => r.id === 'reg-1')?.summary).toBe('Wind-scoured borderland kingdom.');
+
+    const roads = listRoadsForNode(loaded!, 'n-1');
+    expect(roads.length).toBe(1);
+    expect(roads[0]?.otherNode?.id).toBe(withPlace.node.id);
+
+    const withoutRoad = removeVectorFeature(loaded!, roads[0]!.feature.id);
+    expect(withoutRoad.features.length).toBe(0);
   });
 });
