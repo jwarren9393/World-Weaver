@@ -268,4 +268,90 @@ describe('Offline Procedural Terrain Studio Engine & Recipe Persistence', () => 
     await deleteMapTerrainRecipe('temp-map');
     expect(await loadMapTerrainRecipe('temp-map')).toBeNull();
   });
+
+  it('produces curved non-horizontal rivers, distinct template silhouettes, and open lowlands at default settings', () => {
+    // 1. skipRivers omits river tracing cleanly during mid-drag sculpting
+    const riverRecipe = createDefaultTerrainRecipe({
+      seed: 'river-check-42',
+      template: 'continents',
+      sliders: { seaLevel: 46, roughness: 55, mountains: 60, moisture: 55, rivers: 80 },
+    });
+    expect(generateTerrainField(riverRecipe, null, { skipRivers: true }).rivers).toHaveLength(0);
+
+    const riverField = generateTerrainField(riverRecipe);
+    expect(riverField.rivers.length).toBeGreaterThan(0);
+    for (const river of riverField.rivers) {
+      expect(river.points.length).toBeGreaterThanOrEqual(10);
+      const ys = river.points.map((p) => p.y);
+      const ySpan = Math.max(...ys) - Math.min(...ys);
+      const xs = river.points.map((p) => p.x);
+      const xSpan = Math.max(...xs) - Math.min(...xs);
+      // No dead-flat horizontal straight lines
+      expect(Math.max(ySpan, 0.001)).toBeGreaterThan(0.008);
+      // Rivers should be meaningful paths, not stubby orphan ticks
+      expect(Math.hypot(xSpan, ySpan)).toBeGreaterThan(0.03);
+      // Width tapers upward from headwaters to mouth
+      expect(river.points[river.points.length - 1]!.width).toBeGreaterThan(river.points[0]!.width);
+    }
+
+    // 2. Templates produce distinct macro silhouettes
+    const islandField = generateTerrainField(
+      createDefaultTerrainRecipe({ seed: 'shape-1', template: 'island' }),
+    );
+    const inlandField = generateTerrainField(
+      createDefaultTerrainRecipe({ seed: 'shape-1', template: 'inland-sea' }),
+    );
+    const twinField = generateTerrainField(
+      createDefaultTerrainRecipe({ seed: 'shape-1', template: 'twin-continents' }),
+    );
+
+    const waterRatioInRect = (
+      field: typeof islandField,
+      u0: number,
+      u1: number,
+      v0: number,
+      v1: number,
+    ): number => {
+      let total = 0;
+      let water = 0;
+      for (let y = Math.floor(v0 * field.height); y < Math.ceil(v1 * field.height); y++) {
+        for (let x = Math.floor(u0 * field.width); x < Math.ceil(u1 * field.width); x++) {
+          total++;
+          if (field.waterMask[y * field.width + x] === 1) water++;
+        }
+      }
+      return water / Math.max(1, total);
+    };
+
+    // Island center is mostly land; outer edge is mostly water
+    expect(waterRatioInRect(islandField, 0.35, 0.65, 0.35, 0.65)).toBeLessThan(0.35);
+    expect(waterRatioInRect(islandField, 0.0, 0.12, 0.0, 1.0)).toBeGreaterThan(0.8);
+
+    // Inland Sea center has substantially more water than Island center
+    expect(waterRatioInRect(inlandField, 0.38, 0.62, 0.38, 0.62)).toBeGreaterThan(0.6);
+
+    // Twin Continents central strait has more water than west/east lobes
+    const westWater = waterRatioInRect(twinField, 0.08, 0.35, 0.25, 0.75);
+    const centerWater = waterRatioInRect(twinField, 0.44, 0.56, 0.15, 0.85);
+    const eastWater = waterRatioInRect(twinField, 0.65, 0.92, 0.25, 0.75);
+    expect(centerWater).toBeGreaterThan(westWater);
+    expect(centerWater).toBeGreaterThan(eastWater);
+
+    // 3. Default mountain settings leave 60%+ open lowland/plains space on land
+    const defaultField = generateTerrainField(
+      createDefaultTerrainRecipe({ seed: 'open-plains-9', template: 'island' }),
+    );
+    let landCells = 0;
+    let lowlandCells = 0;
+    for (let i = 0; i < defaultField.elevation.length; i++) {
+      if (defaultField.waterMask[i] === 1) continue;
+      landCells++;
+      const landRel =
+        (defaultField.elevation[i]! - defaultField.seaLevelNorm) /
+        Math.max(0.05, 1 - defaultField.seaLevelNorm);
+      if (landRel <= 0.6) lowlandCells++;
+    }
+    expect(landCells).toBeGreaterThan(0);
+    expect(lowlandCells / landCells).toBeGreaterThanOrEqual(0.6);
+  });
 });

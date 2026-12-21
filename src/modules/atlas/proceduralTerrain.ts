@@ -430,94 +430,171 @@ function sampleTemplateMask(
   warpX: number,
   warpY: number,
 ): { bias: number; ridgeBoost: number } {
-  const nx = (u - 0.5) * 2 + warpX * 0.22;
-  const ny = (v - 0.5) * 2 + warpY * 0.22;
+  const nx = (u - 0.5) * 2 + warpX * 0.16;
+  const ny = (v - 0.5) * 2 + warpY * 0.16;
   const r = Math.sqrt(nx * nx + ny * ny);
 
   switch (template) {
     case 'island': {
-      // Soft radial island falling off smoothly to deep sea at edges
-      const falloff = 1 - smoothstep(0.28, 0.92, r);
-      return { bias: falloff * 0.72 - 0.14, ridgeBoost: falloff * 0.45 };
+      // Clear single central landmass with generous open ocean margin
+      const falloff = 1 - smoothstep(0.26, 0.78, r);
+      return { bias: falloff * 0.86 - 0.24, ridgeBoost: falloff * 0.45 };
     }
     case 'volcano-island': {
-      const baseIsland = 1 - smoothstep(0.32, 0.9, r);
-      const cone = Math.exp(-r * r * 7.5);
-      // Small central caldera dip at the very apex
-      const caldera = Math.exp(-r * r * 95) * 0.28;
-      const volcanoShape = baseIsland * 0.55 + cone * 0.52 - caldera;
-      return { bias: volcanoShape - 0.12, ridgeBoost: cone * 0.75 + baseIsland * 0.2 };
+      // Unmistakable circular/oval island with one dramatic central peak/caldera
+      const ovR = Math.sqrt((nx * 0.94) ** 2 + (ny * 1.06) ** 2);
+      const baseIsland = 1 - smoothstep(0.24, 0.68, ovR);
+      const cone = Math.exp(-ovR * ovR * 9.5);
+      const caldera = Math.exp(-ovR * ovR * 115) * 0.28;
+      const volcanoShape = baseIsland * 0.68 + cone * 0.58 - caldera;
+      return { bias: volcanoShape - 0.22, ridgeBoost: cone * 0.85 + baseIsland * 0.15 };
     }
     case 'continents': {
-      // Gentle border margin so continents stay framed without awkward hard cuts
-      const edgeDist = Math.min(u, 1 - u, v, 1 - v);
-      const edgeFade = smoothstep(0.02, 0.14, edgeDist);
-      return { bias: edgeFade * 0.28 - 0.08, ridgeBoost: edgeFade * 0.4 };
+      // 3 distinct separated continental masses framed by broad oceans
+      const nw = 1 - smoothstep(0.18, 0.58, Math.hypot((nx + 0.58) * 1.0, (ny + 0.24) * 1.15));
+      const ne = 1 - smoothstep(0.16, 0.52, Math.hypot((nx - 0.62) * 1.05, (ny + 0.28) * 1.2));
+      const south = 1 - smoothstep(0.18, 0.56, Math.hypot((nx - 0.08) * 0.92, (ny - 0.56) * 1.3));
+      const mass = Math.max(nw, ne, south);
+      return { bias: mass * 0.84 - 0.26, ridgeBoost: mass * 0.5 };
     }
     case 'archipelago': {
-      // Soft wide vignette so islands cluster organically across the center
-      const vignette = 1 - smoothstep(0.5, 1.08, r);
-      // Diagonal arc chain preference
-      const arc = Math.exp(-((ny + 0.35 * Math.sin(nx * 2.4)) ** 2) * 3.8);
-      return { bias: vignette * 0.22 + arc * 0.16 - 0.18, ridgeBoost: 0.25 };
+      // Crisp scattered island chain across broad open ocean
+      const chain1 = Math.exp(-((ny + 0.34 * Math.sin(nx * 2.8)) ** 2) * 7.5);
+      const chain2 = Math.exp(-((nx - 0.22 * Math.cos(ny * 2.5)) ** 2) * 9.5) * 0.55;
+      const margin = 1 - smoothstep(0.56, 0.98, r);
+      const clusters = Math.max(chain1, chain2) * margin;
+      return { bias: clusters * 0.56 - 0.28, ridgeBoost: clusters * 0.32 };
     }
     case 'peninsula': {
-      // Landmass anchored along left/top-left edge jutting toward center-right
-      const anchor = 1 - smoothstep(0.15, 0.95, u * 0.9 + Math.abs(v - 0.46) * 0.95 + warpX * 0.18);
-      const neck = 1 - smoothstep(0.25, 0.8, Math.abs(v - 0.48 + warpY * 0.16));
-      const rightFade = 1 - smoothstep(0.72, 0.96, u);
-      const shape = Math.max(anchor, neck * rightFade * 0.78);
-      return { bias: shape * 0.62 - 0.12, ridgeBoost: shape * 0.45 };
+      // Clear mainland anchoring the west/left edge jutting into open water on the east
+      const mainland = 1 - smoothstep(0.08, 0.54, u + warpX * 0.06);
+      const armDist = Math.abs(v - 0.48 + Math.sin(u * 3.1) * 0.08 + warpY * 0.07);
+      const armWidth = 1 - smoothstep(0.1, 0.34, armDist);
+      const armReach = 1 - smoothstep(0.58, 0.82, u);
+      const headland = 1 - smoothstep(0.08, 0.28, Math.hypot((u - 0.66) * 1.4, (v - 0.47) * 1.7));
+      const shape = Math.max(mainland * 0.96, armWidth * armReach * 0.86, headland * 0.82);
+      return { bias: shape * 0.84 - 0.24, ridgeBoost: shape * 0.42 };
     }
     case 'inland-sea': {
-      // Ringed landmass surrounding a central sea basin with a southern strait
-      const outer = 1 - smoothstep(0.75, 1.08, Math.max(Math.abs(nx), Math.abs(ny)));
-      const innerSea = 1 - smoothstep(0.2, 0.56, r);
-      // Narrow strait opening toward bottom-left/south
+      // Unmistakable ring of surrounding land enclosing a clear central sea/basin
+      const outer = 1 - smoothstep(0.76, 1.06, Math.max(Math.abs(nx), Math.abs(ny)));
+      const innerSea = 1 - smoothstep(0.24, 0.54, Math.hypot(nx * 0.95, ny * 1.08));
+      // Narrow southern strait opening out to the bottom edge
       const strait =
-        v > 0.5
-          ? Math.exp(-((u - 0.5 + warpX * 0.12) ** 2) * 48) * smoothstep(0.45, 0.68, v)
+        v > 0.55
+          ? Math.exp(-((u - 0.5 + warpX * 0.07) ** 2) * 58) * smoothstep(0.54, 0.72, v)
           : 0;
-      const ring = outer * 0.55 - innerSea * 0.62 - strait * 0.48;
-      return { bias: ring + 0.1, ridgeBoost: Math.max(0, ring) * 0.55 };
+      const ring = outer * 0.88 - innerSea * 0.98 - strait * 0.72;
+      return { bias: ring - 0.08, ridgeBoost: Math.max(0, ring) * 0.52 };
     }
     case 'twin-continents': {
-      // Two major landmasses left and right separated by a winding central ocean channel
-      const westDist = Math.sqrt((nx + 0.56) ** 2 * 1.15 + ny ** 2 * 0.95);
-      const eastDist = Math.sqrt((nx - 0.56) ** 2 * 1.15 + ny ** 2 * 0.95);
-      const west = 1 - smoothstep(0.22, 0.68, westDist);
-      const east = 1 - smoothstep(0.22, 0.68, eastDist);
-      const strait = Math.exp(-((nx + warpY * 0.18) ** 2) * 14) * 0.28;
-      const combined = Math.max(west, east) * 0.68 - strait;
-      return { bias: combined - 0.1, ridgeBoost: Math.max(west, east) * 0.5 };
+      // Two large landmasses clearly split down the center by a wide navigable strait
+      const westDist = Math.hypot((nx + 0.62) * 1.08, ny * 0.86);
+      const eastDist = Math.hypot((nx - 0.62) * 1.08, ny * 0.86);
+      const west = 1 - smoothstep(0.2, 0.62, westDist);
+      const east = 1 - smoothstep(0.2, 0.62, eastDist);
+      const strait = Math.exp(-((nx + warpY * 0.1) ** 2) * 18) * 0.62;
+      const combined = Math.max(west, east) * 0.9 - strait;
+      return { bias: combined - 0.22, ridgeBoost: Math.max(west, east) * 0.48 };
     }
   }
 }
 
 // --- Downhill River Tracing ---
 
+function computeDistanceToWater(
+  width: number,
+  height: number,
+  waterMask: Uint8Array,
+): Uint16Array {
+  const size = width * height;
+  const dist = new Uint16Array(size);
+  dist.fill(65535);
+  const queue = new Int32Array(size);
+  let head = 0;
+  let tail = 0;
+
+  for (let i = 0; i < size; i++) {
+    if (waterMask[i] === 1) {
+      dist[i] = 0;
+      queue[tail++] = i;
+    }
+  }
+
+  while (head < tail) {
+    const idx = queue[head++]!;
+    const d = dist[idx]!;
+    const x = idx % width;
+    const y = (idx - x) / width;
+
+    if (x > 0 && dist[idx - 1]! > d + 1) {
+      dist[idx - 1] = d + 1;
+      queue[tail++] = idx - 1;
+    }
+    if (x < width - 1 && dist[idx + 1]! > d + 1) {
+      dist[idx + 1] = d + 1;
+      queue[tail++] = idx + 1;
+    }
+    if (y > 0 && dist[idx - width]! > d + 1) {
+      dist[idx - width] = d + 1;
+      queue[tail++] = idx - width;
+    }
+    if (y < height - 1 && dist[idx + width]! > d + 1) {
+      dist[idx + width] = d + 1;
+      queue[tail++] = idx + width;
+    }
+  }
+
+  return dist;
+}
+
+function chaikinSmoothPoints(
+  pts: Array<{ x: number; y: number }>,
+  iterations = 2,
+): Array<{ x: number; y: number }> {
+  let current = pts;
+  for (let iter = 0; iter < iterations; iter++) {
+    if (current.length < 3) break;
+    const next: Array<{ x: number; y: number }> = [current[0]!];
+    for (let i = 0; i < current.length - 1; i++) {
+      const p0 = current[i]!;
+      const p1 = current[i + 1]!;
+      next.push({ x: p0.x * 0.75 + p1.x * 0.25, y: p0.y * 0.75 + p1.y * 0.25 });
+      next.push({ x: p0.x * 0.25 + p1.x * 0.75, y: p0.y * 0.25 + p1.y * 0.75 });
+    }
+    next.push(current[current.length - 1]!);
+    current = next;
+  }
+  return current;
+}
+
 function traceRivers(
   width: number,
   height: number,
   elevation: Float32Array,
+  waterMask: Uint8Array,
   seaLevelNorm: number,
   riverSlider: number,
   seed: string,
 ): RiverPath[] {
   if (riverSlider <= 2) return [];
   const rng = createMulberry32(hashSeedString(`${seed}:rivers`));
+  const tieNoise = createSimplexNoise2D(`${seed}:river-tie`);
+  const distToWater = computeDistanceToWater(width, height, waterMask);
 
-  // Target river count scales from 1 to 14 based on slider
-  const targetRivers = Math.max(1, Math.round((riverSlider / 100) * 14));
-  const minSourceElev = seaLevelNorm + (1 - seaLevelNorm) * 0.42;
+  // Target river count scales from 1 to 12 based on slider
+  const targetRivers = Math.max(1, Math.round((riverSlider / 100) * 12));
+  const minSourceElev = seaLevelNorm + (1 - seaLevelNorm) * 0.44;
 
   // Collect high-elevation candidate source cells
   const candidates: Array<{ x: number; y: number; e: number }> = [];
   const step = 3;
   for (let y = 4; y < height - 4; y += step) {
     for (let x = 4; x < width - 4; x += step) {
-      const e = elevation[y * width + x]!;
-      if (e >= minSourceElev) {
+      const idx = y * width + x;
+      if (waterMask[idx] === 1) continue;
+      const e = elevation[idx]!;
+      if (e >= minSourceElev && distToWater[idx]! >= 8) {
         candidates.push({ x, y, e });
       }
     }
@@ -525,10 +602,10 @@ function traceRivers(
 
   if (candidates.length === 0) return [];
 
-  // Sort highest first, with subtle deterministic jitter so sources spread out
-  candidates.sort((a, b) => b.e + (rng() - 0.5) * 0.08 - (a.e + (rng() - 0.5) * 0.08));
+  // Sort highest first, with deterministic jitter so sources spread naturally
+  candidates.sort((a, b) => b.e + (rng() - 0.5) * 0.09 - (a.e + (rng() - 0.5) * 0.09));
 
-  const minSourceSpacing = Math.max(10, Math.min(width, height) * 0.11);
+  const minSourceSpacing = Math.max(14, Math.min(width, height) * 0.13);
   const chosenSources: Array<{ x: number; y: number }> = [];
   const rivers: RiverPath[] = [];
   const riverOccupancy = new Uint8Array(width * height);
@@ -544,6 +621,15 @@ function traceRivers(
     [1, 1],
   ];
 
+  // Tiny deterministic elevation tie-breaker + coastal distance bias so rivers meander toward the sea
+  const effectiveElev = (x: number, y: number): number => {
+    const idx = y * width + x;
+    const e = elevation[idx]!;
+    const tie = tieNoise.noise2D(x * 0.085, y * 0.085) * 0.0045;
+    const coastBias = distToWater[idx]! * 0.0018;
+    return e + tie + coastBias;
+  };
+
   for (const cand of candidates) {
     if (rivers.length >= targetRivers) break;
     const tooClose = chosenSources.some(
@@ -558,19 +644,19 @@ function traceRivers(
     visited.add(cy * width + cx);
 
     let reachedWaterOrJoin = false;
-    const maxSteps = Math.round((width + height) * 0.8);
+    const maxSteps = Math.round((width + height) * 0.72);
 
     for (let s = 0; s < maxSteps; s++) {
       const curIdx = cy * width + cx;
-      const curE = elevation[curIdx]!;
-      if (curE <= seaLevelNorm) {
+      if (waterMask[curIdx] === 1 || elevation[curIdx]! <= seaLevelNorm) {
         reachedWaterOrJoin = true;
         break;
       }
 
+      const curEff = effectiveElev(cx, cy);
       let bestX = -1;
       let bestY = -1;
-      let bestE = curE;
+      let bestScore = curEff;
 
       for (const [dx, dy] of dirs) {
         const nx = cx + dx;
@@ -578,31 +664,35 @@ function traceRivers(
         if (nx < 1 || nx >= width - 1 || ny < 1 || ny >= height - 1) continue;
         const nIdx = ny * width + nx;
         if (visited.has(nIdx)) continue;
-        const ne = elevation[nIdx]!;
-        if (ne < bestE) {
-          bestE = ne;
+        // Immediate reward for entering water or joining an existing river
+        const score =
+          waterMask[nIdx] === 1 || riverOccupancy[nIdx] === 1
+            ? -10
+            : effectiveElev(nx, ny);
+        if (score < bestScore) {
+          bestScore = score;
           bestX = nx;
           bestY = ny;
         }
       }
 
-      // If stuck in a local basin, allow tiny gentle step toward lowest unvisited neighbor
+      // If in a slight flat/depression, take at most a gentle step toward lowest coastal-biased neighbor
       if (bestX === -1) {
-        let lowestE = Infinity;
+        let lowestScore = Infinity;
         for (const [dx, dy] of dirs) {
           const nx = cx + dx;
           const ny = cy + dy;
           if (nx < 1 || nx >= width - 1 || ny < 1 || ny >= height - 1) continue;
           const nIdx = ny * width + nx;
           if (visited.has(nIdx)) continue;
-          const ne = elevation[nIdx]!;
-          if (ne < lowestE) {
-            lowestE = ne;
+          const score = effectiveElev(nx, ny);
+          if (score < lowestScore) {
+            lowestScore = score;
             bestX = nx;
             bestY = ny;
           }
         }
-        if (bestX === -1 || lowestE > curE + 0.025) break;
+        if (bestX === -1 || lowestScore > curEff + 0.015) break;
       }
 
       cx = bestX;
@@ -611,36 +701,38 @@ function traceRivers(
       visited.add(nextIdx);
       rawPts.push({ x: cx, y: cy });
 
-      if (riverOccupancy[nextIdx] === 1) {
-        reachedWaterOrJoin = true;
-        break;
-      }
-      if (elevation[nextIdx]! <= seaLevelNorm) {
+      if (riverOccupancy[nextIdx] === 1 || waterMask[nextIdx] === 1 || elevation[nextIdx]! <= seaLevelNorm) {
         reachedWaterOrJoin = true;
         break;
       }
     }
 
-    if (rawPts.length >= 6 && reachedWaterOrJoin) {
+    // Discard short or stuck rivers so orphan lines never clutter the map
+    if (rawPts.length >= 10 && reachedWaterOrJoin) {
       chosenSources.push({ x: cand.x, y: cand.y });
       for (const pt of rawPts) {
         riverOccupancy[pt.y * width + pt.x] = 1;
       }
-      // Smooth river points slightly with a 3-point moving average
-      const total = rawPts.length;
-      const smoothed: RiverPoint[] = rawPts.map((pt, idx) => {
-        const prev = rawPts[Math.max(0, idx - 1)]!;
-        const next = rawPts[Math.min(total - 1, idx + 1)]!;
-        const sx = idx === 0 || idx === total - 1 ? pt.x : (prev.x + pt.x * 2 + next.x) * 0.25;
-        const sy = idx === 0 || idx === total - 1 ? pt.y : (prev.y + pt.y * 2 + next.y) * 0.25;
+
+      // Subtle perpendicular meander jitter before Chaikin smoothing
+      const jittered = rawPts.map((pt, idx) => {
+        if (idx === 0 || idx === rawPts.length - 1) return { x: pt.x + 0.5, y: pt.y + 0.5 };
+        const mx = tieNoise.noise2D(pt.x * 0.22 + 5.1, pt.y * 0.22 - 3.4) * 0.42;
+        const my = tieNoise.noise2D(pt.x * 0.22 - 7.3, pt.y * 0.22 + 8.8) * 0.42;
+        return { x: pt.x + 0.5 + mx, y: pt.y + 0.5 + my };
+      });
+
+      const smoothPts = chaikinSmoothPoints(jittered, 2);
+      const total = smoothPts.length;
+      const points: RiverPoint[] = smoothPts.map((pt, idx) => {
         const progress = idx / Math.max(1, total - 1);
         return {
-          x: (sx + 0.5) / width,
-          y: (sy + 0.5) / height,
-          width: 0.65 + progress * 1.65,
+          x: clamp01(pt.x / width),
+          y: clamp01(pt.y / height),
+          width: 0.45 + progress * 1.45,
         };
       });
-      rivers.push({ points: smoothed });
+      rivers.push({ points });
     }
   }
 
@@ -649,9 +741,15 @@ function traceRivers(
 
 // --- Core Terrain Generator ---
 
+export interface GenerateTerrainOptions {
+  /** Skip expensive river tracing during active sculpt brush drags */
+  skipRivers?: boolean;
+}
+
 export function generateTerrainField(
   recipe: TerrainRecipe,
   sculptMask?: TerrainSculptMask | null,
+  options?: GenerateTerrainOptions,
 ): TerrainField {
   const orient = getOrientationMeta(recipe.orientation);
   const width = orient.gridWidth;
@@ -704,13 +802,21 @@ export function generateTerrainField(
       // Ridged mountain chains
       const ridgeVal = ridgeNoise.ridged(sx * 1.45 + wx * 0.4, sy * 1.45 + wy * 0.4, 4, 2.15, 0.55);
 
-      // Combine template + base fractal + mountains
-      let e = baseElev * 0.62 + templateShape.bias + 0.16;
+      // Combine template + base fractal so interior land sits in rolling plains, not pegged at 1.0
+      const rawMacro = baseElev * 0.42 + templateShape.bias * 0.62 + 0.2;
+      let e = rawMacro;
 
-      // Apply mountains mostly where land or elevated regions exist
-      const mountainWeight = mountainsNorm * (0.28 + templateShape.ridgeBoost * 0.55);
-      const landFactor = smoothstep(seaLevelNorm - 0.08, seaLevelNorm + 0.18, e);
-      e += ridgeVal * mountainWeight * (0.35 + landFactor * 0.85);
+      // Compress high interior landmass gently above sea level so plains have breathing room
+      if (e > seaLevelNorm) {
+        const above = e - seaLevelNorm;
+        e = seaLevelNorm + Math.pow(above, 1.32) * 0.72;
+      }
+
+      // Apply mountains as distinct narrow spines/ranges above the plains
+      const mountainRidge = Math.pow(clamp01(ridgeVal), 1.9);
+      const mountainWeight = mountainsNorm * (0.28 + templateShape.ridgeBoost * 0.48);
+      const landFactor = smoothstep(seaLevelNorm - 0.02, seaLevelNorm + 0.14, e);
+      e += mountainRidge * mountainWeight * (0.1 + landFactor * 0.9);
 
       // Blend user sculpt mask if provided
       let forestBoost = 0;
@@ -738,14 +844,17 @@ export function generateTerrainField(
     }
   }
 
-  const rivers = traceRivers(
-    width,
-    height,
-    elevation,
-    seaLevelNorm,
-    recipe.sliders.rivers,
-    recipe.seed,
-  );
+  const rivers = options?.skipRivers
+    ? []
+    : traceRivers(
+        width,
+        height,
+        elevation,
+        waterMask,
+        seaLevelNorm,
+        recipe.sliders.rivers,
+        recipe.seed,
+      );
 
   return {
     width,
@@ -1093,105 +1202,261 @@ export function renderTerrainToCanvas(
     ctx.stroke();
   }
 
-  // 2. Smooth Vector Rivers
+  // 2. Smooth Sub-Pixel Vector Coastline Contour (marching-squares segments)
+  const coastColor =
+    style === 'parchment-ink'
+      ? 'rgba(56, 40, 28, 0.82)'
+      : style === 'biome-atlas'
+        ? 'rgba(34, 64, 80, 0.78)'
+        : style === 'bw-line-art'
+          ? 'rgba(24, 22, 20, 0.92)'
+          : style === 'topographic'
+            ? 'rgba(34, 54, 66, 0.82)'
+            : 'rgba(125, 211, 252, 0.9)';
+  ctx.strokeStyle = coastColor;
+  ctx.lineWidth = Math.max(1.0, 1.45 * scaleUnit);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+
+  const interpEdge = (e0: number, e1: number): number => {
+    const denom = e1 - e0;
+    if (Math.abs(denom) < 1e-6) return 0.5;
+    return clamp01((seaLevelNorm - e0) / denom);
+  };
+  const cellScaleX = outW / width;
+  const cellScaleY = outH / height;
+
+  for (let y = 0; y < height - 1; y++) {
+    const row0 = y * width;
+    const row1 = (y + 1) * width;
+    for (let x = 0; x < width - 1; x++) {
+      const eTL = elevation[row0 + x]!;
+      const eTR = elevation[row0 + x + 1]!;
+      const eBR = elevation[row1 + x + 1]!;
+      const eBL = elevation[row1 + x]!;
+      const bTL = eTL > seaLevelNorm ? 8 : 0;
+      const bTR = eTR > seaLevelNorm ? 4 : 0;
+      const bBR = eBR > seaLevelNorm ? 2 : 0;
+      const bBL = eBL > seaLevelNorm ? 1 : 0;
+      const code = bTL | bTR | bBR | bBL;
+      if (code === 0 || code === 15) continue;
+
+      const top = [x + 0.5 + interpEdge(eTL, eTR), y + 0.5] as const;
+      const right = [x + 1.5, y + 0.5 + interpEdge(eTR, eBR)] as const;
+      const bottom = [x + 0.5 + interpEdge(eBL, eBR), y + 1.5] as const;
+      const left = [x + 0.5, y + 0.5 + interpEdge(eTL, eBL)] as const;
+
+      const seg = (a: readonly [number, number], b: readonly [number, number]) => {
+        ctx.moveTo(a[0] * cellScaleX, a[1] * cellScaleY);
+        ctx.lineTo(b[0] * cellScaleX, b[1] * cellScaleY);
+      };
+
+      switch (code) {
+        case 1:
+        case 14:
+          seg(left, bottom);
+          break;
+        case 2:
+        case 13:
+          seg(bottom, right);
+          break;
+        case 3:
+        case 12:
+          seg(left, right);
+          break;
+        case 4:
+        case 11:
+          seg(top, right);
+          break;
+        case 5:
+          seg(left, top);
+          seg(bottom, right);
+          break;
+        case 6:
+        case 9:
+          seg(top, bottom);
+          break;
+        case 7:
+        case 8:
+          seg(left, top);
+          break;
+        case 10:
+          seg(top, right);
+          seg(left, bottom);
+          break;
+      }
+    }
+  }
+  ctx.stroke();
+
+  // 3. Smooth Quadratic-Bézier Tapered Vector Rivers
   if (rivers.length > 0) {
     const riverColor =
       style === 'parchment-ink'
-        ? 'rgba(72, 92, 108, 0.72)'
+        ? 'rgba(91, 118, 136, 0.78)' // muted slate-blue #5b7688
         : style === 'biome-atlas'
-          ? 'rgba(56, 134, 178, 0.88)'
+          ? 'rgba(42, 116, 162, 0.9)'
           : style === 'bw-line-art'
-            ? 'rgba(32, 30, 28, 0.85)'
+            ? 'rgba(30, 28, 26, 0.85)'
             : style === 'topographic'
-              ? 'rgba(42, 114, 158, 0.86)'
-              : 'rgba(56, 189, 248, 0.85)';
+              ? 'rgba(42, 114, 158, 0.88)'
+              : 'rgba(56, 189, 248, 0.86)';
 
     ctx.strokeStyle = riverColor;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
     for (const river of rivers) {
-      if (river.points.length < 2) continue;
-      for (let i = 1; i < river.points.length; i++) {
-        const p0 = river.points[i - 1]!;
-        const p1 = river.points[i]!;
+      const pts = river.points;
+      if (pts.length < 3) continue;
+      for (let i = 1; i < pts.length - 1; i++) {
+        const pPrev = pts[i - 1]!;
+        const pCurr = pts[i]!;
+        const pNext = pts[i + 1]!;
+        const sx = ((pPrev.x + pCurr.x) * 0.5) * outW;
+        const sy = ((pPrev.y + pCurr.y) * 0.5) * outH;
+        const ex = ((pCurr.x + pNext.x) * 0.5) * outW;
+        const ey = ((pCurr.y + pNext.y) * 0.5) * outH;
         ctx.beginPath();
-        ctx.lineWidth = Math.max(1.1, p1.width * 1.9 * scaleUnit);
-        ctx.moveTo(p0.x * outW, p0.y * outH);
-        ctx.lineTo(p1.x * outW, p1.y * outH);
+        ctx.lineWidth = Math.max(0.85, pCurr.width * 1.65 * scaleUnit);
+        ctx.moveTo(sx, sy);
+        ctx.quadraticCurveTo(pCurr.x * outW, pCurr.y * outH, ex, ey);
         ctx.stroke();
       }
     }
   }
 
-  // 3. Illustrated Mountain Peaks & Forest Clusters (Parchment, B&W, subtle Biome)
+  // 4. Jittered Poisson-Style Illustrated Mountain Spines & Forest Clusters
   if (style === 'parchment-ink' || style === 'bw-line-art' || style === 'biome-atlas') {
     const symbolRng = createMulberry32(hashSeedString(`${seed}:symbols`));
     const mtnStroke =
       style === 'parchment-ink'
-        ? 'rgba(66, 46, 32, 0.78)'
+        ? 'rgba(66, 46, 32, 0.8)'
         : style === 'bw-line-art'
-          ? 'rgba(28, 25, 23, 0.88)'
-          : 'rgba(62, 58, 52, 0.34)';
+          ? 'rgba(28, 25, 23, 0.9)'
+          : 'rgba(58, 54, 48, 0.36)';
     const mtnShade =
       style === 'parchment-ink'
-        ? 'rgba(92, 68, 46, 0.22)'
+        ? 'rgba(92, 68, 46, 0.24)'
         : style === 'bw-line-art'
-          ? 'rgba(28, 25, 23, 0.16)'
+          ? 'rgba(28, 25, 23, 0.18)'
           : 'rgba(255, 255, 255, 0.22)';
     const treeStroke =
       style === 'parchment-ink'
-        ? 'rgba(78, 86, 56, 0.56)'
+        ? 'rgba(72, 86, 52, 0.54)'
         : style === 'bw-line-art'
-          ? 'rgba(38, 35, 32, 0.6)'
-          : 'rgba(42, 78, 46, 0.3)';
+          ? 'rgba(38, 35, 32, 0.58)'
+          : 'rgba(38, 76, 44, 0.3)';
 
-    const stepX = Math.max(5, Math.round(width / 46));
-    const stepY = Math.max(5, Math.round(height / 32));
+    const mtnPlaced: Array<{ x: number; y: number }> = [];
+    const treePlaced: Array<{ x: number; y: number }> = [];
+    const mtnMinSpacing = Math.max(14, 24 * scaleUnit);
+    const treeMinSpacing = Math.max(12, 20 * scaleUnit);
 
-    for (let gy = stepY; gy < height - stepY; gy += stepY) {
-      for (let gx = stepX; gx < width - stepX; gx += stepX) {
-        const jx = clamp(gx + Math.round((symbolRng() - 0.5) * stepX * 0.7), 1, width - 2);
-        const jy = clamp(gy + Math.round((symbolRng() - 0.5) * stepY * 0.7), 1, height - 2);
-        const idx = jy * width + jx;
+    // Collect land candidates and shuffle deterministically so placement never looks like a grid
+    const mtnCandidates: Array<{ x: number; y: number; landRel: number }> = [];
+    const treeCandidates: Array<{ x: number; y: number; moist: number }> = [];
+
+    for (let y = 3; y < height - 3; y += 2) {
+      for (let x = 3; x < width - 3; x += 2) {
+        const idx = y * width + x;
         if (waterMask[idx] === 1) continue;
-
         const landRel = (elevation[idx]! - seaLevelNorm) / Math.max(0.05, 1 - seaLevelNorm);
         const moist = moisture[idx]!;
-        const px = ((jx + 0.5) / width) * outW;
-        const py = ((jy + 0.5) / height) * outH;
-
-        if (landRel > 0.54) {
-          // Draw crisp cartographic mountain chevron
-          const size = (7 + (landRel - 0.54) * 18) * scaleUnit;
-          ctx.beginPath();
-          ctx.moveTo(px - size, py + size * 0.55);
-          ctx.lineTo(px, py - size * 0.7);
-          ctx.lineTo(px + size, py + size * 0.55);
-          ctx.strokeStyle = mtnStroke;
-          ctx.lineWidth = Math.max(1, 1.35 * scaleUnit);
-          ctx.stroke();
-
-          // Right-slope shadow fill
-          ctx.beginPath();
-          ctx.moveTo(px, py - size * 0.7);
-          ctx.lineTo(px + size * 0.2, py + size * 0.55);
-          ctx.lineTo(px + size, py + size * 0.55);
-          ctx.closePath();
-          ctx.fillStyle = mtnShade;
-          ctx.fill();
-        } else if (landRel > 0.08 && landRel < 0.48 && moist > 0.58 && symbolRng() > 0.25) {
-          // Draw soft cartographic tree canopy arcs
-          const r = (3.4 + symbolRng() * 2.2) * scaleUnit;
-          ctx.strokeStyle = treeStroke;
-          ctx.lineWidth = Math.max(0.9, 1.15 * scaleUnit);
-          ctx.beginPath();
-          ctx.arc(px, py, r, Math.PI * 0.9, Math.PI * 2.1);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(px + r * 0.9, py + r * 0.25, r * 0.82, Math.PI * 0.9, Math.PI * 2.1);
-          ctx.stroke();
+        const jx = ((x + 0.5 + (symbolRng() - 0.5) * 1.8) / width) * outW;
+        const jy = ((y + 0.5 + (symbolRng() - 0.5) * 1.8) / height) * outH;
+        // Raised threshold leaves generous plains & coastal valleys open for borders/pins
+        if (landRel > 0.6) {
+          mtnCandidates.push({ x: jx, y: jy, landRel });
+        } else if (landRel > 0.08 && landRel < 0.46 && moist > 0.6) {
+          treeCandidates.push({ x: jx, y: jy, moist });
         }
+      }
+    }
+
+    // Draw highest peaks first (natural overlapping cartography order)
+    mtnCandidates.sort((a, b) => a.y - b.y);
+    for (const c of mtnCandidates) {
+      const tooClose = mtnPlaced.some(
+        (p) => Math.hypot(p.x - c.x, p.y - c.y) < mtnMinSpacing * (0.8 + symbolRng() * 0.3),
+      );
+      if (tooClose) continue;
+      mtnPlaced.push({ x: c.x, y: c.y });
+
+      const variant = Math.floor(symbolRng() * 4);
+      const scale = (8.5 + (c.landRel - 0.6) * 20) * scaleUnit * (0.85 + symbolRng() * 0.32);
+      const widthMult = variant === 0 ? 1.15 : variant === 1 ? 0.92 : variant === 2 ? 1.32 : 1.04;
+      const apexOffset = (variant === 0 ? -0.14 : variant === 1 ? 0.16 : variant === 2 ? -0.06 : 0.09) * scale;
+      const w = scale * widthMult;
+      const h = scale * (0.72 + (variant % 2) * 0.18);
+      const apexX = c.x + apexOffset;
+      const apexY = c.y - h;
+      const baseY = c.y + h * 0.52;
+
+      // Right-slope shadow fill
+      ctx.beginPath();
+      ctx.moveTo(apexX, apexY);
+      ctx.lineTo(apexX + w * 0.14, baseY);
+      ctx.lineTo(c.x + w, baseY);
+      ctx.closePath();
+      ctx.fillStyle = mtnShade;
+      ctx.fill();
+
+      // Asymmetric hand-drawn ridge silhouette
+      ctx.beginPath();
+      ctx.moveTo(c.x - w, baseY);
+      ctx.quadraticCurveTo(apexX - w * 0.35, c.y + h * 0.02, apexX, apexY);
+      ctx.quadraticCurveTo(apexX + w * 0.38, c.y + h * 0.05, c.x + w, baseY);
+      ctx.strokeStyle = mtnStroke;
+      ctx.lineWidth = Math.max(1, 1.35 * scaleUnit);
+      ctx.stroke();
+
+      // Subtle central ridge & shadow hatching strokes
+      ctx.beginPath();
+      ctx.moveTo(apexX, apexY);
+      ctx.lineTo(apexX - w * 0.06, c.y - h * 0.08);
+      ctx.lineTo(apexX + w * 0.14, baseY * 0.99);
+      ctx.lineWidth = Math.max(0.7, 0.9 * scaleUnit);
+      ctx.stroke();
+
+      if (style === 'parchment-ink' || style === 'bw-line-art') {
+        ctx.beginPath();
+        ctx.moveTo(apexX + w * 0.22, apexY + h * 0.58);
+        ctx.lineTo(apexX + w * 0.52, baseY - h * 0.08);
+        ctx.moveTo(apexX + w * 0.42, apexY + h * 0.85);
+        ctx.lineTo(apexX + w * 0.72, baseY - h * 0.05);
+        ctx.lineWidth = Math.max(0.6, 0.7 * scaleUnit);
+        ctx.stroke();
+      }
+    }
+
+    // Shuffle tree candidates for natural woodland pockets
+    for (let i = treeCandidates.length - 1; i > 0; i--) {
+      const j = Math.floor(symbolRng() * (i + 1));
+      const tmp = treeCandidates[i]!;
+      treeCandidates[i] = treeCandidates[j]!;
+      treeCandidates[j] = tmp;
+    }
+
+    for (const c of treeCandidates) {
+      if (symbolRng() > 0.62) continue;
+      const tooClose = treePlaced.some(
+        (p) => Math.hypot(p.x - c.x, p.y - c.y) < treeMinSpacing * (0.85 + symbolRng() * 0.3),
+      );
+      if (tooClose) continue;
+      treePlaced.push({ x: c.x, y: c.y });
+
+      const count = 2 + Math.floor(symbolRng() * 2);
+      ctx.strokeStyle = treeStroke;
+      ctx.lineWidth = Math.max(0.85, 1.05 * scaleUnit);
+      for (let t = 0; t < count; t++) {
+        const ox = (t === 0 ? 0 : (symbolRng() - 0.5) * 9) * scaleUnit;
+        const oy = (t === 0 ? 0 : (symbolRng() - 0.5) * 5) * scaleUnit;
+        const r = (2.8 + symbolRng() * 2.1) * scaleUnit;
+        ctx.beginPath();
+        ctx.arc(c.x + ox, c.y + oy, r, Math.PI * 0.92, Math.PI * 2.08);
+        ctx.stroke();
       }
     }
   }

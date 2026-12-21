@@ -136,11 +136,17 @@ export function TerrainStudioModal({
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number | null>(null);
+  const isSculptDraggingRef = useRef(false);
+  const lastRiversRef = useRef<ReturnType<typeof generateTerrainField>['rivers']>([]);
 
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [spacePressed, setSpacePressed] = useState(false);
-  const [hoverBrushPos, setHoverBrushPos] = useState<{ x: number; y: number } | null>(null);
+  const [hoverBrushPos, setHoverBrushPos] = useState<{
+    x: number;
+    y: number;
+    diameter: number;
+  } | null>(null);
 
   const interactionRef = useRef<{
     mode: 'none' | 'pan' | 'sculpt' | 'pinch';
@@ -280,7 +286,13 @@ export function TerrainStudioModal({
           ? sculptMaskRef.current
           : null;
 
-      const field = generateTerrainField(recipe, mask);
+      const isDraggingSculpt = isSculptDraggingRef.current;
+      const field = generateTerrainField(recipe, mask, { skipRivers: isDraggingSculpt });
+      if (isDraggingSculpt) {
+        field.rivers = lastRiversRef.current;
+      } else {
+        lastRiversRef.current = field.rivers;
+      }
       renderTerrainToCanvas(canvas, field, recipe.style, recipe.seed, {
         scratchCanvas: scratchCanvasRef.current,
       });
@@ -391,6 +403,7 @@ export function TerrainStudioModal({
       }
       setUndoCount(undoStackRef.current.length);
       inter.mode = 'sculpt';
+      isSculptDraggingRef.current = true;
       paintAtClientPos(e.clientX, e.clientY);
       return;
     }
@@ -404,9 +417,20 @@ export function TerrainStudioModal({
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const vp = viewportRef.current;
+    const canvas = previewCanvasRef.current;
     if (vp) {
-      const rect = vp.getBoundingClientRect();
-      setHoverBrushPos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+      const vpRect = vp.getBoundingClientRect();
+      const canvasRect = canvas?.getBoundingClientRect();
+      const radiusNorm = brushSize / 160;
+      const diameter =
+        canvasRect && canvasRect.width > 0 && canvasRect.height > 0
+          ? Math.max(12, radiusNorm * Math.min(canvasRect.width, canvasRect.height) * 2)
+          : Math.max(16, brushSize * 2.2 * zoom);
+      setHoverBrushPos({
+        x: e.clientX - vpRect.left,
+        y: e.clientY - vpRect.top,
+        diameter,
+      });
     }
 
     const inter = interactionRef.current;
@@ -438,9 +462,15 @@ export function TerrainStudioModal({
 
   const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
     const inter = interactionRef.current;
+    const wasSculpting = inter.mode === 'sculpt';
     inter.pointers.delete(e.pointerId);
     if (inter.pointers.size === 0) {
       inter.mode = 'none';
+      if (wasSculpting && isSculptDraggingRef.current) {
+        isSculptDraggingRef.current = false;
+        // Re-trace rivers cleanly once the sculpt stroke ends
+        setSculptRevision((r) => r + 1);
+      }
     }
   };
 
@@ -511,10 +541,6 @@ export function TerrainStudioModal({
   if (!open) return null;
 
   const orientMeta = getOrientationMeta(recipe.orientation);
-  const brushCursorDiameter = Math.max(
-    14,
-    (brushSize / 160) * Math.min(orientMeta.gridWidth, orientMeta.gridHeight) * 2.5 * zoom,
-  );
 
   return (
     <div
@@ -603,15 +629,15 @@ export function TerrainStudioModal({
             />
           </div>
 
-          {/* Sculpt Brush Cursor Indicator */}
+          {/* Sculpt Brush Cursor Indicator (sized to exact rendered canvas radius) */}
           {studioMode === 'sculpt' && !spacePressed && hoverBrushPos && (
             <div
-              className="pointer-events-none absolute rounded-full border-2 border-[var(--ww-accent)]/80 bg-[var(--ww-accent)]/10"
+              className="pointer-events-none absolute rounded-full border-2 border-[var(--ww-accent)]/90 bg-[var(--ww-accent)]/10 ring-1 ring-white/75 shadow-sm"
               style={{
-                width: brushCursorDiameter,
-                height: brushCursorDiameter,
-                left: hoverBrushPos.x - brushCursorDiameter / 2,
-                top: hoverBrushPos.y - brushCursorDiameter / 2,
+                width: hoverBrushPos.diameter,
+                height: hoverBrushPos.diameter,
+                left: hoverBrushPos.x - hoverBrushPos.diameter / 2,
+                top: hoverBrushPos.y - hoverBrushPos.diameter / 2,
               }}
             />
           )}
@@ -849,6 +875,11 @@ export function TerrainStudioModal({
                       <span>{low}</span>
                       <span>{high}</span>
                     </div>
+                    {key === 'rivers' && (
+                      <p className="mt-1 text-[10px] leading-snug text-[var(--ww-text-muted)]/85">
+                        Traces smooth rivers downhill from peaks to sea; updates cleanly after each sculpt stroke.
+                      </p>
+                    )}
                   </div>
                 ))}
               </div>

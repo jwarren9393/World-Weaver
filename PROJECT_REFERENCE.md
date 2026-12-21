@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-21 · **Version:** 0.8.2 · **Active Phase:** Lightweight Setting Packs & Expanded Atlas Stamps Complete (Phase 5 + Phase 6 Rounds 1 & 2 Complete) · **Tests:** 123 passing (32 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-21 · **Version:** 0.8.2 · **Active Phase:** Lightweight Setting Packs & Expanded Atlas Stamps Complete (Phase 5 + Phase 6 Rounds 1 & 2 Complete) · **Tests:** 124 passing (32 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -93,7 +93,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer, ProposalSheet
 ├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
-└── tests/                           # Vitest suites (32 files, 123 tests)
+└── tests/                           # Vitest suites (32 files, 124 tests)
 ```
 
 ---
@@ -235,7 +235,8 @@ All 19 tables in `src/core/db/schema.ts`:
 - **Offline Procedural Terrain Studio (`proceduralNoise.ts`, `proceduralTerrain.ts`, `TerrainStudioModal.tsx`, `AtlasPage.tsx`):**
   - **Zero-AI, zero-dependency engine:** Deterministic `mulberry32` PRNG + 2D Simplex noise + FBM + ridged multifractal + domain warping on a lightweight internal heightmap grid (`256×160` Landscape, `224×224` Square, `192×256` Portrait), upscaled smoothly for live `requestAnimationFrame`-throttled preview and baked to high-resolution flat PNG (`1600×1000`, `2000×2000`, `1200×1600`) in OPFS + `media_assets` (`kind: 'map'`) on save so Atlas pan/zoom stays at 60 FPS.
   - **7 landmass templates (`TERRAIN_TEMPLATES`):** `island`, `volcano-island`, `continents`, `archipelago`, `peninsula`, `inland-sea`, and `twin-continents`.
-  - **5 core sliders (`0..100`):** `seaLevel`, `roughness`, `mountains`, `moisture`, and `rivers` (downhill elevation flow tracing from peaks to ocean/basin).
+  - **5 core sliders (`0..100`):** `seaLevel`, `roughness`, `mountains` (shaped as narrow spines leaving 60%+ open plains at default settings), `moisture`, and `rivers` (downhill elevation tracing with deterministic noise tie-breaking, coastal BFS bias, Chaikin smoothing, quadratic Bézier tapering, muted slate-blue `#5b7688` ink on `parchment-ink`, and `skipRivers` deferral during mid-drag sculpting).
+  - **Coastlines & Jittered Relief:** Upscaled raster terrain plus a marching-squares sub-pixel coastline contour pass and jittered Poisson-style placement for 4 asymmetric hand-drawn mountain silhouettes (with hatching) and organic woodland clusters.
   - **5 built-in offline cartography styles (`TERRAIN_STYLES`):** `parchment-ink`, `biome-atlas`, `bw-line-art`, `topographic`, and `tactical-blueprint`.
   - **Guided Procedural Sculpt Mode:** Lightweight `Float32Array` elevation & forest edit masks matching the internal grid with 4 radial brushes (`raise-land`, `carve-water`, `raise-peak`, `paint-forest`), adjustable brush size, 20-step Undo (`Ctrl/Cmd + Z`), and Clear. Blended directly with fractal coastline noise, hillshading, and downhill rivers.
   - **Full-bleed workspace & `app_kv` recipe persistence:** Full-viewport (`h-dvh`) studio with wheel/pinch zoom + drag pan (~75–80% live canvas + collapsible right sidebar / mobile bottom drawer). Persists `TerrainRecipe` (seed, template, orientation, sliders, style, and optional base64-encoded `Int8Array` sculpt mask) in `app_kv` under `map_terrain_recipe:<mapId>` (zero schema migration required). Reopening **Edit Terrain** from the Atlas header restores the saved recipe cleanly. Entry points: empty-state primary CTA **Generate Procedural Map**, `MapModal`'s **Terrain** tab, and Atlas header **Terrain / Edit Terrain** button.
@@ -294,7 +295,7 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 32 files, 123 tests
+npm test          # Vitest: 32 files, 124 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 
