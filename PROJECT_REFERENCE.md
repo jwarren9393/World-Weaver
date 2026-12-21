@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-21 · **Version:** 0.9.4 · **Active Phase:** Causal History Simulator & Stateful Bloodline/Org Tree Generator (`historySim.ts`, `lineageGen.ts`, `SimulateHistoryModal.tsx`, `GenerateLineageModal.tsx`) · **Tests:** 161 passing (37 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-21 · **Version:** 0.9.5 · **Active Phase:** Offline SSA & 2010 Census Seed-Pack Pipeline (`scripts/build-seed-packs.mjs`, `data-seeds/` gitignored, lazy-loaded `ssa-vintage-en.json` / `ssa-modern-en.json` / `census-surnames.json`, 17 profiles incl. `vintage-en`) · **Tests:** 165 passing (38 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -47,7 +47,7 @@
 | **AI Provider API Keys** | Stored **only** in `localStorage` under `ww_secret_*` (`PROVIDER_API_KEY_STORAGE_KEYS` in `src/core/ai/settings.ts`): `ww_secret_nanogpt_api_key`, `ww_secret_openrouter_api_key`, `ww_secret_openai_api_key`, `ww_secret_gemini_api_key`, `ww_secret_custom_api_key`. Never written to SQLite. |
 | **Sync Credentials (Phase 5)** | `ww_secret_sync_token` and `ww_secret_sync_passphrase` live **only** in `localStorage` (`src/core/sync/settings.ts`), never in SQLite. |
 | **Backups & Sync** | Never export or sync `localStorage` secrets, UI scale, or reading font size. |
-| **Git** | `.gitignore` excludes `node_modules/`, `dist/`, `.wrangler/`, `.env`, `.env.*`, `*.local`. |
+| **Git** | `.gitignore` excludes `node_modules/`, `dist/`, `.wrangler/`, `.env`, `.env.*`, `*.local`, `data-seeds/` (raw SSA/Census dumps). |
 
 ---
 
@@ -83,7 +83,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   ├── modules/                     # Sealed-room domain modules (barrels ready)
 │   │   ├── worlds/                  # World CRUD, WorldContext, WorldModal, Main Canon branch auto-creation
 │   │   ├── entities/                # WikiPage (inline Name Roller, linked-culture lookup & Roll Offline Spark), templates, wikilinks, FTS5 SearchModal, ArtGeneratorModal, ArtHistoryModal
-│   │   ├── generators/              # Sealed-room offline procedural kit: prng.ts (Mulberry32), markov.ts (order-2 Markov + phonotactics), nameProfiles.ts (16 profiles), customCultureStore.ts (app_kv custom_name_profile:*), NameStylePanel.tsx, names.ts, sparks.ts, tensions.ts, data/*.json (lazy-loaded)
+│   │   ├── generators/              # Sealed-room offline procedural kit: prng.ts (Mulberry32), markov.ts (order-2 Markov + phonotactics), nameProfiles.ts (17 profiles incl. vintage-en + lazy SSA/Census seed loaders), customCultureStore.ts (app_kv custom_name_profile:*), NameStylePanel.tsx, names.ts, sparks.ts, tensions.ts, data/*.json (lazy-loaded incl. ssa-vintage-en, ssa-modern-en, census-surnames)
 │   │   ├── wands/                   # Universal AI Wand (Create / Edit / Base On)
 │   │   ├── knowledge/               # Competing Truth & Perspectives (objective/faction/region/character)
 │   │   ├── atlas/                   # Interactive maps, Offline Procedural Terrain Studio, zoom-tiered pins/labels, Wiki-linked Region Cards, 24 vector stamps, quick layer peeling, MapModal, PinPopover, RegionCardPopover, RenderSketchModal
@@ -94,7 +94,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer (Scratchpad + Spark Oracle + Name Roller), ProposalSheet
 ├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
-└── tests/                           # Vitest suites (35 files, 146 tests)
+└── tests/                           # Vitest suites (38 files, 165 tests)
 ```
 
 ---
@@ -329,7 +329,8 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/branches.isolation.test.ts` | Multi-level branch lineage cutoffs, entity/FTS5/backlink/spatial/era/event/perspective CoW isolation, `Main Canon` protection, branch discard, diff, and atomic merge (`node:sqlite`) |
 | `tests/relations.test.ts` | Score clamping, sentiment mapping, circular layout, Gap-Spotter, asymmetric two-way relationships, and branch CoW isolation (`node:sqlite`) |
 | `tests/generators.offline.test.ts` | Offline Procedural Worldbuilding Kit: 4 Setting Packs × 4 Name categories (distinct, zero leaks, deterministic seeds, entityType mapping), Tracery-style Spark Oracle grammar & modifiers (`.a`, `.capitalize`, `.s`) across 4 packs × 4 hooks, and Gap-Spotter Roll Tension valid categories, interpolated notes, faction diplomacy promotion, and clamped asymmetric `-100..+100` scores |
-| `tests/generators.markov.test.ts` | Order-2 Markov & Phonetic Conlang Name Engine: determinism across seeds, all 16 built-in linguistic profiles × 4 categories (zero leaks/`NaN`/`undefined`), tiny-corpus order-1 fallback, `app_kv` mock round-trip (`custom_name_profile:*`, no `ww_secret_`), linked-culture resolution, and phonotactic rejection of `aaa`/`xxxx` runs & `minLen`/`maxLen` clamping |
+| `tests/generators.markov.test.ts` | Order-2 Markov & Phonetic Conlang Name Engine: determinism across seeds, all 17 built-in linguistic profiles × 4 categories (zero leaks/`NaN`/`undefined`), tiny-corpus order-1 fallback, `app_kv` mock round-trip (`custom_name_profile:*`, no `ww_secret_`), linked-culture resolution, and phonotactic rejection of `aaa`/`xxxx` runs & `minLen`/`maxLen` clamping |
+| `tests/generators.seedPacks.test.ts` | Offline SSA & 2010 Census seed packs: clean lazy-load of `ssa-vintage-en.json`, `ssa-modern-en.json`, and `census-surnames.json`, alpha-only Title Case & `McDonald` casing, zero ALL-CAPS Census leftovers or duplicates, `vintage-en` profile registration (17 total), enrichment of `contemporary-en` / `vintage-en` / `corporate-clean` / `street-gritty`, and deterministic seeded output |
 | `tests/dropin.scoping.test.ts` | Temporal boundaries, strict secret/perspective gating, branch cutoff + 1-hop neighborhood slicing, prompt budget, and Librarian FTS fallback (`node:sqlite`) |
 | `tests/memory.service.test.ts` | Living Memory sliding-window folding, JSON parsing/caps, `living_memory_states` upsert, and `canon_proposals` lifecycle (`node:sqlite`) |
 | `tests/play.repository.test.ts` | Play session CRUD + `app_kv` cleanup, swipes, `forkPlaySessionAtMessage`, 4D prompt building, and `applyPlayProposals` (`node:sqlite`) |

@@ -18,8 +18,9 @@ export type NameProfileId =
   | 'semitic-consonant'
   | 'east-asian-tonal'
   | 'steppe-nomad'
-  // Modern / Urban (4)
+  // Modern / Urban (5)
   | 'contemporary-en'
+  | 'vintage-en'
   | 'continental-eu'
   | 'corporate-clean'
   | 'street-gritty'
@@ -52,6 +53,15 @@ export interface CompiledProfileCorpus {
   raw: RawProfileCorpus;
   givenModel: MarkovModel;
   familyModel: MarkovModel;
+}
+
+export interface SsaNamePack {
+  firstMale: string[];
+  firstFemale: string[];
+}
+
+export interface CensusSurnamePack {
+  surnames: string[];
 }
 
 export const NAME_PROFILE_LIST: readonly NameProfileMeta[] = [
@@ -126,6 +136,14 @@ export const NAME_PROFILE_LIST: readonly NameProfileMeta[] = [
     label: 'Contemporary English',
     shortLabel: 'Modern EN',
     description: 'Grounded everyday names, suburban/civic places, and trusts.',
+    settingPack: 'modern',
+    corpusGroup: 'modern',
+  },
+  {
+    id: 'vintage-en',
+    label: 'Vintage English (1886–1930)',
+    shortLabel: 'Vintage EN',
+    description: 'Classic early-modern names, civic halls, foundries, and presses.',
     settingPack: 'modern',
     corpusGroup: 'modern',
   },
@@ -240,6 +258,75 @@ export function sortProfilesBySettingPack(
 
 const groupLoadPromises = new Map<NameProfileGroup, Promise<Record<string, RawProfileCorpus>>>();
 const compiledCache = new Map<NameProfileId, CompiledProfileCorpus>();
+let ssaModernPromise: Promise<SsaNamePack | null> | null = null;
+let ssaVintagePromise: Promise<SsaNamePack | null> | null = null;
+let censusSurnamesPromise: Promise<CensusSurnamePack | null> | null = null;
+
+const VINTAGE_EN_FALLBACK: RawProfileCorpus = {
+  given: [
+    'Arthur', 'Beatrice', 'Charles', 'Clara', 'Dorothy', 'Edward', 'Eleanor', 'Florence',
+    'Frank', 'Frederick', 'George', 'Grace', 'Harold', 'Helen', 'Henry', 'Irene',
+    'James', 'Josephine', 'Margaret', 'Mary', 'Mildred', 'Pearl', 'Raymond', 'Robert',
+    'Ruth', 'Thomas', 'Virginia', 'Walter', 'William', 'Winnifred',
+  ],
+  family: [
+    'Adams', 'Allen', 'Baker', 'Bennett', 'Brooks', 'Carter', 'Clark', 'Collins',
+    'Cooper', 'Davis', 'Edwards', 'Ellis', 'Foster', 'Grant', 'Gray', 'Hall',
+    'Harris', 'Hayes', 'Hill', 'Howard', 'Hughes', 'Johnson', 'Miller', 'Moore',
+    'Morgan', 'Nelson', 'Parker', 'Price', 'Reed', 'Roberts', 'Smith', 'Walker',
+  ],
+  placePrefixes: ['Alder', 'Bridge', 'Cedar', 'Copper', 'Foundry', 'Harbor', 'Mill', 'Oak', 'Union', 'West'],
+  placeSuffixes: ['crossing', 'field', 'ford', 'gate', 'hall', 'haven', 'hurst', 'square', 'vale', 'works'],
+  factionTemplates: ['{root} Gazette', '{root} Foundry', 'The {adj} {root} Exchange', '{root} & Sons'],
+  factionAdjs: ['Civic', 'Central', 'Grand', 'Mercantile', 'Northern', 'Royal', 'Union'],
+  vesselNouns: ['Ledger', 'Telegraph', 'Broadsheet', 'Charter', 'Manifest', 'Steamer', 'Docket', 'Trunk'],
+};
+
+function mergeUniqueNames(base: readonly string[], extras: readonly string[] | undefined): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const source of [base, extras ?? []]) {
+    for (const raw of source) {
+      const cleaned = raw.trim();
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(cleaned);
+    }
+  }
+  return out;
+}
+
+/** Lazy-load the cleaned SSA modern given-name seed pack (`yob1965`–`yob2025`). */
+export function loadSsaModernPack(): Promise<SsaNamePack | null> {
+  if (!ssaModernPromise) {
+    ssaModernPromise = import('./data/ssa-modern-en.json')
+      .then((mod) => mod.default as SsaNamePack)
+      .catch(() => null);
+  }
+  return ssaModernPromise;
+}
+
+/** Lazy-load the cleaned SSA vintage given-name seed pack (`yob1886`–`yob1930`). */
+export function loadSsaVintagePack(): Promise<SsaNamePack | null> {
+  if (!ssaVintagePromise) {
+    ssaVintagePromise = import('./data/ssa-vintage-en.json')
+      .then((mod) => mod.default as SsaNamePack)
+      .catch(() => null);
+  }
+  return ssaVintagePromise;
+}
+
+/** Lazy-load the cleaned 2010 US Census top surnames seed pack. */
+export function loadCensusSurnamesPack(): Promise<CensusSurnamePack | null> {
+  if (!censusSurnamesPromise) {
+    censusSurnamesPromise = import('./data/census-surnames.json')
+      .then((mod) => mod.default as CensusSurnamePack)
+      .catch(() => null);
+  }
+  return censusSurnamesPromise;
+}
 
 async function importCorpusGroup(
   group: NameProfileGroup,
@@ -250,8 +337,57 @@ async function importCorpusGroup(
       return mod.default as Record<string, RawProfileCorpus>;
     }
     case 'modern': {
-      const mod = await import('./data/modern.json');
-      return mod.default as Record<string, RawProfileCorpus>;
+      const [mod, ssaModern, ssaVintage, census] = await Promise.all([
+        import('./data/modern.json'),
+        loadSsaModernPack(),
+        loadSsaVintagePack(),
+        loadCensusSurnamesPack(),
+      ]);
+      const base = mod.default as Record<string, RawProfileCorpus>;
+      const enriched: Record<string, RawProfileCorpus> = { ...base };
+      const censusSurnames = census?.surnames;
+
+      const contemporary = base['contemporary-en'];
+      if (contemporary) {
+        enriched['contemporary-en'] = {
+          ...contemporary,
+          given: mergeUniqueNames(
+            contemporary.given,
+            ssaModern ? [...ssaModern.firstMale, ...ssaModern.firstFemale] : undefined,
+          ),
+          family: mergeUniqueNames(contemporary.family, censusSurnames),
+        };
+      }
+
+      const corporate = base['corporate-clean'];
+      if (corporate) {
+        enriched['corporate-clean'] = {
+          ...corporate,
+          family: mergeUniqueNames(
+            corporate.family,
+            censusSurnames ? censusSurnames.slice(0, 800) : undefined,
+          ),
+        };
+      }
+
+      const street = base['street-gritty'];
+      if (street) {
+        enriched['street-gritty'] = {
+          ...street,
+          family: mergeUniqueNames(street.family, censusSurnames),
+        };
+      }
+
+      enriched['vintage-en'] = {
+        ...VINTAGE_EN_FALLBACK,
+        given: mergeUniqueNames(
+          VINTAGE_EN_FALLBACK.given,
+          ssaVintage ? [...ssaVintage.firstMale, ...ssaVintage.firstFemale] : undefined,
+        ),
+        family: mergeUniqueNames(VINTAGE_EN_FALLBACK.family, censusSurnames),
+      };
+
+      return enriched;
     }
     case 'scifi': {
       const mod = await import('./data/scifi.json');

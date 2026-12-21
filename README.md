@@ -61,7 +61,7 @@ Your worlds stay privately on your device, there is no World Weaver account, and
 - **9-type Wiki with instant search:** Track characters, personas, locations, factions, items, species, religions, concepts, and stubs through `stub → spark → draft → canon → retired`.
 - **Offline Shuffle-Bag Spark Oracle & Competing Truth (zero AI):** Roll non-repeating sparks (persisted per world via `app_kv` shuffle bags), toggle **Bind to World Canon** to weave live `[[Entity Name]]` links into prompts, draw two-word **Action/Theme** & **Desc/Focus** oracle pairs in `NotebookDrawer` (`Ctrl/Cmd + /`), and auto-generate reviewable **Competing Truth** perspectives on any Wiki entry or Chronicle event via `ProposalSheet`.
 - **Offline Procedural Worldbuilding Kit (zero AI, zero API key):** Genre-matched to your world's active Setting Pack (`Neutral`, `Fantasy`, `Modern`, `Sci-Fi`):
-  - **Markov & Phonetic Conlang Name Engine:** Choose from **16 built-in linguistic profiles** (8 Fantasy/Historical, 4 Modern/Urban, 4 Sci-Fi/Space) lazy-loaded on demand, or open **Name Style / Culture** on any **Faction** or **Location** Wiki entry to paste 8–50 example names and train a custom order-2 Markov naming style. Linked characters and places inherit that culture automatically, and the **Name Roller** tab in the Slide-Over Notebook (`Ctrl/Cmd + /`) rolls batches of 5 names from any built-in or custom culture with 1-click Copy, add to Scratchpad, or send straight to Wiki.
+  - **Markov & Phonetic Conlang Name Engine:** Choose from **17 built-in linguistic profiles** (8 Fantasy/Historical, 5 Modern/Urban including **Vintage English 1886–1930**, 4 Sci-Fi/Space) lazy-loaded on demand and enriched with compact offline **SSA & 2010 US Census name seed packs** (`npm run build:seeds` from gitignored `data-seeds/`), or open **Name Style / Culture** on any **Faction** or **Location** Wiki entry to paste 8–50 example names and train a custom order-2 Markov naming style. Linked characters and places inherit that culture automatically, and the **Name Roller** tab in the Slide-Over Notebook (`Ctrl/Cmd + /`) rolls batches of 5 names from any built-in or custom culture with 1-click Copy, add to Scratchpad, or send straight to Wiki.
   - **Offline Spark Oracle:** Roll Tracery-style character, location, conflict, or artifact prompts from the **Wiki** (**Roll Offline Spark** / **Spark**) or the **Notebook** (**Roll Spark** + **Promote Spark →**).
   - **Gap-Spotter "Roll Tension":** Instantly pre-fill asymmetric relationship drafts in **Chronicle → Relations** with genre-authentic hooks and scores.
 - **`[[wikilink]]` auto-linking:** Link entries naturally as you write, with hover previews, automatic backlinks, 1-click stub creation, and universal FTS5 search (`Ctrl/Cmd + K`).
@@ -130,7 +130,7 @@ Open [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakw
 | Routing & Icons | React Router 7, Lucide React |
 | Offline & Storage | Vite PWA (Workbox), `@sqlite.org/sqlite-wasm` (`opfs-sahpool` + FTS5), OPFS media store |
 | Hosting & Sync (Optional) | Cloudflare Workers Static Assets + Cloudflare R2 Two-Lane Sync Worker |
-| Testing | Vitest 5 (`npm test` — 110 tests) |
+| Testing | Vitest 5 (`npm test` — 38 files, 165 tests) |
 
 ### CLI Commands
 
@@ -142,6 +142,7 @@ Open [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakw
 | `npm run build` | Type-check and build production `dist/` (+ PWA service worker) |
 | `npm run preview` | Preview the production build locally |
 | `npx wrangler deploy` | Deploy the static PWA Worker (`wrangler.toml`) |
+| `npm run build:seeds` | Rebuild compact offline SSA & 2010 Census name seed packs from gitignored `data-seeds/` |
 | `npm run deploy:sync` | Deploy the optional `world-weaver-sync` R2 Worker (`worker/`) |
 
 ### Deeper Documentation

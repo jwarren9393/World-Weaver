@@ -3,7 +3,7 @@
 > **Owner profile:** Non-technical creative director. Keep all user-facing explanations in plain, jargon-free English. Keep all technical plumbing, schemas, and invariants detailed in `PROJECT_REFERENCE.md` for the external Gemini Checkpoint Agent.
 
 ## Active Phase Pointer
-- **Current Status:** Version `0.9.4` — **Causal History ("Advance Time") Simulator & Stateful Bloodline / Org Tree Generator** (`historySim.ts`, `lineageGen.ts`, `SimulateHistoryModal.tsx`, `GenerateLineageModal.tsx`, zero SQLite schema v3 migration, strict branch isolation, mortality invariants, ProposalSheet-gated commits), **Context-Aware Shuffle-Bag Spark Oracle & Auto-Generated Competing Truth Perspectives**, **Order-2 Markov & Phonetic Conlang Name Engine**, **Offline Procedural Worldbuilding Kit**, **Procedural Modern City & Sci-Fi Star-Sector Generators**, **Atlas & Terrain Studio Bugfix Pass**, **Procedural Terrain Studio Overhaul**, **Setting Packs & 24 Atlas Stamps**, **Atlas Overhaul Phases A & B**, **Phase 5 Complete**, and **Phase 6 Rounds 1 & 2** complete; **37 Vitest files / 161 tests passing**. Map-aware AI Lenses remain open in `docs/ROADMAP.md`.
+- **Current Status:** Version `0.9.5` — **Offline SSA & 2010 Census Seed-Pack Pipeline** (`scripts/build-seed-packs.mjs`, `npm run build:seeds`, gitignored `data-seeds/`, compact lazy-loaded `ssa-vintage-en.json` / `ssa-modern-en.json` / `census-surnames.json`, new `vintage-en` profile bringing total to 17 linguistic profiles), **Causal History ("Advance Time") Simulator & Stateful Bloodline / Org Tree Generator**, **Context-Aware Shuffle-Bag Spark Oracle & Auto-Generated Competing Truth Perspectives**, **Order-2 Markov & Phonetic Conlang Name Engine**, **Offline Procedural Worldbuilding Kit**, **Procedural Modern City & Sci-Fi Star-Sector Generators**, **Atlas & Terrain Studio Bugfix Pass**, **Procedural Terrain Studio Overhaul**, **Setting Packs & 24 Atlas Stamps**, **Atlas Overhaul Phases A & B**, **Phase 5 Complete**, and **Phase 6 Rounds 1 & 2** complete; **38 Vitest files / 165 tests passing**. Map-aware AI Lenses remain open in `docs/ROADMAP.md`.
 - **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)
 - See [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) for the exact next-phase kickoff checklist and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full phased roadmap.
 
@@ -15,6 +15,7 @@ npm run build     # tsc --noEmit && vite build (+ PWA service worker)
 npm run dev       # Vite dev server (http://localhost:5173)
 npm run preview   # Production preview (+ /nano-gpt proxy)
 npx wrangler deploy # Deploy dist/ to Cloudflare Workers Static Assets (run npm run build first)
+npm run build:seeds # Rebuild compact offline SSA & 2010 Census name seed packs from gitignored data-seeds/
 npm run deploy:sync # Deploy optional Two-Lane R2 Sync Worker (worker/)
 ```
 > **PowerShell note:** Use `;` instead of `&&` when chaining commands, and quote `@`-scoped package names (`'@sqlite.org/sqlite-wasm'`).
