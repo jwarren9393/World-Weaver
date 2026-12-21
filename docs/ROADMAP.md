@@ -45,6 +45,7 @@
 ## Phase 3 — The Chronicle, Branching & Relations `[CORE PLUMBING]` ✅
 - [x] Offline **Context-Aware Shuffle-Bag Spark Oracle** (`oracle_bag_state:<worldId>`, canon-bound `[[wikilink]]` injection, `Action/Theme` & `Descriptor/Focus` oracle pairs, **Reset Deck**) and **Auto-Generated Competing Truth Perspectives** routed through `ProposalSheet` on both Wiki entities and Chronicle events (v0.9.3)
 - [x] Offline **Causal History ("Advance Time") Simulator** & **Stateful Bloodline / Org Tree Generator** (`historySim.ts`, `lineageGen.ts`, `SimulateHistoryModal`, `GenerateLineageModal`, mortality/causality invariants, strict branch isolation, `ProposalSheet`-gated commits) (v0.9.4)
+- [x] Offline **SSA, 2010 Census & CC0 `dariusk/corpora` Seed-Pack Pipeline** (`scripts/build-seed-packs.mjs`, 7 lazy-loaded JSON packs totaling 104.3 KB, 17 linguistic profiles incl. `vintage-en`, enriched sparks/oracle pairs/history sim/lineages, zero API calls, zero schema migration) (v0.9.5–v0.9.6)
 - [x] Eras & parallel event tracks
 - [x] Timeline Branching (fork from `Main Canon`, diff, merge back into `Main Canon`, archive)
 - [x] Two-Way Chronicle sync (Timeline scrubbing filters Atlas; pin click filters Chronicle)

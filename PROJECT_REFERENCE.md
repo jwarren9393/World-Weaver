@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-21 · **Version:** 0.9.5 · **Active Phase:** Offline SSA & 2010 Census Seed-Pack Pipeline (`scripts/build-seed-packs.mjs`, `data-seeds/` gitignored, lazy-loaded `ssa-vintage-en.json` / `ssa-modern-en.json` / `census-surnames.json`, 17 profiles incl. `vintage-en`) · **Tests:** 165 passing (38 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-21 · **Version:** 0.9.6 · **Active Phase:** CC0 `dariusk/corpora` Offline Seed-Pack Pipeline (`scripts/build-seed-packs.mjs`, `data-seeds/` gitignored, 4 lazy-loaded `corpora-*.json` packs + 3 SSA/Census packs = 104.3 KB total, wired into `corporaPacks.ts`, `nameProfiles.ts`, `names.ts`, `sparks.ts`, `oracleDecks.ts`, `historySim.ts`, `lineageGen.ts`) · **Tests:** 170 passing (38 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -47,7 +47,7 @@
 | **AI Provider API Keys** | Stored **only** in `localStorage` under `ww_secret_*` (`PROVIDER_API_KEY_STORAGE_KEYS` in `src/core/ai/settings.ts`): `ww_secret_nanogpt_api_key`, `ww_secret_openrouter_api_key`, `ww_secret_openai_api_key`, `ww_secret_gemini_api_key`, `ww_secret_custom_api_key`. Never written to SQLite. |
 | **Sync Credentials (Phase 5)** | `ww_secret_sync_token` and `ww_secret_sync_passphrase` live **only** in `localStorage` (`src/core/sync/settings.ts`), never in SQLite. |
 | **Backups & Sync** | Never export or sync `localStorage` secrets, UI scale, or reading font size. |
-| **Git** | `.gitignore` excludes `node_modules/`, `dist/`, `.wrangler/`, `.env`, `.env.*`, `*.local`, `data-seeds/` (raw SSA/Census dumps). |
+| **Git** | `.gitignore` excludes `node_modules/`, `dist/`, `.wrangler/`, `.env`, `.env.*`, `*.local`, `data-seeds/` (raw SSA/Census/corpora dumps). |
 
 ---
 

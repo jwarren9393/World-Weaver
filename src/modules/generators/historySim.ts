@@ -6,6 +6,7 @@ import type {
 } from '../../shared';
 import { normalizeSettingPackId, type SettingPackId } from '../worlds';
 import { generateCompetingTruthProposals } from './competingTruth';
+import { getCachedCorporaWorldPack } from './corporaPacks';
 import type { MarkovModel } from './markov';
 import {
   generateNameFromCompiledProfile,
@@ -1085,12 +1086,38 @@ export function simulateHistory(input: HistorySimInput): HistorySimResult {
         place: placeName,
         deceased: deceasedName,
       });
-      const body = interpolateChain(step.body, {
+      let body = interpolateChain(step.body, {
         a: actorA.name,
         b: actorB.name,
         place: placeName,
         deceased: deceasedName,
       });
+
+      const worldPack = getCachedCorporaWorldPack();
+      if (worldPack && rng() < 0.35) {
+        const notes: string[] = [];
+        if (worldPack.weatherConditions.length > 0 && rng() < 0.45) {
+          notes.push(`Conditions: ${pickOne(worldPack.weatherConditions, rng).toLowerCase()}.`);
+        }
+        if (worldPack.environmentalHazards.length > 0 && rng() < 0.35) {
+          notes.push(`Local disruption: ${pickOne(worldPack.environmentalHazards, rng)}.`);
+        }
+        if (packId === 'fantasy' && worldPack.monsters.length > 0 && rng() < 0.25) {
+          notes.push(`Witnesses also claimed a ${pickOne(worldPack.monsters, rng)} stalked the border.`);
+        } else if (
+          (packId === 'modern' || packId === 'scifi') &&
+          worldPack.toxicChemicals.length > 0 &&
+          rng() < 0.25
+        ) {
+          notes.push(`Investigators flagged traces of ${pickOne(worldPack.toxicChemicals, rng)}.`);
+        }
+        if (step.track === 'politics' && worldPack.governmentForms.length > 0 && rng() < 0.3) {
+          notes.push(`Factions debated shifting toward a ${pickOne(worldPack.governmentForms, rng)}.`);
+        }
+        if (notes.length > 0) {
+          body = `${body} ${notes.join(' ')}`;
+        }
+      }
 
       const participantNames = deceasedName
         ? [actorA.name, actorB.name, deceasedName]

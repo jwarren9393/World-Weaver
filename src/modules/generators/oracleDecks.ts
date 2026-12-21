@@ -6,6 +6,14 @@ import {
   type BranchQueryFn,
 } from '../../core/db';
 import { normalizeSettingPackId, type SettingPackId } from '../worlds';
+import {
+  getCachedCorporaItemsPack,
+  getCachedCorporaOraclePack,
+  getCachedCorporaWorldPack,
+  loadCorporaItemsPack,
+  loadCorporaOraclePack,
+  loadCorporaWorldPack,
+} from './corporaPacks';
 import { createGeneratorRng, pickOne } from './prng';
 import {
   drawFromShuffleBag,
@@ -234,6 +242,62 @@ export const ORACLE_PAIR_DECKS: Readonly<Record<SettingPackId, OraclePairDeck>> 
   scifi: SCIFI_PAIRS,
 };
 
+function titleWord(word: string): string {
+  const t = word.trim();
+  if (!t) return '';
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+function mergeUniqueWords(base: readonly string[], extras: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const source of [base, extras]) {
+    for (const item of source) {
+      const cleaned = titleWord(item);
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(cleaned);
+    }
+  }
+  return out;
+}
+
+function resolveEnrichedPairDeck(packId: SettingPackId): OraclePairDeck {
+  const base = ORACLE_PAIR_DECKS[packId];
+  const oracle = getCachedCorporaOraclePack();
+  const items = getCachedCorporaItemsPack();
+  const world = getCachedCorporaWorldPack();
+  if (!oracle && !items && !world) return base;
+
+  const actions = oracle
+    ? mergeUniqueWords(base.actions, oracle.actionWords.slice(0, 48))
+    : [...base.actions];
+  const themes = mergeUniqueWords(base.themes, [
+    ...(oracle ? oracle.eventArchetypes.slice(0, 24) : []),
+    ...(oracle ? oracle.tarotOmens.slice(0, 24).map((o) => o.split(':')[0] ?? o) : []),
+    ...(world ? world.governmentForms.slice(0, 16) : []),
+  ]);
+  const descriptors = oracle
+    ? mergeUniqueWords(base.descriptors, [
+        ...oracle.descriptions.slice(0, 40),
+        ...oracle.adjs.slice(0, 32),
+      ])
+    : [...base.descriptors];
+  const focuses = mergeUniqueWords(base.focuses, [
+    ...(oracle ? oracle.artifactArchetypes.slice(0, 20) : []),
+    ...(oracle ? oracle.characterArchetypes.slice(0, 20) : []),
+    ...(oracle ? oracle.settingArchetypes.slice(0, 20) : []),
+    ...(items ? items.objects.slice(0, 24) : []),
+    ...(items ? items.containers.slice(0, 12) : []),
+    ...(items ? items.premodernWeapons.slice(0, 12) : []),
+    ...(world ? world.passages.slice(0, 10) : []),
+  ]);
+
+  return { actions, themes, descriptors, focuses };
+}
+
 /** Roll an abstract oracle pair (`Action + Theme` or `Descriptor + Focus`) offline. */
 export function rollOraclePair(options: {
   packId: SettingPackId | string | null | undefined;
@@ -242,7 +306,7 @@ export function rollOraclePair(options: {
   bagState?: OracleBagState;
 }): { result: OraclePairResult; nextBagState?: OracleBagState } {
   const normalizedPack = normalizeSettingPackId(options.packId);
-  const deck = ORACLE_PAIR_DECKS[normalizedPack];
+  const deck = resolveEnrichedPairDeck(normalizedPack);
   const rng = createGeneratorRng(options.seed);
   const kind: OraclePairKind = options.kind ?? pickOne(ORACLE_PAIR_KINDS, rng);
 
@@ -295,6 +359,11 @@ export async function rollPersistedOraclePair(
     adapter?: ShuffleBagKvAdapter;
   },
 ): Promise<OraclePairResult> {
+  await Promise.all([
+    loadCorporaOraclePack(),
+    loadCorporaItemsPack(),
+    loadCorporaWorldPack(),
+  ]);
   const bagState = await loadOracleBagState(worldId, options.adapter);
   const { result, nextBagState } = rollOraclePair({
     packId: options.packId,

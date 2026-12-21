@@ -1,4 +1,12 @@
 import { normalizeSettingPackId, type SettingPackId } from '../worlds';
+import {
+  getCachedCorporaItemsPack,
+  getCachedCorporaOraclePack,
+  getCachedCorporaWorldPack,
+  loadCorporaItemsPack,
+  loadCorporaOraclePack,
+  loadCorporaWorldPack,
+} from './corporaPacks';
 import { generateName, type NameCategory } from './names';
 import { loadBranchCanonEntities, type CanonEntityRef } from './oracleDecks';
 import { createGeneratorRng, pickOne } from './prng';
@@ -729,13 +737,122 @@ function buildSparkTitle(body: string, category: SparkCategory): string {
   return SPARK_CATEGORY_LABELS[category];
 }
 
+function mergeGrammarUnique(
+  base: readonly string[] | undefined,
+  extras: readonly string[],
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const source of [base ?? [], extras]) {
+    for (const item of source) {
+      const cleaned = item.trim();
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(cleaned);
+    }
+  }
+  return out;
+}
+
+/**
+ * Enrich a base Setting Pack grammar with cached CC0 corpora seed packs.
+ * Falls back transparently to the original built-in grammar before packs load.
+ */
+function resolveEnrichedGrammar(packId: SettingPackId): GrammarTable {
+  const base = GRAMMAR_BY_PACK[packId];
+  const world = getCachedCorporaWorldPack();
+  const items = getCachedCorporaItemsPack();
+  const oracle = getCachedCorporaOraclePack();
+  if (!world && !items && !oracle) return base;
+
+  const extraRoles: string[] = [];
+  const extraPlaces: string[] = [];
+  const extraAtmospheres: string[] = [];
+  const extraProblems: string[] = [];
+  const extraItems: string[] = [];
+  const extraCatches: string[] = [];
+  const extraSparks: string[] = [];
+
+  if (oracle) {
+    extraRoles.push(...oracle.characterArchetypes.slice(0, 40));
+    extraPlaces.push(...oracle.settingArchetypes.slice(0, 35));
+    extraItems.push(...oracle.artifactArchetypes.slice(0, 25));
+    for (const omen of oracle.tarotOmens.slice(0, 20)) {
+      extraCatches.push(`is tied to an omen — ${omen}`);
+    }
+    for (const hx of oracle.hexagrams.slice(0, 16)) {
+      extraSparks.push(`echoes the sign of ${hx}`);
+    }
+    for (const prov of oracle.proverbs.slice(0, 20)) {
+      extraCatches.push(`bears an inscription reading "${prov}"`);
+    }
+  }
+
+  if (world) {
+    extraPlaces.push(...world.rooms.slice(0, 30), ...world.passages.slice(0, 15));
+    extraPlaces.push(...world.geographicFeatures.slice(0, 30));
+    for (const wx of world.weatherConditions.slice(0, 24)) {
+      extraAtmospheres.push(`beneath ${wx.toLowerCase()} skies`);
+    }
+    for (const hz of world.environmentalHazards.slice(0, 20)) {
+      extraProblems.push(`reports of ${hz} force travelers onto longer routes`);
+    }
+    if (packId === 'fantasy' || packId === 'neutral') {
+      for (const mon of world.monsters.slice(0, 24)) {
+        extraProblems.push(`tracks suggesting a ${mon} is prowling the outskirts`);
+      }
+    }
+    if (packId === 'modern' || packId === 'scifi') {
+      for (const chem of world.toxicChemicals.slice(0, 20)) {
+        extraProblems.push(`traces of ${chem} trigger a quiet containment sweep`);
+      }
+    }
+  }
+
+  if (items) {
+    extraItems.push(
+      ...items.objects.slice(0, 35),
+      ...items.containers.slice(0, 20),
+      ...items.clothing.slice(0, 20),
+    );
+    if (packId === 'fantasy' || packId === 'neutral') {
+      extraItems.push(
+        ...items.premodernWeapons.slice(0, 25),
+        ...items.gemstones.slice(0, 25),
+        ...items.fictionalMaterials.slice(0, 20),
+      );
+    } else {
+      extraItems.push(
+        ...items.metals.slice(0, 25),
+        ...items.naturalMaterials.slice(0, 10),
+      );
+    }
+    for (const scent of items.scents.slice(0, 24)) {
+      extraAtmospheres.push(`carrying a faint scent of ${scent}`);
+    }
+  }
+
+  return {
+    ...base,
+    charRole: mergeGrammarUnique(base['charRole'], extraRoles),
+    locPlace: mergeGrammarUnique(base['locPlace'], extraPlaces),
+    locAtmosphere: mergeGrammarUnique(base['locAtmosphere'], extraAtmospheres),
+    locProblem: mergeGrammarUnique(base['locProblem'], extraProblems),
+    artItem: mergeGrammarUnique(base['artItem'], extraItems),
+    artCatch: mergeGrammarUnique(base['artCatch'], extraCatches),
+    confSpark: mergeGrammarUnique(base['confSpark'], extraSparks),
+  };
+}
+
 function generateSparkCore(
   options: GenerateSparkOptions,
 ): { result: SparkResult; nextBagState?: OracleBagState } {
   const normalizedPack = normalizeSettingPackId(options.packId);
   const rng = createGeneratorRng(options.seed);
   const resolvedCategory: SparkCategory = options.category ?? pickOne(SPARK_CATEGORIES, rng);
-  const grammar = GRAMMAR_BY_PACK[normalizedPack];
+  const grammar = resolveEnrichedGrammar(normalizedPack);
   const canonEntities = options.canonEntities ?? [];
   const bindToCanon = Boolean(options.bindToCanon && canonEntities.length > 0);
 
@@ -812,6 +929,12 @@ export function generateSpark(
 export async function generatePersistedSpark(
   options: GenerateSparkOptions,
 ): Promise<SparkResult> {
+  // Lazily warm offline CC0 corpora packs (zero API calls, non-fatal if unavailable)
+  await Promise.all([
+    loadCorporaWorldPack(),
+    loadCorporaItemsPack(),
+    loadCorporaOraclePack(),
+  ]);
   const bagState = options.bagState ?? (await loadOracleBagState(options.worldId, options.adapter));
   const canonEntities =
     options.bindToCanon && options.canonEntities === undefined

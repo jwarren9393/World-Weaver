@@ -130,7 +130,7 @@ Open [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakw
 | Routing & Icons | React Router 7, Lucide React |
 | Offline & Storage | Vite PWA (Workbox), `@sqlite.org/sqlite-wasm` (`opfs-sahpool` + FTS5), OPFS media store |
 | Hosting & Sync (Optional) | Cloudflare Workers Static Assets + Cloudflare R2 Two-Lane Sync Worker |
-| Testing | Vitest 5 (`npm test` — 38 files, 165 tests) |
+| Testing | Vitest 5 (`npm test` — 38 files, 170 tests) |
 
 ### CLI Commands
 
@@ -142,7 +142,7 @@ Open [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakw
 | `npm run build` | Type-check and build production `dist/` (+ PWA service worker) |
 | `npm run preview` | Preview the production build locally |
 | `npx wrangler deploy` | Deploy the static PWA Worker (`wrangler.toml`) |
-| `npm run build:seeds` | Rebuild compact offline SSA & 2010 Census name seed packs from gitignored `data-seeds/` |
+| `npm run build:seeds` | Rebuild compact offline SSA, 2010 Census & CC0 `dariusk/corpora` seed packs from gitignored `data-seeds/` |
 | `npm run deploy:sync` | Deploy the optional `world-weaver-sync` R2 Worker (`worker/`) |
 
 ### Deeper Documentation

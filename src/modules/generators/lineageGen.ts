@@ -4,6 +4,7 @@ import type {
   ProposalRelationshipPayload,
 } from '../../shared';
 import { normalizeSettingPackId, type SettingPackId } from '../worlds';
+import { getCachedCorporaWorldPack } from './corporaPacks';
 import { clampSimScore, parseEntityLifespan } from './historySim';
 import type { MarkovModel } from './markov';
 import {
@@ -529,6 +530,11 @@ export function generateLineageTree(input: LineageGenInput): LineageGenResult {
       const b = thisGen[s + 1]!;
       const sibScores = dramaScores(input.dramaLevel, 'sibling', rng);
       const sibFlag: 'bio' | 'half' = rng() < 0.78 ? 'bio' : 'half';
+      const worldPack = getCachedCorporaWorldPack();
+      const extraKin =
+        worldPack && worldPack.familyRelations.length > 0 && rng() < 0.2
+          ? ` (extended kinship: ${worldPack.familyRelations[randInt(0, worldPack.familyRelations.length - 1, rng)]})`
+          : '';
       proposals.push({
         id: `lin-rel-sib-${a.id}-${b.id}`,
         proposalKind: 'create_relationship',
@@ -543,7 +549,7 @@ export function generateLineageTree(input: LineageGenInput): LineageGenResult {
           targetToSourceScore: clampSimScore(sibScores.t2s),
           bloodlineFlag: sibFlag,
           validFromOrder: Math.max(a.birthOrder, b.birthOrder),
-          notes: sibScores.note,
+          notes: `${sibScores.note}${extraKin}`,
         },
         status: 'pending',
       });

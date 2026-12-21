@@ -1,4 +1,5 @@
 import { normalizeSettingPackId, type SettingPackId } from '../worlds';
+import { getCachedCorporaNamesPack, loadCorporaNamesPack } from './corporaPacks';
 import {
   generateFromMarkovModel,
   trainMarkovModel,
@@ -333,15 +334,49 @@ async function importCorpusGroup(
 ): Promise<Record<string, RawProfileCorpus>> {
   switch (group) {
     case 'fantasy': {
-      const mod = await import('./data/fantasy.json');
-      return mod.default as Record<string, RawProfileCorpus>;
+      const [mod, corporaNames] = await Promise.all([
+        import('./data/fantasy.json'),
+        loadCorporaNamesPack(),
+      ]);
+      const base = mod.default as Record<string, RawProfileCorpus>;
+      const enriched: Record<string, RawProfileCorpus> = { ...base };
+
+      if (corporaNames) {
+        const nordic = base['nordic-harsh'];
+        if (nordic) {
+          enriched['nordic-harsh'] = {
+            ...nordic,
+            placePrefixes: mergeUniqueNames(nordic.placePrefixes, corporaNames.norwegianCities),
+          };
+        }
+        const med = base['mediterranean'];
+        if (med) {
+          enriched['mediterranean'] = {
+            ...med,
+            given: mergeUniqueNames(med.given, corporaNames.spanishFirstNames),
+            family: mergeUniqueNames(med.family, corporaNames.spanishLastNames),
+          };
+        }
+        const celtic = base['celtic-soft'];
+        if (celtic) {
+          enriched['celtic-soft'] = {
+            ...celtic,
+            placePrefixes: mergeUniqueNames(
+              celtic.placePrefixes,
+              corporaNames.englishTownsCities.slice(0, 120),
+            ),
+          };
+        }
+      }
+      return enriched;
     }
     case 'modern': {
-      const [mod, ssaModern, ssaVintage, census] = await Promise.all([
+      const [mod, ssaModern, ssaVintage, census, corporaNames] = await Promise.all([
         import('./data/modern.json'),
         loadSsaModernPack(),
         loadSsaVintagePack(),
         loadCensusSurnamesPack(),
+        loadCorporaNamesPack(),
       ]);
       const base = mod.default as Record<string, RawProfileCorpus>;
       const enriched: Record<string, RawProfileCorpus> = { ...base };
@@ -356,6 +391,19 @@ async function importCorpusGroup(
             ssaModern ? [...ssaModern.firstMale, ...ssaModern.firstFemale] : undefined,
           ),
           family: mergeUniqueNames(contemporary.family, censusSurnames),
+          placePrefixes: mergeUniqueNames(
+            contemporary.placePrefixes,
+            corporaNames?.englishTownsCities,
+          ),
+        };
+      }
+
+      const euro = base['continental-eu'];
+      if (euro && corporaNames) {
+        enriched['continental-eu'] = {
+          ...euro,
+          given: mergeUniqueNames(euro.given, corporaNames.spanishFirstNames),
+          family: mergeUniqueNames(euro.family, corporaNames.spanishLastNames),
         };
       }
 
@@ -367,6 +415,15 @@ async function importCorpusGroup(
             corporate.family,
             censusSurnames ? censusSurnames.slice(0, 800) : undefined,
           ),
+          vesselNouns: mergeUniqueNames(
+            corporate.vesselNouns,
+            corporaNames
+              ? [
+                  ...corporaNames.surveillanceProjects,
+                  ...corporaNames.milOperations.slice(0, 60),
+                ]
+              : undefined,
+          ),
         };
       }
 
@@ -375,6 +432,10 @@ async function importCorpusGroup(
         enriched['street-gritty'] = {
           ...street,
           family: mergeUniqueNames(street.family, censusSurnames),
+          vesselNouns: mergeUniqueNames(
+            street.vesselNouns,
+            corporaNames ? corporaNames.milOperations.slice(60, 120) : undefined,
+          ),
         };
       }
 
@@ -385,13 +446,53 @@ async function importCorpusGroup(
           ssaVintage ? [...ssaVintage.firstMale, ...ssaVintage.firstFemale] : undefined,
         ),
         family: mergeUniqueNames(VINTAGE_EN_FALLBACK.family, censusSurnames),
+        placePrefixes: mergeUniqueNames(
+          VINTAGE_EN_FALLBACK.placePrefixes,
+          corporaNames?.englishTownsCities.slice(0, 150),
+        ),
       };
 
       return enriched;
     }
     case 'scifi': {
-      const mod = await import('./data/scifi.json');
-      return mod.default as Record<string, RawProfileCorpus>;
+      const [mod, corporaNames] = await Promise.all([
+        import('./data/scifi.json'),
+        loadCorporaNamesPack(),
+      ]);
+      const base = mod.default as Record<string, RawProfileCorpus>;
+      const enriched: Record<string, RawProfileCorpus> = { ...base };
+
+      if (corporaNames) {
+        const frontier = base['colony-frontier'];
+        if (frontier) {
+          enriched['colony-frontier'] = {
+            ...frontier,
+            placePrefixes: mergeUniqueNames(frontier.placePrefixes, corporaNames.minorPlanets),
+          };
+        }
+        const orbital = base['orbital-callsign'];
+        if (orbital) {
+          enriched['orbital-callsign'] = {
+            ...orbital,
+            placePrefixes: mergeUniqueNames(
+              orbital.placePrefixes,
+              corporaNames.minorPlanets.slice(0, 100),
+            ),
+            vesselNouns: mergeUniqueNames(orbital.vesselNouns, corporaNames.launchVehicles),
+          };
+        }
+        const megacorp = base['megacorp-tech'];
+        if (megacorp) {
+          enriched['megacorp-tech'] = {
+            ...megacorp,
+            vesselNouns: mergeUniqueNames(megacorp.vesselNouns, [
+              ...corporaNames.surveillanceProjects,
+              ...corporaNames.launchVehicles.slice(0, 40),
+            ]),
+          };
+        }
+      }
+      return enriched;
     }
   }
 }
@@ -470,6 +571,18 @@ export function generateNameFromCompiledProfile(
         return `"${first}" ${last}`;
       }
       const last = generateFromMarkovModel(familyModel, rng, { temperature });
+      const honorifics = getCachedCorporaNamesPack()?.englishHonorifics;
+      if (
+        honorifics &&
+        honorifics.length > 0 &&
+        (profileId === 'vintage-en' ||
+          profileId === 'latin-imperial' ||
+          profileId === 'contemporary-en' ||
+          profileId === 'continental-eu') &&
+        rng() < 0.12
+      ) {
+        return `${pickOne(honorifics, rng)} ${first} ${last}`;
+      }
       return `${first} ${last}`;
     }
     case 'place': {

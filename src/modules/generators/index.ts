@@ -9,6 +9,21 @@ export {
   type MarkovModel,
 } from './markov';
 export {
+  getCachedCorporaItemsPack,
+  getCachedCorporaNamesPack,
+  getCachedCorporaOraclePack,
+  getCachedCorporaWorldPack,
+  loadCorporaItemsPack,
+  loadCorporaNamesPack,
+  loadCorporaOraclePack,
+  loadCorporaWorldPack,
+  preloadAllCorporaPacks,
+  type CorporaItemsPack,
+  type CorporaNamesPack,
+  type CorporaOraclePack,
+  type CorporaWorldPack,
+} from './corporaPacks';
+export {
   generateNameFromCompiledProfile,
   generateNameFromCustomModel,
   getCachedProfileCorpus,

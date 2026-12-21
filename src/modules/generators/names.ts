@@ -1,4 +1,5 @@
 import { normalizeSettingPackId, type SettingPackId } from '../worlds';
+import { getCachedCorporaNamesPack } from './corporaPacks';
 import type { MarkovModel } from './markov';
 import {
   generateNameFromCompiledProfile,
@@ -173,6 +174,10 @@ function generateFantasyName(category: NameCategory, rng: () => number): string 
     }
     case 'place': {
       const roll = rng();
+      const extraPlaces = getCachedCorporaNamesPack()?.englishTownsCities;
+      if (extraPlaces && extraPlaces.length > 0 && roll < 0.18) {
+        return pickOne(extraPlaces, rng);
+      }
       if (roll < 0.6) {
         const pre = pickOne(FANTASY_PLACE_PREFIX, rng);
         const suf = pickOne(FANTASY_PLACE_SUFFIX, rng);
@@ -286,6 +291,13 @@ function generateModernName(category: NameCategory, rng: () => number): string {
     }
     case 'vesselOrItem': {
       const roll = rng();
+      const cn = getCachedCorporaNamesPack();
+      if (cn && cn.milOperations.length > 0 && roll < 0.25) {
+        return `Operation ${pickOne(cn.milOperations, rng)}`;
+      }
+      if (cn && cn.surveillanceProjects.length > 0 && roll < 0.38) {
+        return `Project ${pickOne(cn.surveillanceProjects, rng)}`;
+      }
       if (roll < 0.6) {
         return `${pickOne(MODERN_ITEM_PREFIX, rng)} ${pickOne(MODERN_ITEM_CODE, rng)}`;
       }
@@ -372,7 +384,11 @@ function generateScifiName(category: NameCategory, rng: () => number): string {
     }
     case 'place': {
       const roll = rng();
-      const root = pickOne(SCIFI_PLACE_NAMES, rng);
+      const planets = getCachedCorporaNamesPack()?.minorPlanets;
+      const root =
+        planets && planets.length > 0 && rng() < 0.45
+          ? pickOne(planets, rng)
+          : pickOne(SCIFI_PLACE_NAMES, rng);
       if (roll < 0.45) {
         return `${root}-${randInt(2, 19, rng)} ${pickOne(SCIFI_PLACE_KINDS, rng)}`;
       }
@@ -391,6 +407,10 @@ function generateScifiName(category: NameCategory, rng: () => number): string {
     }
     case 'vesselOrItem': {
       const roll = rng();
+      const vehicles = getCachedCorporaNamesPack()?.launchVehicles;
+      if (vehicles && vehicles.length > 0 && roll < 0.25) {
+        return `${pickOne(SCIFI_SHIP_PREFIX, rng)} ${pickOne(vehicles, rng)}`;
+      }
       if (roll < 0.6) {
         return `${pickOne(SCIFI_SHIP_PREFIX, rng)} ${pickOne(SCIFI_VESSEL_ADJS, rng)} ${pickOne(SCIFI_VESSEL_NOUNS, rng)}`;
       }
