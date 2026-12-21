@@ -1,7 +1,7 @@
 # World Weaver — Complete User Guide & Tutorial
 
-> **Version:** 0.9.2 · **Last updated:** 2026-12-21 · **Live App:** [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/)  
-> **Work in Progress:** World Weaver is actively under development. Its core tools—interactive maps (including the 100% offline **Procedural Terrain Studio** plus optional AI map polish), timelines and branching, the Wiki, competing perspectives, AI Wands, Drop-In Play, portable `.ww-backup` exports, and optional Cloud Sync—are up and running today. A few planned features (such as map-aware AI lenses) are still on the roadmap and screens continue to be refined.
+> **Version:** 0.9.6 · **Last updated:** 2026-12-21 · **Live App:** [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/)  
+> **Work in Progress:** World Weaver is actively under development. Its core tools—interactive maps (including the 100% offline **Procedural Map Studio** for Terrain, City Grid & Star Sector plus optional AI map polish), timelines, causal history simulation, bloodline/org tree generation, branching, the Wiki, offline Markov names & Shuffle-Bag sparks, competing perspectives, AI Wands, Drop-In Play, portable `.ww-backup` exports, and optional Cloud Sync—are up and running today. A few planned features (such as map-aware AI lenses) are still on the roadmap and screens continue to be refined.
 
 > **A plain-English handbook for building living worlds, generating and illustrating interactive maps, branching timelines, and playing inside your own lore.**  
 > **Platform:** Offline-First Web App & Installable App (Desktop, Tablet & Phone) · **AI Backends:** Bring-Your-Own Key (NanoGPT, OpenRouter, OpenAI, Google Gemini, or Custom)
@@ -12,11 +12,11 @@
 1. [Welcome to World Weaver (The Big Picture)](#1-welcome-to-world-weaver-the-big-picture)
 2. [Getting Around: Menus, Bars, Search & Notebook](#2-getting-around-menus-bars-search--notebook)
 3. [First-Time Setup (5-Minute Quick Start)](#3-first-time-setup-5-minute-quick-start)
-4. [Where to Start & Quick "Where Do I Find That?" Guide](#4-where-to-start--quick-where-do-i-find-that-guide)
+4. [Where to Start, End-to-End Workflows & Quick "Where Do I Find That?" Guide](#4-where-to-start-end-to-end-workflows--quick-where-do-i-find-that-guide)
 5. [The Wiki: Building Your World Bible](#5-the-wiki-building-your-world-bible)
 6. [Universal AI Wands & The Proposal Sheet](#6-universal-ai-wands--the-proposal-sheet)
 7. [Competing Truth & Perspectives](#7-competing-truth--perspectives)
-8. [The Atlas: Procedural Terrain Studio, Stylus Drawing & Optional AI Art](#8-the-atlas-procedural-terrain-studio-stylus-drawing--optional-ai-art)
+8. [The Atlas: Procedural Map Studio, Stylus Drawing & Optional AI Art](#8-the-atlas-procedural-map-studio-stylus-drawing--optional-ai-art)
 9. [The Chronicle: Timelines, Branching & Relationships](#9-the-chronicle-timelines-branching--relationships)
 10. [Play Mode: Drop-In Roleplay & Living Memory](#10-play-mode-drop-in-roleplay--living-memory)
 11. [Settings, Storage Safety, Cloud Sync & Installing the App](#11-settings-storage-safety-cloud-sync--installing-the-app)
@@ -51,7 +51,7 @@ World Weaver keeps your screen uncluttered by separating your work into **five f
 
 | Mode | Icon / Name | What You Do Here |
 | :--- | :--- | :--- |
-| **Atlas** | Compass / **Atlas** | Generate instant offline landmasses in the **Procedural Terrain Studio** (zero AI required), upload or sketch maps, nest child maps inside pins, draw borders/routes/rulers, filter by era or date, optionally polish maps with AI, and **Drop In** to Play Mode. |
+| **Atlas** | Compass / **Atlas** | Generate instant offline landmasses, city grids, or star sectors in the **Procedural Map Studio** (zero AI required), upload or sketch maps, nest child maps inside pins, draw borders/routes/rulers, filter by era or date, optionally polish maps with AI, and **Drop In** to Play Mode. |
 | **Chronicle** | Scroll / **Chronicle** | Build **Eras** and parallel-track **Events**, scrub through dates, fork and merge **"What-If" Branches**, and view **Diplomacy Webs**, **Family Trees**, and **Gap-Spotter**. |
 | **Wiki** | Book / **Wiki** | Create and link **Characters**, **Player Personas**, **Locations**, **Factions**, **Items**, **Species**, **Religions**, **Concepts**, and **Stubs**, record **Competing Perspectives**, generate portraits, and import/export character cards. |
 | **Play** | Feather / **Play** | Step into live roleplay scenes anchored to a map, pin, date, and timeline branch, with **Scene Moods**, **Living Memory**, branching story paths, and **Canon Proposals**. |
@@ -75,7 +75,7 @@ Press `Ctrl/Cmd + K` (or tap **Search** in the top bar) to search your active wo
 ### Slide-Over Notebook (`Ctrl/Cmd + /`) — Scratchpad, Spark Oracle & Name Roller
 Press `Ctrl/Cmd + /` (or tap **Notebook** in the top bar) to pull out your quick offline studio from the right side of the screen without losing your place:
 - **Scratchpad & Sparks:** Saves automatically as you type (`Saving…` → `Saved`). Pick a category (**Any Spark**, **Character Hook**, **Location Hook**, **Conflict / Rumor**, or **Artifact / Lead**) and click **Roll Spark** to append an instant, zero-AI writing prompt matched to your world's active **Setting Pack** (*Neutral*, *Fantasy*, *Modern*, or *Sci-Fi*). Prompts draw from a **Shuffle-Bag deck** remembered in your world so you won't see repeats until every pattern in the deck has been used (click the circular **Reset Deck** button anytime to start fresh). Toggle **Bind to World Canon** to weave real `[[Entity Name]]` links from your active timeline branch directly into rolled sparks, or click **Action/Theme** and **Desc/Focus** for crisp two-word abstract oracle pairs. Click **Promote Spark →** to turn the latest spark directly into a Wiki entry at the `spark` stage, or click **Promote to Wiki** to promote the full scratchpad.
-- **Name Roller:** Switch to the **Name Roller** tab to choose any of the **17 built-in linguistic profiles** (8 Fantasy/Historical, 5 Modern/Urban including **Vintage English 1886–1930**, 4 Sci-Fi/Space — enriched offline with public-domain SSA/Census names plus Spanish names, English & Norwegian towns, honorifics, minor planets, launch vehicles, and operation codenames) or any **Custom Trained Culture** you created on a Faction or Location. Pick **Person**, **Place**, **Faction**, or **Vessel / Item**, optionally tweak the seed, and click **Roll 5** for a fresh batch of 5 cohesive names. Click the copy icon to copy a name, **+** to drop it into your scratchpad, or **Wiki →** to create a new `spark` Wiki entry with that name immediately.
+- **Name Roller:** Switch to the **Name Roller** tab to choose any of the **17 built-in linguistic profiles** (8 Fantasy/Historical, 5 Modern/Urban including **Vintage English 1886–1930**, 4 Sci-Fi/Space — backed by `104.3 KB` of compact, lazy-loaded offline SSA, 2010 Census & CC0 `dariusk/corpora` seed packs) or any **Custom Trained Culture** you created on a Faction or Location. Pick **Person**, **Place**, **Faction**, or **Vessel / Item**, optionally tweak the seed, and click **Roll 5** for a fresh batch of 5 cohesive names. Click the copy icon to copy a name, **+** to drop it into your scratchpad, or **Wiki →** to create a new `spark` Wiki entry with that name immediately.
 
 ### Essential Keyboard Shortcuts
 
@@ -113,7 +113,7 @@ You can generate rich procedural maps offline in seconds, write Wiki entries, bu
 ### Step 3: Create Your First World
 Every map, Wiki entry, timeline, and Play session belongs to a **World**. You can create your first world right on the **Atlas** welcome screen (just type a name and click **Create World & Start Mapping**), or click **New World** / **+** in the top bar (or in Wiki/Play empty states).
 - **World Name (Required):** This is all you need to get started. Creating a world automatically sets up its protected **Main Canon** timeline branch.
-- **Setting Pack (Optional — Defaults to Neutral):** Choose **Neutral**, **Fantasy / Medieval**, **Modern / Urban**, or **Sci-Fi / Space** when creating or editing a world. Setting Packs tailor your world's suggested visual skin (still overridable), initial Terrain Studio and AI Map style presets, map label wording, stamp picker order, and example placeholders—without ever hiding tools from other genres, so science-fantasy or crossover worlds can still use everything.
+- **Setting Pack (Optional — Defaults to Neutral):** Choose **Neutral**, **Fantasy / Medieval**, **Modern / Urban**, or **Sci-Fi / Space** when creating or editing a world. Setting Packs tailor your world's suggested visual skin (still overridable), initial **Procedural Map Studio** generator (*Terrain*, *City Grid*, or *Star Sector*) and AI Map style presets, map label wording, stamp picker order, and example placeholders—without ever hiding tools from other genres, so science-fantasy or crossover worlds can still use everything.
 - **Genre & Tone and Tagline (Optional):** High-level flavor (for example, *"Gaslamp noir fantasy, melancholy"*, *"Contemporary thriller"*, or *"Hard sci-fi frontier"*), tucked inside **Optional Details & Custom Calendar** when creating a new world (or visible anytime when you click **Edit** next to the world selector).
 - **World Spine (Optional):** A short 1-to-2 page cheat sheet of your world's core rules, magic/tech limits, major eras, and central conflicts. Every AI Wand and Play session receives this Spine so the AI stays faithful to your setting's bedrock rules.
 - **Art Style Prompt (Optional):** A reusable visual style line (for example, *"Painterly oil illustration, muted copper and slate palette"*) automatically prepended to portraits and rendered maps in this world.
@@ -122,31 +122,61 @@ Every map, Wiki entry, timeline, and Play session belongs to a **World**. You ca
 
 ---
 
-## 4. Where to Start & Quick "Where Do I Find That?" Guide
+## 4. Where to Start, End-to-End Workflows & Quick "Where Do I Find That?" Guide
 
-The easiest way to burn out in a worldbuilding tool is treating it like homework—trying to fill in every single field before having any fun. Instead, follow the natural rhythm World Weaver is built for: **World → Map → Stuff → History → Play → Grow.**
+The easiest way to burn out in a worldbuilding tool is treating it like homework—trying to fill in every single field before having any fun. Instead, follow the natural rhythm World Weaver is built for: **World → Map → People & History → Lore & Tension → Play → Grow.**
 
-1. **Create a bare-minimum World (30 seconds):** Give it a name so Atlas, Wiki, and Chronicle unlock with **Main Canon**.
-2. **Generate or import your first map (2 minutes):** Open **Atlas** and click **Generate Procedural Map** to build a crisp, natural landmass 100% offline with zero AI (pick a template, tweak sliders or sculpt coastlines, choose a style, and save). You can also upload an existing map image, start from a blank canvas, or use **AI Map** / **AI Render** later to paint over your map. Drop 3 to 5 pins for key places—a capital city, a mountain pass, a ruined fort.
-3. **Create lightweight Wiki stubs (5 minutes):** Link pins to new **Location** or **Faction** entries. Write two sentences in the **Index Card Summary** and leave the deep fields blank for now.
-4. **Capture messy ideas in the Notebook:** Hit `Ctrl/Cmd + /` whenever inspiration strikes, then click **Promote to Wiki** on the ideas you want to keep.
-5. **Let AI Wands fill the gaps:** Open the **Wand** in the Wiki and use **Base On…** to spin up a rival faction or local character tied to a city you already created.
-6. **Drop In and play:** Click any pin on your map, hit **Drop In**, play a scene, and click **Extract Canon** afterward to turn story moments into official Wiki entries, events, and relationships.
+### How It All Fits Together (Complete End-to-End Workflow)
+
+Once you have a map on screen, what do you actually do next? World Weaver supports two complete end-to-end loops—a **100% Offline / Zero-Key Path** and an **Optional AI-Assisted Path**—and you can mix and match them freely at any point.
+
+### Path A: Pure Offline / Zero-Key Worldbuilding (No API Key Needed)
+1. **Create Your World & Setting Pack:** Name your world and pick a **Setting Pack** (*Neutral*, *Fantasy / Medieval*, *Modern / Urban*, or *Sci-Fi / Space*) so maps, stamps, names, sparks, and history events match your genre from minute one.
+2. **Generate a Map & Drop Key Pins (Atlas):** Click **Generate Procedural Map** to open the **Procedural Map Studio** (*Terrain*, *City Grid*, or *Star Sector*), tweak sliders or sculpt coastlines, and save. Drop 3–5 pins for major cities, factions, or landmarks—and use **Crop Region** anytime you want a crisp, full-resolution nested child map of a local bay or province.
+3. **Kickstart Your Cast & History (Chronicle → Simulate History):** Open **Chronicle** and click **Simulate History**. Check **Seed starter cast if empty** (if your world is brand new), choose a span (`+10` to `+200` years) and intensity, and click **Roll History**. Review the linked causal events, character lifespans, relationship shifts, and optional Competing Truths in the **Proposal Sheet**, then click **Apply** to populate your timeline and cast in one click.
+4. **Build Bloodlines & Org Charts (Chronicle → Relations → Generate Tree):** Switch to **Relations** (or **Family & Bloodlines** / **Diplomacy Web**) and click **Generate Tree** to draft a multi-generation royal family, noble house, or 2–4 tier faction hierarchy anchored to an existing character or faction—again reviewed cleanly in the **Proposal Sheet**.
+5. **Flesh Out Your Lore (Wiki & Notebook):** Open your new **Wiki** entries and fill in 1–2 sentence **Index Card Summaries**, weave `[[Entity Name]]` wikilinks between people and places, roll cohesive names with the inline dice icon, and open **Name Style / Culture** on key Factions or Locations (paste 8–50 example names → **Train Style**) so every linked character inherits that culture's naming feel. Pull out the **Notebook** (`Ctrl/Cmd + /`) anytime to roll non-repeating **Shuffle-Bag Sparks** (with **Bind to World Canon** ON to weave your real `[[Entity Name]]` links into prompts), draw **Action/Theme** or **Desc/Focus** oracle pairs, or batch-roll names in **Name Roller**, then click **Promote Spark →** or **Wiki →**.
+6. **Add Unreliable History & Drama (Competing Truth & Gap-Spotter):** Click **Generate Perspectives** on any Wiki entry (or the eye icon on any Chronicle event) to draft offline *Objective Fact*, *Faction Propaganda*, *Regional Rumor*, and *Character Secret* claims via the **Proposal Sheet**. Then check **Chronicle → Relations → Unconnected Pairs (Gap-Spotter)** and click **Roll Tension** to turn unlinked characters and factions into asymmetric `-100..+100` rivalries, alliances, or debts.
+7. **Track Canon & Explore "What-If" Branches:** Move Wiki entries from `stub → spark → draft → canon → retired`, scrub dates in **Chronicle** to watch your **Atlas** change over time, or fork a **Timeline Branch** to test an alternate outcome without touching **Main Canon**.
+
+### Path B: Optional AI-Assisted & Live Play Workflow
+1. **Connect Your Keys (Settings):** Add a **Text / Chat Provider** key (NanoGPT, OpenRouter, OpenAI, Google Gemini, or local Ollama/LM Studio) and—if you want portraits or painted maps—an **Image Provider** (**NanoGPT** or **OpenRouter**).
+2. **Draft Prose & Subtext (Universal AI Wand):** Click **Wand** anywhere in the **Wiki** (`Create New`, `Edit Current`, or `Base On…`) to expand entries, spin up rival factions, or polish lore—always reviewing every change in the **Proposal Sheet** first.
+3. **Illustrate Characters & Maps (Art Studio & AI Render):** Click **Art** on any Wiki entry to generate portraits automatically plumbed with your world's **Art Style Prompt** and visual fields. In **Atlas**, optionally open **AI Render** to shift a procedural map or rough sketch into a painted, parchment, or illustrated style.
+4. **Step Inside Your World (Atlas → Drop In → Play Mode):** Click any pin (or linked Region) on your **Atlas** and hit **Drop In** (or open **Play → Drop In**), pick a date, mood, persona, and cast, and play a live scene. The **4D Drop-In Slicer** automatically loads your World Spine, nearby landmarks, 1-hop Index Cards, active relationships, and **Librarian Lookup** while blocking future events and unshared secrets. Use **Scene Moods**, **Swipes**, **Rewrite**, **Paths**, and **Living Memory v2** as the story unfolds.
+5. **Close the Loop (Extract Canon → Proposal Sheet):** When a scene wraps up, click **Extract Canon** in Play Mode. World Weaver proposes new characters, events, relationship shifts, and perspectives in the **Proposal Sheet**; everything you accept flows straight back into your **Wiki**, **Chronicle**, and **Atlas**.
+
+### How Every Section Connects (Cross-Section Cheat Sheet)
+
+| Starting Point | Action You Take | Where It Flows Next |
+| :--- | :--- | :--- |
+| **Atlas Pin / Region** | Link to Wiki Entry / Child Map | Opens **Wiki** entry or nested child **Atlas** map; hovering shows the Wiki Index Card summary. |
+| **Atlas Pin / Region** | Click **Drop In** | Opens **Play Mode** pre-anchored to that exact map, pin, date, and timeline branch. |
+| **Play Mode** | Click **Extract Canon** | Opens **Proposal Sheet** → commits new/edited entries, events, relations, and perspectives into **Wiki** & **Chronicle**. |
+| **Chronicle** | Drag **Scrub Date** → **Open Atlas at Date** | Filters **Atlas** pins, borders, and routes to that exact historical moment. |
+| **Chronicle** | Click **Simulate History** or **Generate Tree** | Opens **Proposal Sheet** → populates **Wiki** cast, **Chronicle** events, **Relations**, and **Perspectives**. |
+| **Wiki** | Train **Name Style / Culture** on a Faction/Location | Automatically shapes inline dice rolls on linked **Wiki** entries and appears in **Notebook → Name Roller**. |
+| **Notebook (`Ctrl/Cmd + /`)** | **Roll Spark** (**Bind to World Canon**) → **Promote Spark →** | Reads live active-branch **Wiki** entries as `[[wikilinks]]` and saves the promoted spark back into **Wiki**. |
+| **Timeline Branch** | Fork in **Chronicle → Branches** | Isolates all **Atlas**, **Wiki**, **Chronicle**, **Relations**, and **Play** edits until you review the diff and **Confirm Merge**. |
 
 ### Lost? Quick "Where Do I Find That?" Table
 
 | If You Want To… | Go Here |
 | :--- | :--- |
-| Rename your world, edit the **World Spine**, **Art Style**, or **Calendar**, or delete a world | Top bar → **Edit** next to the World dropdown |
+| Rename your world, switch **Setting Pack**, edit **World Spine / Art Style / Calendar**, or delete a world | Top bar → **Edit** next to the World dropdown |
 | Switch to or return from an alternate **"What-If" timeline** | Top bar → **Branch** dropdown (or **Chronicle → Branches**) |
 | Fork, diff, merge, archive, or delete a timeline branch | **Chronicle → Branches** button |
-| Generate an offline procedural landmass, sculpt coastlines, drop pins, nest a city map, or polish a map with AI | **Atlas** (**Generate Procedural Map** / **Terrain** / **AI Render**) |
+| Generate an offline terrain, city grid, or star sector map, crop a nested child map, or polish with AI | **Atlas** (**Generate Procedural Map** / **Studio** / **Edit Terrain · City · Sector** / **AI Render**) |
 | Change map title, parent map, map scale/units, or base image | **Atlas → Gear icon (Map Settings)** |
+| Roll offline names, non-repeating sparks, or `Action/Theme` oracle pairs from any screen | Top bar → **Notebook** (`Ctrl/Cmd + /`) |
+| Train a custom naming culture for a faction or region | **Wiki** (open any Faction or Location → **Name Style / Culture**) |
 | Set up a playable character (**Player Persona**) or import/export a `.png`/`.json` card | **Wiki** (type `Player Persona` or upload icon in sidebar) |
-| Record secrets, rumors, or competing beliefs on a Wiki entry | **Wiki → Competing Truth & Perspectives** (scroll below the entry body) |
-| Map `-100..+100` diplomacy scores, bloodlines, or brainstorm missing ties | **Chronicle → Relations** (or the **Relationships** panel inside any Wiki entry) |
-| Jump to a roleplay scene at a specific place and historical date | **Atlas** (click a pin → **Drop In**) or **Play → Drop In** |
-| Change colors, light/dark mode, text size, AI providers/keys/models, or run Cloud Sync | **Settings** |
+| Record or auto-generate secrets, rumors, or competing beliefs | **Wiki → Competing Truth & Perspectives** (**Generate Perspectives**) or eye icon on any **Chronicle** event |
+| Simulate decades of offline history with mortality & causal chains | **Chronicle → Timeline → Simulate History** |
+| Generate an offline family bloodline or org hierarchy tree | **Chronicle → Relations → Generate Tree** |
+| Map `-100..+100` diplomacy scores or brainstorm missing ties (**Roll Tension** / *Collide these*) | **Chronicle → Relations** (or the **Relationships** panel inside any Wiki entry) |
+| Jump to a roleplay scene at a specific place and historical date | **Atlas** (click a pin or Region → **Drop In**) or **Play → Drop In** |
+| Change colors, light/dark mode, text size, AI providers/keys/models, export `.ww-backup`, or run Cloud Sync | **Settings** |
 
 ---
 
@@ -175,7 +205,7 @@ Click the status pills right beneath any entry's title to move it along its life
 ### Offline Name Roller & Spark Oracle in the Wiki (Zero AI)
 You don't need an AI key to beat a blank page in the Wiki:
 - **Inline Name Roll:** While editing any Wiki entry, click the subtle dice icon inside the **Name** input to instantly roll a cohesive name tailored to your world's **Setting Pack** and entry type (`Character`/`Persona` → Person, `Location` → Place, `Faction` → Faction, `Item` → Vessel / Item). If the entry is linked to a Faction or Location with a custom trained **Name Style / Culture**, it automatically uses that culture's naming rules!
-- **Custom Culture Training ("Name Style / Culture"):** Open any **Faction** or **Location** entry and scroll to **Name Style / Culture → Configure**. Pick any of the 17 built-in linguistic profiles as its default, **or** paste 8–50 example names (one per line or comma-separated) and click **Train Style** to build an offline naming model unique to that faction or region. Preview 5 sample rolls immediately, or click **Reset to Default** anytime. Trained cultures sync and back up automatically with your world.
+- **Custom Culture Training ("Name Style / Culture"):** Open any **Faction** or **Location** entry and scroll to **Name Style / Culture → Configure**. Pick any of the **17 built-in linguistic profiles** (including **Vintage English 1886–1930**, enriched by `104.3 KB` of lazy-loaded offline SSA, 2010 Census & CC0 `dariusk/corpora` seed packs) as its default, **or** paste 8–50 example names (one per line or comma-separated) and click **Train Style** to build an offline naming model unique to that faction or region. Preview 5 sample rolls immediately, or click **Reset to Default** anytime. Trained cultures inherit automatically onto linked Wiki entries, appear in the Notebook **Name Roller**, and sync/back up with your world.
 - **Roll Offline Spark:** Click **Roll Offline Spark** on the Wiki empty state (or **Spark** next to **Wand** in the left sidebar) to generate a complete zero-AI character, location, conflict, or artifact prompt drawn from your world's persistent Shuffle-Bag deck. When your world has entries on the active branch, it automatically weaves in live `[[Entity Name]]` links and saves the result immediately as a new `spark` Wiki entry.
 
 ### Index Card Summary, Wikilinks, Hover Tooltips & Backlinks
@@ -231,9 +261,9 @@ When you launch a **Play Mode** scene, World Weaver enforces strict visibility r
 
 ---
 
-## 8. The Atlas: Procedural Terrain Studio, Stylus Drawing & Optional AI Art
+## 8. The Atlas: Procedural Map Studio, Stylus Drawing & Optional AI Art
 
-The **Atlas** lets you generate instant, high-resolution landmasses completely offline—or bring in uploaded map art, blank sketch canvases, or optional AI-painted maps—and turn them into interactive, multi-layered worlds tuned for mouse/keyboard, touchscreens, and tablet styluses.
+The **Atlas** lets you generate instant, high-resolution landmasses, city grids, or star sectors completely offline—or bring in uploaded map art, blank sketch canvases, or optional AI-painted maps—and turn them into interactive, multi-layered worlds tuned for mouse/keyboard, touchscreens, and tablet styluses.
 
 ### Offline Procedural Map Studio (Terrain, City Grid & Star Sector — Zero AI Required)
 Click **Generate Procedural Map** on an empty world, choose the **Studio** tab inside **New Map**, or click **Studio** (or **Edit Terrain / Edit City / Edit Sector** on a saved procedural map) in the Atlas header to open the full-screen **Procedural Map Studio**. Use the top-level **`Terrain` | `City Grid` | `Star Sector`** switcher to pick your generator—World Weaver automatically selects the best starting mode from your world's **Setting Pack** (*Modern* → City Grid, *Sci-Fi* → Star Sector, *Fantasy/Neutral* → Terrain), and you can switch freely anytime:
@@ -244,7 +274,7 @@ Click **Generate Procedural Map** on an empty world, choose the **Studio** tab i
   - **5 Core Terrain Sliders:** Drag **Sea Level**, **Roughness**, **Mountains**, **Moisture**, and **Rivers** (real downhill flow from high peaks to the sea) with instant live redraw.
   - **5 Built-In Offline Cartography Styles:** Switch between **Parchment & Ink**, **Biome Atlas**, **B&W Line Art**, **Topographic**, and **Tactical Blueprint**.
   - **Guided Sculpt Brushes, Hand Pan & Tablet Support:** Switch to **Sculpt Brushes** to shape the map with **Raise Land**, **Carve Water**, **Raise Peak**, and **Paint Forest**, or **Hand / Pan** to move around safely. Fine-tune brush size down to ~1 grid cell, toggle **Soft Edge / Hard Edge**, and enable **Pen only** on tablets. On desktop, right-click drag, middle-click drag, or `Space` + drag pans cleanly without leaving stray marks.
-  - **Crop & Generate Child Map:** Click **Crop Region** in the top bar and drag a rectangle over any bay, island chain, or valley, then click **Create Nested Region Map** to zoom into that sub-region at full detail as a linked child map.
+  - **Nested / Cropped Child Regions:** Why create a cropped child region instead of just zooming in on your world map? Because zooming deep into a continent image eventually gets blurry, whereas a **Cropped Child Region** re-evaluates the exact same underlying geography at full `2048px` detail for crisp local bays, islands, and valleys—linked cleanly to the parent map via breadcrumbs. Click **Crop Region** in the top bar, drag a rectangle over the area you want, and click **Create Nested Region Map** (if you change your mind before saving, **Restore Parent** returns you to your unsaved parent draft without losing work). To prevent a child map's coastlines from drifting out of sync with its parent, global terrain controls (template, seed, and terrain sliders) start locked (**Locked to match parent map**), while **Cartography Style** and **Title** stay freely editable. If you intentionally want to reshape the child region independently, click **Unlock Terrain** (*Detached from parent terrain*)—and click **Re-lock** anytime to protect it again.
 - **City Grid Mode (Modern / Urban):**
   - **4 Urban Templates:** **Coastal City** (waterfront bay), **River City** (winding river with bridges), **Grid Metro** (dense inland grid & ring roads), and **Island City** (harbor & island districts linked by bridges).
   - **5 Sliders:** **Density**, **Grid Regularity** (strict grid vs. organic curved streets), **Waterfront**, **Green Space** (parks & plazas), and **Highways** (arterials & ring roads).
@@ -307,7 +337,9 @@ Atlas locks neatly to your viewport height so the bottom drawing dock never scro
 - **Tablet & Stylus:** Use a two-finger pinch to zoom and pan (if the first finger accidentally places a stray point at the start of a pinch, Atlas automatically reverts it). On any drawing or pin tool, **tap and hold briefly (~320ms)** with one finger to pan until you lift. Turn on **Pen only** in the style strip so your stylus draws while single-finger touch always pans cleanly without leaving stray marks.
 
 ### Optional AI Art Polish & Map Generation ("AI Render")
-If you want to paint over a procedural terrain map or rough sketch—or generate a base map from a text description—click **AI Map** on an empty world, choose the **AI Map** tab in **New Map**, or click **AI Render** in the Atlas header. You can switch cleanly between two modes (when viewing an existing map):
+If you want to paint over a procedural map or rough sketch—or generate a base map from a text description—click **AI Map** on an empty world, choose the **AI Map** tab in **New Map**, or click **AI Render** in the Atlas header. You can switch cleanly between two modes (when viewing an existing map).
+
+> **Honest Cartography Tip:** For realistic, topographic, or crisp navigable geography, World Weaver's offline **Procedural Map Studio** often beats Img2Img AI (which can hallucinate extra islands or soften coastlines). **AI Render** shines most when you want a bold artistic **style shift**—such as turning a procedural base into a hand-painted fantasy illustration or vintage parchment plate.
 
 **10 Top-Down Map Style Presets (Available in Both Modes):**
 - *World Default Style*, *2D Tolkien Parchment / Ink*, *Hand-Drawn Atlas*, *Painted Fantasy*, *Black & White Line Art* (strict monochrome ink with no color washes), *Medieval Political Map* (clean kingdom borders & muted heraldic fills), *Modern / Contemporary Map* (vector streets, roads, parks, and water), *Realistic Top-Down Terrain* (satellite-style elevation & biomes), *Post-Apocalyptic Survey* (weathered wasteland/ruined zones), and *Tactical Blueprint / Sci-Fi* (slate & cyan contour grid).
@@ -316,7 +348,7 @@ If you want to paint over a procedural terrain map or rough sketch—or generate
 - Checked by default in both modes. When enabled, World Weaver omits **both** your map title and your world name and uses clean flat-cartography phrasing—preventing models from baking unwanted title banners or garbled lettering onto the map so your real interactive Atlas pins handle naming crisply. Uncheck it only if you explicitly want baked-in lettering.
 
 **Mode 1: Render Sketch / Polish Procedural Map (Img2Img)**
-1. Start from any saved **Procedural Terrain** map or rough sketch. Make sure the layers you want included have their default visibility enabled (hiding every layer excludes all strokes and pins cleanly). Optionally select strokes in **Browse** mode to give them descriptive labels (like `"Dragonspine Mountains"` or `"King's Road"`).
+1. Start from any saved **Procedural Map Studio** map or rough sketch. Make sure the layers you want included have their default visibility enabled (hiding every layer excludes all strokes and pins cleanly). Optionally select strokes in **Browse** mode to give them descriptive labels (like `"Dragonspine Mountains"` or `"King's Road"`).
 2. Open **AI Render** (defaults to **Render Sketch (Img2Img)** whenever your map has a base image or strokes). World Weaver flattens your base map and visible strokes into a reference image (rulers are excluded) and translates visible stroke labels, layer names, and pin positions into a structured **Cartography Prompt**.
 3. Optionally check **Include subtle pin guide dots on sketch** to draw tiny unlabeled dots at visible pin positions so tight renders keep settlements and landmarks aligned with your pins.
 4. Pick a **Map Style Preset**, **Sketch Adherence** (*Tight to sketch*, *Balanced*, or *Creative polish*), and an **Img2Img**-compatible **Image Model**, then click **Render Sketch**.
@@ -327,9 +359,10 @@ If you want to paint over a procedural terrain map or rough sketch—or generate
 3. Pick **any** text-to-image model from your configured **NanoGPT** or **OpenRouter** catalog (no `Img2Img` restriction applies in From Scratch mode; paid models still ask confirmation).
 4. Optionally add **Extra Direction** or edit the prompt directly (**Reset prompt** restores the auto-built version), then click **Generate Map**.
 
-**Fullscreen Inspection & Non-Destructive Saving:**
-- Click the generated preview image to open a **Fullscreen Pan/Zoom Lightbox** so you can inspect coastlines and details up close before saving.
-- Your original map and sketch are never overwritten. Once satisfied, optionally tweak the **Title** and click **Create as New Map** (creates a sibling map) or **Apply as Base Image** (keeps your old background safely in the Map Library while swapping the current map's background).
+**Fullscreen Inspection, Draft Persistence & Non-Destructive Saving:**
+- **Fullscreen Pan/Zoom Lightbox & Before/After Compare:** Click the generated preview image, click the **Reference Sketch (Current Canvas)** thumbnail, or click **Compare** / **Inspect** to open a full-screen pan/zoom lightbox. When both a reference sketch and an AI render exist, switch freely between **AI Render**, **Original**, and **Side-by-Side** tabs to inspect coastlines and details up close before saving.
+- **Unsaved Draft Persistence:** If you close **AI Render** to double-check a pin or note and reopen it for the same map, your unsaved AI render and settings are still waiting for you. Click **Discard** anytime to clear the unsaved preview and start fresh.
+- **Non-Destructive Saving:** Your original map and sketch are never overwritten. Once satisfied, optionally tweak the **Title** and click **Create as New Map** (creates a sibling map) or **Apply as Base Image** (keeps your old background safely in the Map Library while swapping the current map's background).
 
 ---
 

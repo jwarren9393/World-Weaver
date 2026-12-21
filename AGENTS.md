@@ -15,7 +15,8 @@ npm run build     # tsc --noEmit && vite build (+ PWA service worker)
 npm run dev       # Vite dev server (http://localhost:5173)
 npm run preview   # Production preview (+ /nano-gpt proxy)
 npx wrangler deploy # Deploy dist/ to Cloudflare Workers Static Assets (run npm run build first)
-npm run build:seeds # Rebuild compact offline SSA & 2010 Census name seed packs from gitignored data-seeds/
+npm run build:seeds # Rebuild compact offline SSA, 2010 Census & CC0 dariusk/corpora seed packs from gitignored data-seeds/
+npm run docs:pdf    # Regenerate docs/USER_GUIDE.pdf from docs/USER_GUIDE.md
 npm run deploy:sync # Deploy optional Two-Lane R2 Sync Worker (worker/)
 ```
 > **PowerShell note:** Use `;` instead of `&&` when chaining commands, and quote `@`-scoped package names (`'@sqlite.org/sqlite-wasm'`).

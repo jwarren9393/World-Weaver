@@ -62,7 +62,13 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 ├── PROJECT_REFERENCE.md             # This technical encyclopedia
 ├── docs/
 │   ├── CURRENT_STATUS.md            # Active phase & next-phase kickoff
-│   └── ROADMAP.md                   # Phased checklist (Phases 0–5 + Audits A–C)
+│   ├── ROADMAP.md                   # Phased checklist (Phases 0–6 + Audits A–C)
+│   ├── USER_GUIDE.md                # Plain-English Complete User Guide & Tutorial (canonical)
+│   └── USER_GUIDE.pdf               # Printable PDF User Guide (generated via npm run docs:pdf)
+├── scripts/
+│   ├── build-seed-packs.mjs         # Builds compact offline SSA/Census/corpora JSON packs from gitignored data-seeds/
+│   └── build-user-guide-pdf.mjs     # Generates docs/USER_GUIDE.pdf from docs/USER_GUIDE.md
+├── data-seeds/                      # (gitignored) Raw SSA, 2010 Census & CC0 dariusk/corpora source dumps
 ├── public/icons/                    # icon.svg, icon-192.png, icon-512.png
 ├── src/
 │   ├── index.css                    # Tailwind v4 + CSS variable defaults + slim scrollbars
@@ -83,18 +89,18 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   ├── modules/                     # Sealed-room domain modules (barrels ready)
 │   │   ├── worlds/                  # World CRUD, WorldContext, WorldModal, Main Canon branch auto-creation
 │   │   ├── entities/                # WikiPage (inline Name Roller, linked-culture lookup & Roll Offline Spark), templates, wikilinks, FTS5 SearchModal, ArtGeneratorModal, ArtHistoryModal
-│   │   ├── generators/              # Sealed-room offline procedural kit: prng.ts (Mulberry32), markov.ts (order-2 Markov + phonotactics), nameProfiles.ts (17 profiles incl. vintage-en + lazy SSA/Census seed loaders), customCultureStore.ts (app_kv custom_name_profile:*), NameStylePanel.tsx, names.ts, sparks.ts, tensions.ts, data/*.json (lazy-loaded incl. ssa-vintage-en, ssa-modern-en, census-surnames)
+│   │   ├── generators/              # Sealed-room offline procedural kit: prng.ts, markov.ts, nameProfiles.ts (17 profiles incl. vintage-en), customCultureStore.ts, NameStylePanel.tsx, names.ts, sparks.ts, shuffleBag.ts, oracleDecks.ts, competingTruth.ts, tensions.ts, historySim.ts, lineageGen.ts, corporaPacks.ts, data/*.json (10 lazy-loaded packs: fantasy/modern/scifi + 7 SSA/Census/corpora packs = 104.3 KB)
 │   │   ├── wands/                   # Universal AI Wand (Create / Edit / Base On)
 │   │   ├── knowledge/               # Competing Truth & Perspectives (objective/faction/region/character)
-│   │   ├── atlas/                   # Interactive maps, Offline Procedural Terrain Studio, zoom-tiered pins/labels, Wiki-linked Region Cards, 24 vector stamps, quick layer peeling, MapModal, PinPopover, RegionCardPopover, RenderSketchModal
-│   │   ├── timeline/                # ChroniclePage, Eras, Events, BranchManagerModal (Fork/Diff/Merge/Archive)
-│   │   ├── relations/               # DiplomacyWeb, FamilyTreeView, EntityRelationsPanel, Gap-Spotter
+│   │   ├── atlas/                   # Interactive maps, Offline Procedural Map Studio (Terrain, City Grid & Star Sector), zoom-tiered pins/labels, Wiki-linked Region Cards, 24 vector stamps, quick layer peeling, MapModal, PinPopover, RegionCardPopover, RenderSketchModal
+│   │   ├── timeline/                # ChroniclePage, Eras, Events, SimulateHistoryModal, BranchManagerModal (Fork/Diff/Merge/Archive)
+│   │   ├── relations/               # DiplomacyWeb, FamilyTreeView, EntityRelationsPanel, GenerateLineageModal, Gap-Spotter
 │   │   ├── dropin/                  # 4D Drop-In Slicer, context scaling, 1-hop Zoom Lens, Librarian retrieval
 │   │   ├── play/                    # PlayPage, DropInModal, streaming, swipes, Rewrite, Paths, Proposal applier
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer (Scratchpad + Spark Oracle + Name Roller), ProposalSheet
 ├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
-└── tests/                           # Vitest suites (38 files, 165 tests)
+└── tests/                           # Vitest suites (38 files, 170 tests)
 ```
 
 ---
@@ -300,7 +306,7 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 35 files, 146 tests
+npm test          # Vitest: 38 files, 170 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 
@@ -319,6 +325,7 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/entities.wikilinks.test.ts` | `[[wikilink]]` parsing, FTS5 prefix query sanitization, world art style + visual field prompt assembly |
 | `tests/wands.test.ts` | Universal AI Wand prompt construction & fenced JSON → `ProposalItem[]` parsing |
 | `tests/worlds.calendar.test.ts` | Custom calendar JSON parsing & malformed fallback |
+| `tests/worlds.settingPacks.test.ts` | Setting Packs (`neutral`, `fantasy`, `modern`, `scifi`) defaults, `app_kv` `world_setting_pack:<worldId>` round-trip & cleanup, and 24-stamp priority ordering |
 | `tests/ai.imageModels.test.ts` | NanoGPT `subscription: { included }` + `cost` map + `supportsImageToImage` normalization and `generateImage` img2img payload |
 | `tests/atlas.geometry.test.ts` | Stroke point serialization/simplification, SVG paths, aspect-ratio ruler distance, breadcrumbs/cycle guard, era/layer visibility, viewport zoom |
 | `tests/atlas.repository.test.ts` | Atomic map + 4 default layers creation, nested child maps, pin/stroke CRUD, deletion cascades, and `searchAtlas` (`node:sqlite`) |
@@ -330,7 +337,9 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/relations.test.ts` | Score clamping, sentiment mapping, circular layout, Gap-Spotter, asymmetric two-way relationships, and branch CoW isolation (`node:sqlite`) |
 | `tests/generators.offline.test.ts` | Offline Procedural Worldbuilding Kit: 4 Setting Packs × 4 Name categories (distinct, zero leaks, deterministic seeds, entityType mapping), Tracery-style Spark Oracle grammar & modifiers (`.a`, `.capitalize`, `.s`) across 4 packs × 4 hooks, and Gap-Spotter Roll Tension valid categories, interpolated notes, faction diplomacy promotion, and clamped asymmetric `-100..+100` scores |
 | `tests/generators.markov.test.ts` | Order-2 Markov & Phonetic Conlang Name Engine: determinism across seeds, all 17 built-in linguistic profiles × 4 categories (zero leaks/`NaN`/`undefined`), tiny-corpus order-1 fallback, `app_kv` mock round-trip (`custom_name_profile:*`, no `ww_secret_`), linked-culture resolution, and phonotactic rejection of `aaa`/`xxxx` runs & `minLen`/`maxLen` clamping |
-| `tests/generators.seedPacks.test.ts` | Offline SSA & 2010 Census seed packs: clean lazy-load of `ssa-vintage-en.json`, `ssa-modern-en.json`, and `census-surnames.json`, alpha-only Title Case & `McDonald` casing, zero ALL-CAPS Census leftovers or duplicates, `vintage-en` profile registration (17 total), enrichment of `contemporary-en` / `vintage-en` / `corporate-clean` / `street-gritty`, and deterministic seeded output |
+| `tests/generators.oracleAndTruth.test.ts` | Context-Aware Shuffle-Bag Spark Oracle & Competing Truth: deck exhaustion/reshuffle/persistence/reset (`oracle_bag_state:<worldId>`), standalone & canon-bound `[[Entity Name]]` sparks, sparse-world fallback, branch isolation, `Action/Theme` & `Descriptor/Focus` oracle pairs, and entity/event Competing Truth `ProposalItem[]` generation |
+| `tests/generators.historyAndLineage.test.ts` | Causal History Simulator & Stateful Bloodline / Org Tree Generator: deterministic seeded simulation, mortality (`birth_order`/`death_order`/`is_deceased`) & causal ordering invariants, clamped asymmetric score shifts, starter cast seeding, bloodline temporal sanity & `bloodlineFlag` constraints, org hierarchy tiers, and `node:sqlite` branch isolation |
+| `tests/generators.seedPacks.test.ts` | Offline SSA, 2010 Census & CC0 `dariusk/corpora` seed packs: clean lazy-load of `ssa-vintage-en.json`, `ssa-modern-en.json`, `census-surnames.json`, and all 4 `corpora-*.json` packs (`corpora-names`, `corpora-world`, `corpora-items`, `corpora-oracle`), alpha-only Title Case & `McDonald` casing, zero blanks/duplicates/`#` leaks, `vintage-en` profile registration (17 total), and deterministic enriched profile/spark/oracle output |
 | `tests/dropin.scoping.test.ts` | Temporal boundaries, strict secret/perspective gating, branch cutoff + 1-hop neighborhood slicing, prompt budget, and Librarian FTS fallback (`node:sqlite`) |
 | `tests/memory.service.test.ts` | Living Memory sliding-window folding, JSON parsing/caps, `living_memory_states` upsert, and `canon_proposals` lifecycle (`node:sqlite`) |
 | `tests/play.repository.test.ts` | Play session CRUD + `app_kv` cleanup, swipes, `forkPlaySessionAtMessage`, 4D prompt building, and `applyPlayProposals` (`node:sqlite`) |
