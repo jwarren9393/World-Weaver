@@ -53,11 +53,15 @@ Your worlds stay privately on your device, there is no World Weaver account, and
 ### Chronicle & Branching (Timelines & Relationships)
 - **Eras & parallel tracks:** Organize history into colored Eras and parallel event tracks, then scrub any date to filter the Atlas and see the world as it stood in that moment.
 - **Copy-on-write timeline branches:** Fork `Main Canon` into alternate timelines to explore "what if" scenarios. Branch edits and deletions never touch `Main Canon` until you review the diff and explicitly merge—or archive the branch.
-- **Diplomacy Web, Family Trees & Gap-Spotter:** Map asymmetric `-100..+100` faction and personal feelings, trace bloodlines (`bio`, `half`, `adopted`, `spouse`), and use the Gap-Spotter (plus optional AI *"Collide these"* drafting) to turn unlinked characters into real connections.
+- **Diplomacy Web, Family Trees & Gap-Spotter:** Map asymmetric `-100..+100` faction and personal feelings, trace bloodlines (`bio`, `half`, `adopted`, `spouse`), and use the Gap-Spotter's offline **Roll Tension** button (matched to your world's Setting Pack) or optional AI *"Collide these"* drafting to turn unlinked characters into real connections.
 
-### Wiki & Competing Perspectives
+### Wiki, Offline Generators & Competing Perspectives
 
 - **9-type Wiki with instant search:** Track characters, personas, locations, factions, items, species, religions, concepts, and stubs through `stub → spark → draft → canon → retired`.
+- **Offline Procedural Worldbuilding Kit (zero AI, zero API key):** Genre-matched to your world's active Setting Pack (`Neutral`, `Fantasy`, `Modern`, `Sci-Fi`):
+  - **Name Generator:** Roll cohesive names right inside the Wiki **Name** field (auto-matched to entry type) or open the **Name Roller** tab in the Slide-Over Notebook (`Ctrl/Cmd + /`) to roll batches of 5 names with 1-click Copy, add to Scratchpad, or send straight to Wiki.
+  - **Offline Spark Oracle:** Roll Tracery-style character, location, conflict, or artifact prompts from the **Wiki** (**Roll Offline Spark** / **Spark**) or the **Notebook** (**Roll Spark** + **Promote Spark →**).
+  - **Gap-Spotter "Roll Tension":** Instantly pre-fill asymmetric relationship drafts in **Chronicle → Relations** with genre-authentic hooks and scores.
 - **`[[wikilink]]` auto-linking:** Link entries naturally as you write, with hover previews, automatic backlinks, 1-click stub creation, and universal FTS5 search (`Ctrl/Cmd + K`).
 - **Competing Perspectives:** Record objective facts alongside what a specific faction, region, or character believes—tagged as `fact`, `belief`, `rumor`, `propaganda`, or `secret`—so unreliable narrators and hidden plots stay intact.
 - **SillyTavern / Anima Cards:** Import and export `.json` and `.png` Character & Persona cards with embedded metadata and portraits.
@@ -76,7 +80,7 @@ Your worlds stay privately on your device, there is no World Weaver account, and
 ### Appearance & Atmosphere
 
 - **5 literary skins in Light & Dark:** Switch between `Parchment` (default), `Ink`, `Slate`, `Crimson`, and `Forest`, plus adjustable UI scale and reading font size.
-- **Slide-over Notebook (`Ctrl/Cmd + /`):** Jot down quick sparks from any screen and promote a note straight into a Wiki concept with one click.
+- **Slide-over Notebook (`Ctrl/Cmd + /`):** Jot down quick sparks from any screen, roll offline genre-matched **Spark Oracle** prompts, switch to the **Name Roller** tab for batches of 5 names, and promote notes or names straight into Wiki entries with one click.
 
 ## Your Data & Optional Two-Lane Cloud Sync
 

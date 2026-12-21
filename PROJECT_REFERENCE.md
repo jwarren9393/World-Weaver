@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-21 · **Version:** 0.9.0 · **Active Phase:** Procedural Modern City & Sci-Fi Star-Sector Generators (`proceduralCity.ts`, `proceduralSector.ts`, discriminated `map_terrain_recipe:<mapId>` union, Setting Pack defaults) · **Tests:** 136 passing (33 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-21 · **Version:** 0.9.1 · **Active Phase:** Offline Procedural Worldbuilding Kit (`src/modules/generators/`: genre-aware Name Generator, Tracery-style Spark Oracle, Gap-Spotter Roll Tension) · **Tests:** 142 passing (34 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -82,7 +82,8 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   └── backup/                  # Portable .ww-backup ZIP archive (manifest + ledger + OPFS media + SHA-256 checks)
 │   ├── modules/                     # Sealed-room domain modules (barrels ready)
 │   │   ├── worlds/                  # World CRUD, WorldContext, WorldModal, Main Canon branch auto-creation
-│   │   ├── entities/                # WikiPage, templates, wikilinks, FTS5 SearchModal, ArtGeneratorModal, ArtHistoryModal
+│   │   ├── entities/                # WikiPage (inline Name Roller & Roll Offline Spark), templates, wikilinks, FTS5 SearchModal, ArtGeneratorModal, ArtHistoryModal
+│   │   ├── generators/              # Sealed-room offline procedural kit: prng.ts (Mulberry32), names.ts, sparks.ts (Tracery grammar), tensions.ts (Gap-Spotter)
 │   │   ├── wands/                   # Universal AI Wand (Create / Edit / Base On)
 │   │   ├── knowledge/               # Competing Truth & Perspectives (objective/faction/region/character)
 │   │   ├── atlas/                   # Interactive maps, Offline Procedural Terrain Studio, zoom-tiered pins/labels, Wiki-linked Region Cards, 24 vector stamps, quick layer peeling, MapModal, PinPopover, RegionCardPopover, RenderSketchModal
@@ -91,9 +92,9 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   ├── dropin/                  # 4D Drop-In Slicer, context scaling, 1-hop Zoom Lens, Librarian retrieval
 │   │   ├── play/                    # PlayPage, DropInModal, streaming, swipes, Rewrite, Paths, Proposal applier
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
-│   └── shared/                      # Button, Card, Badge, NotebookDrawer, ProposalSheet
+│   └── shared/                      # Button, Card, Badge, NotebookDrawer (Scratchpad + Spark Oracle + Name Roller), ProposalSheet
 ├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
-└── tests/                           # Vitest suites (32 files, 128 tests)
+└── tests/                           # Vitest suites (34 files, 142 tests)
 ```
 
 ---
@@ -299,7 +300,7 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 32 files, 128 tests
+npm test          # Vitest: 34 files, 142 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 
@@ -327,6 +328,7 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/atlas.phaseB.test.ts` | Zoom tier visibility thresholds & override, `app_kv` `map_overlay_meta:<mapId>` save/load/delete/cleanup & CoW fallback, invalid JSON sanitization, all 24 stamp definitions & 3 label typography presets, Region-to-Wiki linking & `formatEntitySummary()` (`node:sqlite`) |
 | `tests/branches.isolation.test.ts` | Multi-level branch lineage cutoffs, entity/FTS5/backlink/spatial/era/event/perspective CoW isolation, `Main Canon` protection, branch discard, diff, and atomic merge (`node:sqlite`) |
 | `tests/relations.test.ts` | Score clamping, sentiment mapping, circular layout, Gap-Spotter, asymmetric two-way relationships, and branch CoW isolation (`node:sqlite`) |
+| `tests/generators.offline.test.ts` | Offline Procedural Worldbuilding Kit: 4 Setting Packs × 4 Name categories (distinct, zero leaks, deterministic seeds, entityType mapping), Tracery-style Spark Oracle grammar & modifiers (`.a`, `.capitalize`, `.s`) across 4 packs × 4 hooks, and Gap-Spotter Roll Tension valid categories, interpolated notes, faction diplomacy promotion, and clamped asymmetric `-100..+100` scores |
 | `tests/dropin.scoping.test.ts` | Temporal boundaries, strict secret/perspective gating, branch cutoff + 1-hop neighborhood slicing, prompt budget, and Librarian FTS fallback (`node:sqlite`) |
 | `tests/memory.service.test.ts` | Living Memory sliding-window folding, JSON parsing/caps, `living_memory_states` upsert, and `canon_proposals` lifecycle (`node:sqlite`) |
 | `tests/play.repository.test.ts` | Play session CRUD + `app_kv` cleanup, swipes, `forkPlaySessionAtMessage`, 4D prompt building, and `applyPlayProposals` (`node:sqlite`) |

@@ -36,7 +36,14 @@ type ChronicleTab = 'timeline' | 'relations';
 export function ChroniclePage(): React.JSX.Element {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { activeWorld, branches, activeBranch, selectBranch, refreshBranches } = useWorld();
+  const {
+    activeWorld,
+    branches,
+    activeBranch,
+    activeSettingPack,
+    selectBranch,
+    refreshBranches,
+  } = useWorld();
 
   const [tab, setTab] = useState<ChronicleTab>(() =>
     searchParams.get('tab') === 'relations' ? 'relations' : 'timeline',
@@ -307,6 +314,7 @@ export function ChroniclePage(): React.JSX.Element {
           worldName={activeWorld.name}
           worldSpine={activeWorld.worldSpine}
           branchId={activeBranch.id}
+          settingPackId={activeSettingPack.id}
           entities={entities.map((e) => ({
             id: e.id,
             overridesEntityId: e.overridesEntityId,

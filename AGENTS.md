@@ -3,7 +3,7 @@
 > **Owner profile:** Non-technical creative director. Keep all user-facing explanations in plain, jargon-free English. Keep all technical plumbing, schemas, and invariants detailed in `PROJECT_REFERENCE.md` for the external Gemini Checkpoint Agent.
 
 ## Active Phase Pointer
-- **Current Status:** Version `0.9.0` — **Procedural Modern City & Sci-Fi Star-Sector Generators** (100% offline zero-AI generators + `Terrain | City Grid | Star Sector` Studio switcher + discriminated `map_terrain_recipe:<mapId>` union), **Atlas & Terrain Studio Bugfix Pass**, **Procedural Terrain Studio Overhaul**, **Setting Packs & 24 Atlas Stamps**, **Atlas Overhaul Phases A & B**, **Phase 5 Complete**, and **Phase 6 Rounds 1 & 2** complete; **33 Vitest files / 136 tests passing**. Map-aware AI Lenses remain open in `docs/ROADMAP.md`.
+- **Current Status:** Version `0.9.1` — **Offline Procedural Worldbuilding Kit** (100% offline genre-aware Name Generator, Tracery-style Spark Oracle, and Gap-Spotter Roll Tension in `src/modules/generators/`), **Procedural Modern City & Sci-Fi Star-Sector Generators**, **Atlas & Terrain Studio Bugfix Pass**, **Procedural Terrain Studio Overhaul**, **Setting Packs & 24 Atlas Stamps**, **Atlas Overhaul Phases A & B**, **Phase 5 Complete**, and **Phase 6 Rounds 1 & 2** complete; **34 Vitest files / 142 tests passing**. Map-aware AI Lenses remain open in `docs/ROADMAP.md`.
 - **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)
 - See [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) for the exact next-phase kickoff checklist and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full phased roadmap.
 

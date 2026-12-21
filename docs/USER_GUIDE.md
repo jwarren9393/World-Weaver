@@ -1,6 +1,6 @@
 # World Weaver — Complete User Guide & Tutorial
 
-> **Version:** 0.8.3 · **Last updated:** 2026-12-21 · **Live App:** [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/)  
+> **Version:** 0.9.1 · **Last updated:** 2026-12-21 · **Live App:** [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/)  
 > **Work in Progress:** World Weaver is actively under development. Its core tools—interactive maps (including the 100% offline **Procedural Terrain Studio** plus optional AI map polish), timelines and branching, the Wiki, competing perspectives, AI Wands, Drop-In Play, portable `.ww-backup` exports, and optional Cloud Sync—are up and running today. A few planned features (such as map-aware AI lenses) are still on the roadmap and screens continue to be refined.
 
 > **A plain-English handbook for building living worlds, generating and illustrating interactive maps, branching timelines, and playing inside your own lore.**  
@@ -72,10 +72,10 @@ Press `Ctrl/Cmd + K` (or tap **Search** in the top bar) to search your active wo
 - Searches both **Atlas** (maps and pins—clicking jumps directly to that map and centers on that pin) and **Wiki** (entry names, aliases, tags, summaries, and lore bodies).
 - **Instant Stub Creation:** If nothing matches what you typed, click **Create Stub "..."** right inside the search window to create a new Wiki stub with that name and jump straight to it.
 
-### Slide-Over Notebook (`Ctrl/Cmd + /`)
-Press `Ctrl/Cmd + /` (or tap **Notebook** in the top bar) to pull out a quick scratchpad from the right side of the screen without losing your place:
-- Saves automatically as you type (`Saving…` → `Saved`).
-- When an idea is ready to become part of your world, click **Promote to Wiki**. World Weaver creates a new **Concept / Lore** entry (at the `spark` stage) using the first line as the title and the rest as the summary/body, then opens it in the Wiki.
+### Slide-Over Notebook (`Ctrl/Cmd + /`) — Scratchpad, Spark Oracle & Name Roller
+Press `Ctrl/Cmd + /` (or tap **Notebook** in the top bar) to pull out your quick offline studio from the right side of the screen without losing your place:
+- **Scratchpad & Sparks:** Saves automatically as you type (`Saving…` → `Saved`). Pick a category (**Any Spark**, **Character Hook**, **Location Hook**, **Conflict / Rumor**, or **Artifact / Lead**) and click **Roll Spark** to append an instant, zero-AI writing prompt matched to your world's active **Setting Pack** (*Neutral*, *Fantasy*, *Modern*, or *Sci-Fi*). Click **Promote Spark →** to turn the latest spark directly into a Wiki entry at the `spark` stage, or click **Promote to Wiki** to promote the full scratchpad.
+- **Name Roller:** Switch to the **Name Roller** tab to pick **Person**, **Place**, **Faction**, or **Vessel / Item**, optionally tweak the seed, and click **Roll 5** for a fresh batch of 5 genre-matched names. Click the copy icon to copy a name, **+** to drop it into your scratchpad, or **Wiki →** to create a new `spark` Wiki entry with that name immediately.
 
 ### Essential Keyboard Shortcuts
 
@@ -171,6 +171,11 @@ Click the status pills right beneath any entry's title to move it along its life
 - `stub` (quick placeholder) → `spark` (rough idea) → `draft` (work in progress) → `canon` (established lore) → `retired` (archived/historical).
 - Use the left sidebar to **Filter entries…** by text, click a type chip (`All`, `character`, `persona`, `location`, etc.), or filter by **Status** stage.
 - When viewing a forked timeline branch, entries display **Modified in this branch** or **Branch-only** badges so you always know what differs from Main Canon.
+
+### Offline Name Roller & Spark Oracle in the Wiki (Zero AI)
+You don't need an AI key to beat a blank page in the Wiki:
+- **Inline Name Roll:** While editing any Wiki entry, click the subtle dice icon inside the **Name** input to instantly roll a genre-matched name tailored to your world's **Setting Pack** and the entry's type (`Character`/`Persona` → Person, `Location` → Place, `Faction` → Faction, `Item` → Vessel / Item).
+- **Roll Offline Spark:** Click **Roll Offline Spark** on the Wiki empty state (or **Spark** next to **Wand** in the left sidebar) to generate a complete zero-AI character, location, conflict, or artifact prompt and save it immediately as a new `spark` Wiki entry.
 
 ### Index Card Summary, Wikilinks, Hover Tooltips & Backlinks
 - **Index Card Summary:** Write 1 to 2 crisp sentences here. World Weaver uses this summary for hover tooltips and feeds it to Play Mode's AI context so it stays fast and focused without bloating prompts.
@@ -349,7 +354,7 @@ Switch to **Relations** inside Chronicle (or use the **Relationships** panel dir
 - **Asymmetric Sentiment (`-100` to `+100`):** Every relationship tracks two separate directional scores: **A → B** and **B → A**. That way, a faction's `+70` trust toward a secret traitor who holds `-80` hostility in return shows up clearly. Solid and dashed curved edges on the interactive Diplomacy Web reflect each direction's sentiment. Click (or focus with keyboard and press `Enter`/`Space`) any node on the graph to highlight only its connections.
 - **Categories & Date Bounds:** Tag relationships as **Diplomacy**, **Family & Bloodline**, **Organization / Guild** (used by Play Mode to figure out which faction perspectives a character knows!), or **Personal**, with optional **Valid From / Valid To** date orders and notes.
 - **Family & Bloodlines:** Family links support **Biological** (`bio`), **Half-blood** (`half`), **Adopted** (`adopted`), and **Spouse / Marriage** (`spouse`) tags, organized into *Marriages & Unions* and *Lineage & Kinship* sections.
-- **Gap-Spotter & "Collide these":** Below the graph, **Unconnected Pairs (Gap-Spotter)** highlights characters and factions with no recorded connection yet. Click **Connect** to link them manually, or click **Collide these** to let AI draft a creative dynamic, score, and role—opening directly in the Relationship editor so you can tweak or discard it before saving.
+- **Gap-Spotter, "Roll Tension" & "Collide these":** Below the graph, **Unconnected Pairs (Gap-Spotter)** highlights characters and factions with no recorded connection yet. Click **Connect** to link them manually, click **Roll Tension** to roll an instant 100% offline dramatic hook matched to your world's Setting Pack (with pre-filled category, role, asymmetric `-100..+100` scores, and notes you can freely edit before saving), or click **Collide these** to let AI draft a custom dynamic.
 
 ---
 

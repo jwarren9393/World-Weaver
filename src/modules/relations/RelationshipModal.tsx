@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, X } from 'lucide-react';
+import { Dices, Sparkles, X } from 'lucide-react';
 import { Badge, Button } from '../../shared';
 import { scoreToSentiment } from './graph';
 import {
@@ -24,6 +24,7 @@ export interface RelationshipDraft {
   validToOrder: number | null;
   notes: string;
   isAiDraft?: boolean;
+  isOfflineDraft?: boolean;
 }
 
 export interface RelationshipModalProps {
@@ -216,6 +217,13 @@ export function RelationshipModal({
             <div className="flex items-center gap-2 rounded-xl border border-[var(--ww-accent)]/40 bg-[var(--ww-accent)]/10 px-3.5 py-2 text-xs text-[var(--ww-text)]">
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--ww-accent)]" />
               <span>AI Draft — review and adjust before saving to this timeline.</span>
+            </div>
+          )}
+
+          {initialDraft?.isOfflineDraft && !editing && (
+            <div className="flex items-center gap-2 rounded-xl border border-[var(--ww-accent)]/40 bg-[var(--ww-accent)]/10 px-3.5 py-2 text-xs text-[var(--ww-text)]">
+              <Dices className="h-3.5 w-3.5 shrink-0 text-[var(--ww-accent)]" />
+              <span>Offline Tension Roll — tweak any field or score before saving to this timeline.</span>
             </div>
           )}
 

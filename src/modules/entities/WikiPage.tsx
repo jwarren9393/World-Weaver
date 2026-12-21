@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom';
 import {
   BookOpen,
+  Dices,
   Download,
   Globe,
   History,
@@ -21,6 +22,13 @@ import {
 } from '../../core/cards';
 import { mediaStore } from '../../core/media';
 import { Badge, Button, Card, ProposalSheet, type ProposalItem } from '../../shared';
+import {
+  entityTypeToNameCategory,
+  generateName,
+  generateSpark,
+  NAME_CATEGORY_LABELS,
+  SPARK_CATEGORY_LABELS,
+} from '../generators';
 import { PerspectivesPanel } from '../knowledge';
 import { EntityRelationsPanel } from '../relations';
 import { WandModal, type EntityTypeOption, type WandMode } from '../wands';
@@ -263,6 +271,27 @@ export function WikiPage(): React.JSX.Element {
     await refreshEntities();
     selectEntity(created.id);
     setIsEditing(true);
+  };
+
+  const handleRollOfflineSpark = async () => {
+    if (!activeWorld || !activeBranch) return;
+    const spark = generateSpark(activeSettingPack.id);
+    const created = await createEntity({
+      worldId: activeWorld.id,
+      branchId: activeBranch.id,
+      entityType: spark.entityType,
+      name: spark.title,
+      status: 'spark',
+      summary: spark.body.slice(0, 200),
+      body: spark.body,
+      tags: ['spark', activeSettingPack.id],
+    });
+    await refreshEntities();
+    selectEntity(created.id);
+    setNotice(
+      `Rolled offline ${activeSettingPack.shortLabel} ${SPARK_CATEGORY_LABELS[spark.category].toLowerCase()}.`,
+    );
+    window.setTimeout(() => setNotice(null), 3000);
   };
 
   const handleSaveEdit = async () => {
@@ -544,6 +573,14 @@ export function WikiPage(): React.JSX.Element {
             <Button
               size="sm"
               variant="secondary"
+              onClick={() => void handleRollOfflineSpark()}
+              title={`Roll an offline ${activeSettingPack.shortLabel} Spark prompt (zero AI)`}
+            >
+              <Dices className="h-4 w-4 text-[var(--ww-accent)]" /> Spark
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
               onClick={() => {
                 setWandInitialMode('create');
                 setWandOpen(true);
@@ -686,6 +723,9 @@ export function WikiPage(): React.JSX.Element {
                 </Button>
                 <Button variant="secondary" onClick={() => void handleCreateNew('location')}>
                   <Plus className="h-4 w-4" /> New Location
+                </Button>
+                <Button variant="secondary" onClick={() => void handleRollOfflineSpark()}>
+                  <Dices className="h-4 w-4 text-[var(--ww-accent)]" /> Roll Offline Spark
                 </Button>
                 <Button
                   variant="secondary"
@@ -842,12 +882,26 @@ export function WikiPage(): React.JSX.Element {
                         <label className="mb-1 block text-xs font-medium text-[var(--ww-text-muted)]">
                           Name
                         </label>
-                        <input
-                          type="text"
-                          value={draftName}
-                          onChange={(e) => setDraftName(e.target.value)}
-                          className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-3.5 py-2 text-sm text-[var(--ww-text)]"
-                        />
+                        <div className="relative">
+                          <input
+                            type="text"
+                            value={draftName}
+                            onChange={(e) => setDraftName(e.target.value)}
+                            className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] py-2 pl-3.5 pr-10 text-sm text-[var(--ww-text)]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const category = entityTypeToNameCategory(draftType);
+                              setDraftName(generateName(activeSettingPack.id, category));
+                            }}
+                            title={`Roll offline ${activeSettingPack.shortLabel} ${NAME_CATEGORY_LABELS[entityTypeToNameCategory(draftType)]} name`}
+                            aria-label="Roll offline name"
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[var(--ww-text-muted)] transition-colors hover:bg-[var(--ww-surface)] hover:text-[var(--ww-accent)] cursor-pointer"
+                          >
+                            <Dices className="h-4 w-4" />
+                          </button>
+                        </div>
                       </div>
                       <div>
                         <label className="mb-1 block text-xs font-medium text-[var(--ww-text-muted)]">

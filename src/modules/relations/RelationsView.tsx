@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { GitFork, Plus, Sparkles } from 'lucide-react';
+import { Dices, GitFork, Plus, Sparkles } from 'lucide-react';
 import { nanoGptClient } from '../../core/ai';
 import { Badge, Button, Card } from '../../shared';
+import { generateTension } from '../generators';
+import type { SettingPackId } from '../worlds';
 import { DiplomacyWeb } from './DiplomacyWeb';
 import { FamilyTreeView } from './FamilyTreeView';
 import { findRelationshipGaps } from './graph';
@@ -28,6 +30,7 @@ export interface RelationsViewProps {
   worldName: string;
   worldSpine: string;
   branchId: string;
+  settingPackId?: SettingPackId;
   entities: readonly RelationEntitySummary[];
   onNavigateEntity?: (entityId: string) => void;
 }
@@ -43,6 +46,7 @@ export function RelationsView({
   worldName,
   worldSpine,
   branchId,
+  settingPackId = 'neutral',
   entities,
   onNavigateEntity,
 }: RelationsViewProps): React.JSX.Element {
@@ -103,6 +107,32 @@ export function RelationsView({
   const handleDelete = async (relId: string) => {
     await deleteRelationship(relId, branchId);
     await refresh();
+  };
+
+  const handleRollTension = (gap: RelationshipGap) => {
+    setCollideError(null);
+    const rolled = generateTension({
+      packId: settingPackId,
+      entityAName: gap.entityA.name,
+      entityBName: gap.entityB.name,
+      entityAType: gap.entityA.entityType,
+      entityBType: gap.entityB.entityType,
+    });
+    setEditing(null);
+    setDraft({
+      sourceEntityId: canonicalId(gap.entityA),
+      targetEntityId: canonicalId(gap.entityB),
+      category: rolled.category,
+      label: rolled.label,
+      sourceToTargetScore: rolled.sourceToTargetScore,
+      targetToSourceScore: rolled.targetToSourceScore,
+      bloodlineFlag: null,
+      validFromOrder: null,
+      validToOrder: null,
+      notes: rolled.notes,
+      isOfflineDraft: true,
+    });
+    setModalOpen(true);
   };
 
   const handleCollide = async (gap: RelationshipGap) => {
@@ -281,7 +311,7 @@ export function RelationsView({
                 Unconnected Pairs (Gap-Spotter)
               </h3>
               <p className="text-xs text-[var(--ww-text-muted)]">
-                Factions and characters with no recorded link yet. Connect them manually or ask AI to suggest a dynamic.
+                Factions and characters with no recorded link yet. Connect them manually, roll an offline tension, or ask AI to suggest a dynamic.
               </p>
             </div>
           </div>
@@ -338,6 +368,15 @@ export function RelationsView({
                       }}
                     >
                       Connect
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => handleRollTension(gap)}
+                      title="Roll an offline dramatic relationship tension (zero AI)"
+                    >
+                      <Dices className="h-3.5 w-3.5 text-[var(--ww-accent)]" />
+                      Roll Tension
                     </Button>
                     <Button
                       size="sm"

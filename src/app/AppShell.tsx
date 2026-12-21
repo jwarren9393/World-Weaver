@@ -27,8 +27,9 @@ import {
 } from '../core/sync';
 import { searchAtlas } from '../modules/atlas';
 import { createEntity, SearchModal } from '../modules/entities';
+import { nameCategoryToEntityType, type NameCategory } from '../modules/generators';
 import { useWorld, WorldModal, type WorldRecord } from '../modules/worlds';
-import { Badge, Button, NotebookDrawer } from '../shared';
+import { Badge, Button, NotebookDrawer, type PromoteToWikiOptions } from '../shared';
 import { useDb } from './DbContext';
 
 interface NavItem {
@@ -62,6 +63,7 @@ export function AppShell(): React.JSX.Element {
     branches,
     activeWorld,
     activeBranch,
+    activeSettingPack,
     selectWorld,
     selectBranch,
     createWorld,
@@ -109,7 +111,7 @@ export function AppShell(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const handlePromoteToWiki = async (content: string) => {
+  const handlePromoteToWiki = async (content: string, options?: PromoteToWikiOptions) => {
     if (!activeWorld || !activeBranch) {
       setEditingWorld(null);
       setWorldModalOpen(true);
@@ -119,15 +121,33 @@ export function AppShell(): React.JSX.Element {
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean);
-    const title = (lines[0] ?? 'Notebook Spark').slice(0, 80);
+    const title = (options?.title ?? lines[0] ?? 'Notebook Spark').slice(0, 80);
+    const summarySource = options?.title ? content : lines.slice(1).join(' ');
     const created = await createEntity({
       worldId: activeWorld.id,
       branchId: activeBranch.id,
-      entityType: 'concept',
+      entityType: options?.entityType ?? 'concept',
       status: 'spark',
       name: title,
-      summary: lines.slice(1).join(' ').slice(0, 200),
+      summary: summarySource.slice(0, 200),
       body: content,
+    });
+    setNotebookOpen(false);
+    navigate(`/wiki?entity=${created.id}`);
+  };
+
+  const handleSendNameToWiki = async (name: string, category: NameCategory) => {
+    if (!activeWorld || !activeBranch) {
+      setEditingWorld(null);
+      setWorldModalOpen(true);
+      return;
+    }
+    const created = await createEntity({
+      worldId: activeWorld.id,
+      branchId: activeBranch.id,
+      entityType: nameCategoryToEntityType(category),
+      status: 'spark',
+      name,
     });
     setNotebookOpen(false);
     navigate(`/wiki?entity=${created.id}`);
@@ -460,7 +480,9 @@ export function AppShell(): React.JSX.Element {
       <NotebookDrawer
         open={notebookOpen}
         onClose={() => setNotebookOpen(false)}
+        settingPackId={activeSettingPack.id}
         onPromoteToWiki={handlePromoteToWiki}
+        onSendNameToWiki={handleSendNameToWiki}
       />
 
       <SearchModal
