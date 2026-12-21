@@ -1,7 +1,7 @@
 # World Weaver — Complete User Guide & Tutorial
 
-> **Version:** 0.7.2 · **Last updated:** 2026-12-20  
-> **Work in Progress:** World Weaver is actively under development. Its core tools—interactive maps (including From-Scratch AI base map generation and Sketch-to-Map), timelines and branching, the Wiki, competing perspectives, AI Wands, Drop-In Play, and optional Cloud Sync—are up and running today. A few planned features (such as portable `.ww-backup` export files and map-aware AI lenses) are still on the roadmap and screens continue to be refined.
+> **Version:** 0.7.3 · **Last updated:** 2026-12-20  
+> **Work in Progress:** World Weaver is actively under development. Its core tools—interactive maps (including From-Scratch AI base map generation and Sketch-to-Map), timelines and branching, the Wiki, competing perspectives, AI Wands, Drop-In Play, portable `.ww-backup` exports, and optional Cloud Sync—are up and running today. A few planned features (such as map-aware AI lenses) are still on the roadmap and screens continue to be refined.
 
 > **A plain-English handbook for building living worlds, generating and illustrating interactive maps, branching timelines, and playing inside your own lore.**  
 > **Platform:** Offline-First Web App & Installable App (Desktop, Tablet & Phone) · **AI Backends:** Bring-Your-Own Key (NanoGPT, OpenRouter, OpenAI, Google Gemini, or Custom)
@@ -92,7 +92,7 @@ Press `Ctrl/Cmd + /` (or tap **Notebook** in the top bar) to pull out a quick sc
 
 ## 3. First-Time Setup (5-Minute Quick Start)
 
-> **Before You Start — No Account Required:** You do **not** need a Cloudflare account, GitHub account, or developer tools to use or install World Weaver. Opening the app URL loads World Weaver privately in your own browser; your worlds, maps, lore, and API keys stay strictly on your device—nobody else can see them. Optional **Cloud Sync** (Cloudflare R2) is only for moving data across your own devices later. **Avoid Incognito / Private mode** if you want to keep what you build, because closing a private window or clearing browser site data erases local worlds (portable `.ww-backup` export files are still on the roadmap).
+> **Before You Start — No Account Required:** You do **not** need a Cloudflare account, GitHub account, or developer tools to use or install World Weaver. Opening the app URL loads World Weaver privately in your own browser; your worlds, maps, lore, and API keys stay strictly on your device—nobody else can see them. Optional **Cloud Sync** (Cloudflare R2) is only for moving data across your own devices later. **Avoid Incognito / Private mode** if you want to keep what you build, because closing a private window or clearing browser site data erases local worlds—save a portable `.ww-backup` file anytime from **Settings** to keep a safe offline copy.
 
 You can sketch maps, write Wiki entries, build timelines, and map relationships completely offline with no API key. Taking five minutes to configure your look, AI provider, and first world unlocks everything.
 
@@ -368,7 +368,14 @@ Open **Context & Memory** in the Play header to inspect the right-hand drawer (s
 Your worlds are stored directly on your device in a real local database inside your browser's private file storage (no external account or server required), while map images, portraits, and thumbnails are saved once by content hash so duplicates never waste space.
 - Under **Settings → Storage & Database Safety**, you can inspect your database status, **Browser Persistent Storage** status (click **Request** if not yet `persisted` so the browser treats your data as protected), **Auto-Wipe Protection** (World Weaver never wipes or falls back to a temporary empty database if a startup hiccup happens), and stored media file count.
 - **Multi-Tab Lock:** To stop two browser tabs from corrupting your database at the same time, only one tab can edit at once. A second tab displays **Open in another tab** and unlocks as soon as you close the first tab and click **Retry**.
-- **Important Reminder:** Avoid **Incognito / Private mode** if you want to keep what you build. Because data lives in your browser's site storage on your device (and portable `.ww-backup` export files are still on the roadmap), clearing your browser's site data for World Weaver will erase local worlds—set up optional **Cloud Sync** first if you plan to clear browser storage or switch devices.
+- **Important Reminder:** Avoid **Incognito / Private mode** if you want to keep what you build. Because data lives in your browser's site storage on your device, clearing your browser's site data for World Weaver will erase local worlds—download a **`.ww-backup` file** below (or set up optional **Cloud Sync**) before clearing browser storage or switching devices.
+
+### Portable Local Backup (`.ww-backup`)
+Under **Settings → Storage & Database Safety**, you can save or restore a single offline backup file with no cloud account needed:
+1. Click **Export Backup (.ww-backup)** to download `world-weaver-YYYY-MM-DD.ww-backup` containing all of your worlds, timeline branches, Wiki entries, maps, play sessions, Notebook draft, and local artwork/thumbnails.
+2. To restore on another device (or after clearing browser storage), click **Import Backup (.ww-backup)** and pick your `.ww-backup` (or `.zip`) file.
+3. World Weaver validates the archive first and shows a summary preview (creation date, world/entry/map/media counts, and file size) before changing anything. Click **Confirm Restore** to replace local worlds on this device, or **Cancel** to back out.
+4. **What Stays Private on Each Device:** AI provider API keys, sync tokens/passphrases, and appearance/font sizes are never placed inside `.ww-backup` files and are left untouched when you restore.
 
 ### Optional Two-Lane Cloud Sync (Cloudflare R2)
 If you want to move worlds between your desktop, tablet, and phone, you can connect your own self-hosted Cloudflare R2 sync worker under **Settings → Cloud Sync (Cloudflare R2)**:

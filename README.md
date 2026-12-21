@@ -74,7 +74,7 @@ Your worlds stay privately on your device, there is no World Weaver account, and
 
 ## Your Data & Optional Two-Lane Cloud Sync
 
-- **Local-first storage:** Everything lives on your device in SQLite WASM (`opfs-sahpool`) and OPFS (`/media/`), with persistent storage requested on boot and a multi-tab lock so two open tabs never collide.
+- **Local-first storage & portable backups (`.ww-backup`):** Everything lives on your device in SQLite WASM (`opfs-sahpool`) and OPFS (`/media/`), with persistent storage requested on boot and a multi-tab lock so two open tabs never collide. Export or restore a single offline `.ww-backup` file (containing your worlds, branches, wiki, maps, play sessions, and local artwork/thumbnails) anytime under **Settings → Storage & Database Safety**.
 - **Optional Two-Lane Cloudflare R2 Sync:** Want to move between desktop, tablet, and phone? Deploy the included Cloudflare Worker + R2 bucket (`worker/`) for strictly **manual** Pull / Push sync:
   - **Lane 1 (`world_ledger_v1.json`):** Syncs your worlds, branches, wiki, maps, timelines, relationships, and play sessions with ETag conflict checks (so two devices never silently overwrite each other) and optional AES-256-GCM passphrase encryption.
   - **Lane 2 (`media/<sha256>.<ext>`):** Syncs maps, portraits, generated art, and thumbnails separately by content hash, uploading or downloading only files that are new or missing locally.
@@ -116,7 +116,7 @@ Open your local or deployed World Weaver URL in Chrome, Edge, or Safari and choo
 | Routing & Icons | React Router 7, Lucide React |
 | Offline & Storage | Vite PWA (Workbox), `@sqlite.org/sqlite-wasm` (`opfs-sahpool` + FTS5), OPFS media store |
 | Hosting & Sync (Optional) | Cloudflare Workers Static Assets + Cloudflare R2 Two-Lane Sync Worker |
-| Testing | Vitest 5 (`npm test` — 107 tests) |
+| Testing | Vitest 5 (`npm test` — 110 tests) |
 
 ### CLI Commands
 
@@ -140,5 +140,5 @@ Open your local or deployed World Weaver URL in Chrome, Edge, or Safari and choo
 ## Honest Scope
 
 - World Weaver is built for **narrative & lore**—it intentionally excludes RPG stat sheets, dice rollers, inventories, economies, and long-form book manuscript editors.
-- Portable `.ww-backup` file export/restore, native OpenAI/Gemini image adapters, and map-aware AI lenses are planned on the roadmap and not yet implemented.
-- Clearing your browser's site data for World Weaver's origin wipes local storage—set up Two-Lane R2 Sync (or keep your own backups once available) before clearing browser data.
+- Native OpenAI/Gemini image adapters and map-aware AI lenses are planned on the roadmap and not yet implemented.
+- Clearing your browser's site data for World Weaver's origin wipes local storage—export a `.ww-backup` file (or set up optional Two-Lane R2 Sync) before clearing browser data.

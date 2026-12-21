@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-20 · **Version:** 0.7.2 · **Active Phase:** Atlas Map Generation Overhaul Complete (From-Scratch + Sketch-to-Map Polish) · **Tests:** 107 passing (28 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-20 · **Version:** 0.7.3 · **Active Phase:** Phase 5 Complete (Portable `.ww-backup` Export/Import + Two-Lane R2 Sync) · **Tests:** 110 passing (29 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -35,6 +35,7 @@
 | **Styling** | `tailwindcss`, `@tailwindcss/vite` | `^4.3.5` |
 | **PWA** | `vite-plugin-pwa` (`registerType: 'prompt'`, Workbox) | `^2.0.0` |
 | **Database** | `@sqlite.org/sqlite-wasm` (`opfs-sahpool` VFS + FTS5) | `^3.55.0-build1` |
+| **Backups** | `fflate` (pure-JS ZIP archive for `.ww-backup`) | `^0.8.4` |
 | **Tests** | `vitest` (Node environment + `node:sqlite` for schema tests) | `^5.1.2` |
 
 ---
@@ -77,7 +78,8 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   ├── ai/                      # Multi-provider text & image routing (NanoGPT, OpenRouter, OpenAI, Gemini, Custom), SSE parser, device-local settings
 │   │   ├── theme/                   # 5 literary skins (Light/Dark), scale/font persistence
 │   │   ├── cards/                   # SillyTavern/Anima JSON & PNG tEXt ('chara') import/export
-│   │   └── sync/                    # Two-Lane R2 SyncClient, ledger snapshot, AES-256-GCM crypto, settings
+│   │   ├── sync/                    # Two-Lane R2 SyncClient, ledger snapshot, AES-256-GCM crypto, settings
+│   │   └── backup/                  # Portable .ww-backup ZIP archive (manifest + ledger + OPFS media + SHA-256 checks)
 │   ├── modules/                     # Sealed-room domain modules (barrels ready)
 │   │   ├── worlds/                  # World CRUD, WorldContext, WorldModal, Main Canon branch auto-creation
 │   │   ├── entities/                # WikiPage, templates, wikilinks, FTS5 SearchModal, ArtGeneratorModal, ArtHistoryModal
@@ -91,7 +93,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer, ProposalSheet
 ├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
-└── tests/                           # Vitest suites (28 files, 107 tests)
+└── tests/                           # Vitest suites (29 files, 110 tests)
 ```
 
 ---
@@ -263,14 +265,17 @@ All 19 tables in `src/core/db/schema.ts`:
   - **Worker (`worker/sync-worker.js`, `worker/wrangler.toml`, `worker/deploy-sync.mjs`):** Constant-time Bearer auth (`SYNC_TOKEN`), CORS via gitignored `worker/allowed-origins.local`, Lane 1 (`GET /ping`, `GET /sync`, `PUT /sync` with `If-Match`/`If-None-Match: *` ETag preconditions), and Lane 2 (`GET /media`, `HEAD/GET/PUT /media/<sha256>.<ext>`).
   - **Lane 1 (`world_ledger_v1.json`):** `exportWorldLedger()` & atomic `restoreWorldLedger()` (`PRAGMA defer_foreign_keys = ON`, topological self-FK ordering, all 17 synced tables including v2 branch overrides/tombstones, `entities_fts` rebuild). Optional AES-256-GCM passphrase encryption (`PBKDF2-SHA256`, 250,000 iterations).
   - **Lane 2 (`media/<sha256>.<ext>`):** `SyncClient.push()` uploads only blobs missing from `GET /media`; `SyncClient.pull()` downloads only blobs missing locally, verifies SHA-256, restores to exact `opfs_path` (including `_thumb.webp`) via `mediaStore.putAtPath()`, and marks `r2_synced = 1`.
-  - **Excluded from sync:** `localStorage` secrets (`ww_secret_*`), NanoGPT API key, sync token/passphrase, and UI/reading font sizes (`isExcludedKvKey`).
+  - **Portable Local Backup (`.ww-backup`, `src/core/backup/`, `SettingsPage.tsx`):**
+  - Pure-JS ZIP archive via `fflate@^0.8.4` containing `manifest.json` (`format: 'ww_backup_v1'`, `createdAt`, `appVersion`, `schemaVersion`, counts), `ledger.json` (exact `exportWorldLedger()` output covering all 17 synced tables + v2 overrides/tombstones, with `entities_fts` rebuilt on restore), and `media/<filename>` raw OPFS blobs (including `_thumb.webp`, stored at compression level `0`).
+  - `exportBackupArchive()` downloads `world-weaver-YYYY-MM-DD.ww-backup`; `inspectBackupArchive()` validates ZIP integrity, manifest format, schema version, `ledger.json`, and rejects path-traversal entries (`..`, leading `/`, `\`, null bytes) before touching local data; `restoreBackupArchive()` verifies SHA-256 against `media_assets.id` before writing OPFS files and calling `restoreWorldLedger()` atomically (`PRAGMA defer_foreign_keys = ON`).
+  - Strictly excludes `localStorage` secrets (`ww_secret_*`), AI provider API keys, sync token/passphrase, and per-device UI/reading font sizes (and preserves any excluded `app_kv` keys on restore).
 
 ---
 
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 28 files, 107 tests
+npm test          # Vitest: 29 files, 110 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 
@@ -301,6 +306,7 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/sync.crypto.test.ts` | AES-256-GCM ledger encryption/decryption, `PASSPHRASE_REQUIRED`/`DECRYPT_FAILED`, tamper detection, and 200 KB payload round-trip |
 | `tests/sync.snapshot.test.ts` | Multi-branch ledger export/restore, v2 CoW overrides/tombstones, `entities_fts` rebuild, `app_kv` secret/UI exclusion, and atomic FK rollback (`node:sqlite`) |
 | `tests/sync.client.test.ts` | Two-device Push/Pull integration against `worker/sync-worker.js`, Lane 2 media/thumb sync, ETag `412` conflict + `force`, encrypted pull safety, and Worker auth/validation (`node:sqlite`) |
+| `tests/backup.archive.test.ts` | `.ww-backup` ZIP export/inspect/restore round-trip with multi-branch overrides/tombstones, `entities_fts` rebuild, binary media + `_thumb.webp`, secret/UI exclusion, malformed/path-traversal rejection, and SHA-256 tamper detection (`node:sqlite`) |
 | `tests/auditA.invariants.test.ts` | Audit A regression suite: grandchild branch merge isolation, `deleteBranch` re-parenting, `deleteMapLayer` branch guard, CoW partial-patch preservation, backlinks/FTS, Wand/Play omitted-field preservation, Living Memory parse/delete guards, Drop-In Slicer tombstone/override scoping, fail-closed `acquireTabLock`, OPFS path/abort guards, `deleteWorld` media cleanup, v1 snapshot restore, and Worker SHA-256 check |
 | `tests/auditB.uxAndBoundaries.test.ts` | Audit B regression suite: inclusive date-range/era boundary queries, extreme aspect-ratio stylus normalization & distance accuracy, 150-node graph layout & gap-spotter perf, and forked branch isolation |
 | `tests/auditC.endToEnd.test.ts` | Audit C end-to-end 4D lifecycle (`createWorld` → map/pin/stroke → `forkBranch` → `assembleDropInContext` → `Play` + `Living Memory` + `applyPlayProposals` → encrypted `SyncClient` push/pull + FTS5) & secret/UI preference exclusion from SQLite/sync |

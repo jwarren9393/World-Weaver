@@ -1,12 +1,18 @@
 # World Weaver — Current Status
 
 **Last updated:** 2026-12-20  
-**Active Milestone:** Version `0.7.2` — **Atlas Map Generation Overhaul** (From-Scratch + Sketch-to-Map Polish) & Phase 6 Rounds 1 & 2 Complete · Open: **`.ww-backup` local export/restore** & Map-aware AI Lenses  
+**Active Milestone:** Version `0.7.3` — **Phase 5 Complete** (Portable `.ww-backup` Export/Import + Two-Lane R2 Sync) · Open: **Map-aware AI Lenses** (Phase 2)  
 **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)  
 **Hosting & Deploy:** Cloudflare Workers Static Assets (`wrangler.toml` serving `dist/` with SPA fallback; build command `npm run build`, deploy `npx wrangler deploy`) + optional `world-weaver-sync` R2 Worker (`worker/wrangler.toml`, deploy `npm run deploy:sync`)  
-**Verification:** `npm test` — **28 files, 107 tests passing** · `npm run typecheck` — **passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
+**Verification:** `npm test` — **29 files, 110 tests passing** · `npm run typecheck` — **passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
 
-## What Was Just Completed (Atlas Map Generation Overhaul — v0.7.2)
+## What Was Just Completed (Portable `.ww-backup` Export & Import — v0.7.3)
+- **Sealed-Room Backup Module (`src/core/backup/`):** Added pure-JS ZIP archive support via `fflate@^0.8.4` (`manifest.json` with `format: 'ww_backup_v1'`, `ledger.json` reusing `exportWorldLedger()`, and `media/<filename>` raw OPFS blobs including `_thumb.webp` stored at level `0`).
+- **Safety & Integrity Guards:** `inspectBackupArchive()` validates ZIP integrity, manifest format, schema version, `ledger.json`, and rejects path-traversal entries (`..`, leading `/`, `\`, null bytes) before modifying local data. `restoreBackupArchive()` verifies SHA-256 against `media_assets.id` before writing OPFS files and calling `restoreWorldLedger()` atomically (`PRAGMA defer_foreign_keys = ON`, `entities_fts` rebuild). Secrets (`ww_secret_*`), API keys, sync credentials, and UI/font sizes are strictly excluded.
+- **Settings UI (`src/app/SettingsPage.tsx`):** Added **Portable Local Backup (.ww-backup)** under **Storage & Database Safety** with **Export Backup (.ww-backup)**, **Import Backup (.ww-backup)** preview/confirmation panel (counts, created date, archive size, replacement warning, **Confirm Restore** / **Cancel**), progress/status messaging, and `WorldProvider` refresh after restore.
+- **Tests:** Added `tests/backup.archive.test.ts` (3 tests), bringing the suite to **29 files, 110 tests passing**.
+
+## Previously Completed (Atlas Map Generation Overhaul — v0.7.2)
 - **From-Scratch Base Map Generation (`src/modules/atlas/sketchRender.ts`, `RenderSketchModal.tsx`, `MapModal.tsx`, `AtlasPage.tsx`):** Added **From Scratch (Text-to-Image)** mode alongside **Render Sketch (Img2Img)** with `buildBaseMapPrompt()` (geography description, scale selector: World / Continent / Region / City / Site, orientation matching, world art style, genre/tone), reachable from the empty-state **Generate Base Map** button, `MapModal`'s new **Generate** tab, or the header **Generate / Render** button (which defaults to Sketch mode when non-ruler strokes exist or Scratch mode on blank maps). From-scratch requests skip sketch flattening, omit `imageDataUrl`/`strength`/Img2Img parameters, and open the full text-to-image catalog on NanoGPT and OpenRouter (retaining `subscriptionOnly`, `imageProvider === 'none'`, and paid-model confirmation).
 - **Expanded Map Style Presets (`MAP_STYLE_PRESETS`):** Expanded from 5 to **10 flat top-down presets**: *World Default Style*, *2D Tolkien Parchment / Ink*, *Hand-Drawn Atlas*, *Painted Fantasy*, *Black & White Line Art*, *Medieval Political Map*, *Modern / Contemporary Map*, *Realistic Top-Down Terrain*, *Post-Apocalyptic Survey*, and *Tactical Blueprint / Sci-Fi*.
 - **Text-Free / No Labels Toggle (default ON):** Added `textFree` (default `true`) to both `buildSketchMapPrompt()` and `buildBaseMapPrompt()`, omitting `titled "${mapTitle}"` and appending an explicit unlabeled-cartography instruction so interactive Atlas pins handle naming cleanly.
@@ -70,9 +76,8 @@
 - **Phase 1 (`src/modules/worlds/`, `entities/`, `knowledge/`, `wands/`, `core/cards/`):** Worlds, 9-type Wiki with `[[wikilink]]` & FTS5, Competing Perspectives, Universal AI Wand + `ProposalSheet`, NanoGPT Image Gen, and SillyTavern/Anima JSON & PNG cards.
 
 ## Planned Next
-- Phase 6 Rounds 1 & 2 are complete. Optional native OpenAI/Gemini image adapters can be plugged into `ImageProviderAdapter` later without touching UI callers.
-- Remaining roadmap items: `.ww-backup` local export/restore (Phase 5) and Map-aware AI Lenses (Phase 2).
+- Phase 5 (Two-Lane R2 Sync & Portable `.ww-backup` Export/Import) and Phase 6 Rounds 1 & 2 are complete. Optional native OpenAI/Gemini image adapters can be plugged into `ImageProviderAdapter` later without touching UI callers.
+- Remaining roadmap item: Map-aware AI Lenses (Phase 2).
 
-## Known Limits & Remaining Phase 5 Items
-- `.ww-backup` local export/restore remains open in Phase 5.
+## Known Limits & Remaining Roadmap Items
 - Map-aware AI Lenses remain deferred from Phase 2.

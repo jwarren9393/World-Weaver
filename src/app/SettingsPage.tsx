@@ -1,11 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   CheckCircle2,
   Cloud,
   CloudDownload,
   CloudUpload,
   Database,
+  Download,
   Eye,
   EyeOff,
   Image as ImageIcon,
@@ -16,6 +18,7 @@ import {
   Sparkles,
   Sun,
   Moon,
+  Upload,
 } from 'lucide-react';
 import {
   clearProviderApiKey,
@@ -39,6 +42,15 @@ import {
   type NanoGptSettings,
   type TextProviderId,
 } from '../core/ai';
+import {
+  exportBackupArchive,
+  formatBackupBytes,
+  inspectBackupArchive,
+  restoreBackupArchive,
+  triggerBackupDownload,
+  type BackupInspection,
+  type BackupProgress,
+} from '../core/backup';
 import { dbClient } from '../core/db';
 import { mediaStore } from '../core/media';
 import {
@@ -102,6 +114,18 @@ export function SettingsPage(): React.JSX.Element {
   const [imageModelsError, setImageModelsError] = useState<string | null>(null);
 
   const [opfsMediaCount, setOpfsMediaCount] = useState<number | null>(null);
+
+  // Portable Local Backup (.ww-backup) state
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [backupBusy, setBackupBusy] = useState<'export' | 'inspect' | 'restore' | null>(null);
+  const [backupProgress, setBackupProgress] = useState<BackupProgress | null>(null);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const [pendingBackup, setPendingBackup] = useState<{
+    bytes: Uint8Array;
+    fileName: string;
+    inspection: BackupInspection;
+  } | null>(null);
 
   // Cloud Sync (Two-Lane R2) state
   const [syncSettings, setSyncSettings] = useState<SyncSettings>(() => getSyncSettings());
@@ -369,6 +393,76 @@ export function SettingsPage(): React.JSX.Element {
     } finally {
       setSyncBusy(null);
       setSyncProgress(null);
+    }
+  };
+
+  const handleExportBackup = async () => {
+    setBackupBusy('export');
+    setBackupError(null);
+    setBackupNotice(null);
+    setBackupProgress(null);
+    try {
+      const result = await exportBackupArchive({
+        onProgress: (p) => setBackupProgress(p),
+      });
+      triggerBackupDownload(result.bytes, result.filename);
+      const missingNote =
+        result.missingMedia > 0 ? ` (${result.missingMedia} missing local media skipped)` : '';
+      setBackupNotice(
+        `Exported ${result.filename} · ${formatBackupBytes(result.bytes.byteLength)} · ${result.manifest.worldCount} world(s), ${result.manifest.entityCount} entries, ${result.manifest.mapCount} maps, ${result.manifest.mediaCount} media files${missingNote}.`,
+      );
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBackupBusy(null);
+      setBackupProgress(null);
+    }
+  };
+
+  const handleSelectBackupFile = async (file: File | null) => {
+    if (!file) return;
+    setBackupBusy('inspect');
+    setBackupError(null);
+    setBackupNotice(null);
+    setPendingBackup(null);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const inspection = inspectBackupArchive(bytes);
+      setPendingBackup({
+        bytes,
+        fileName: file.name,
+        inspection,
+      });
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBackupBusy(null);
+      if (backupFileInputRef.current) {
+        backupFileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleConfirmRestoreBackup = async () => {
+    if (!pendingBackup) return;
+    setBackupBusy('restore');
+    setBackupError(null);
+    setBackupNotice(null);
+    try {
+      const result = await restoreBackupArchive(pendingBackup.bytes, {
+        onProgress: (p) => setBackupProgress(p),
+      });
+      await refreshWorlds();
+      refreshMediaCounts();
+      setPendingBackup(null);
+      setBackupNotice(
+        `Restored backup · ${result.manifest.worldCount} world(s), ${result.manifest.entityCount} entries, ${result.manifest.mapCount} maps, ${result.restoredMedia} media files restored. API keys, sync credentials, and appearance settings were left untouched.`,
+      );
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBackupBusy(null);
+      setBackupProgress(null);
     }
   };
 
@@ -1270,6 +1364,109 @@ export function SettingsPage(): React.JSX.Element {
             </Button>
           </div>
         )}
+
+        {/* Portable Local Backup (.ww-backup) */}
+        <div className="space-y-3 border-t border-[var(--ww-border)] pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Archive className="h-4 w-4 text-[var(--ww-accent)]" />
+              <span className="text-sm font-medium">Portable Local Backup (.ww-backup)</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={dbState.status !== 'ready' || backupBusy !== null}
+                onClick={() => void handleExportBackup()}
+              >
+                <Download className="h-3.5 w-3.5" />
+                {backupBusy === 'export' ? 'Exporting…' : 'Export Backup (.ww-backup)'}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={dbState.status !== 'ready' || backupBusy !== null}
+                onClick={() => backupFileInputRef.current?.click()}
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {backupBusy === 'inspect' ? 'Reading…' : 'Import Backup (.ww-backup)'}
+              </Button>
+              <input
+                ref={backupFileInputRef}
+                type="file"
+                accept=".ww-backup,.zip,application/zip,application/octet-stream"
+                aria-label="Import backup archive"
+                className="hidden"
+                onChange={(e) => void handleSelectBackupFile(e.target.files?.[0] ?? null)}
+              />
+            </div>
+          </div>
+
+          <p className="text-xs text-[var(--ww-text-muted)]">
+            Saves a single offline file containing your worlds, timeline branches, wiki, maps, play sessions, and local artwork/thumbnails. API keys, sync credentials, and theme/font sizes are excluded and stay strictly on each device.
+          </p>
+
+          {backupProgress && (
+            <p className="rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3 py-2 text-xs text-[var(--ww-accent)]">
+              {backupProgress.message}
+            </p>
+          )}
+
+          {backupNotice && (
+            <p className="rounded-lg border border-[var(--ww-success)]/40 bg-[var(--ww-success)]/10 px-3 py-2 text-xs text-[var(--ww-success)]">
+              {backupNotice}
+            </p>
+          )}
+
+          {backupError && (
+            <p className="rounded-lg border border-[var(--ww-danger)]/40 bg-[var(--ww-danger)]/10 px-3 py-2 text-xs text-[var(--ww-danger)]">
+              {backupError}
+            </p>
+          )}
+
+          {pendingBackup && (
+            <div className="space-y-3 rounded-xl border border-[var(--ww-warning)]/50 bg-[var(--ww-warning)]/10 p-3.5 text-xs">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ww-warning)]" />
+                <div className="space-y-1">
+                  <p className="font-medium text-[var(--ww-text)]">
+                    Ready to restore <span className="font-semibold">{pendingBackup.fileName}</span> (
+                    {formatBackupBytes(pendingBackup.inspection.fileSize)})
+                  </p>
+                  <p className="text-[var(--ww-text-muted)]">
+                    Created {new Date(pendingBackup.inspection.manifest.createdAt).toLocaleString()} ·{' '}
+                    Schema v{pendingBackup.inspection.manifest.schemaVersion} ·{' '}
+                    {pendingBackup.inspection.manifest.worldCount} world(s),{' '}
+                    {pendingBackup.inspection.manifest.entityCount} entries,{' '}
+                    {pendingBackup.inspection.manifest.mapCount} maps,{' '}
+                    {pendingBackup.inspection.mediaEntries.length} media files.
+                  </p>
+                  <p className="text-[var(--ww-text)]">
+                    Restoring will <strong>replace all local worlds</strong> currently on this device. Your API keys, sync credentials, and appearance settings will not be changed.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={backupBusy !== null}
+                  onClick={() => void handleConfirmRestoreBackup()}
+                >
+                  {backupBusy === 'restore' ? 'Restoring…' : 'Confirm Restore'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={backupBusy !== null}
+                  onClick={() => setPendingBackup(null)}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
       </Card>
     </div>
   );
