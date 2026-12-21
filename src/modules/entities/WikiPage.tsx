@@ -64,7 +64,7 @@ function triggerDownload(blob: Blob, filename: string): void {
 }
 
 export function WikiPage(): React.JSX.Element {
-  const { worlds, activeWorld, activeBranch, createWorld } = useWorld();
+  const { worlds, activeWorld, activeBranch, activeSettingPack, createWorld } = useWorld();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [entities, setEntities] = useState<EntityRecord[]>([]);
@@ -876,7 +876,7 @@ export function WikiPage(): React.JSX.Element {
                           type="text"
                           value={draftAliases}
                           onChange={(e) => setDraftAliases(e.target.value)}
-                          placeholder="e.g. The Pale Warden, Ser Kael"
+                          placeholder={activeSettingPack.examples.wikiEntryName}
                           className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-3.5 py-2 text-sm text-[var(--ww-text)]"
                         />
                       </div>
@@ -888,7 +888,7 @@ export function WikiPage(): React.JSX.Element {
                           type="text"
                           value={draftTags}
                           onChange={(e) => setDraftTags(e.target.value)}
-                          placeholder="e.g. harbor, guild, northern"
+                          placeholder={activeSettingPack.examples.wikiTags}
                           className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-3.5 py-2 text-sm text-[var(--ww-text)]"
                         />
                       </div>

@@ -1,3 +1,5 @@
+import type { SettingPackId } from './settingPacks';
+
 export interface CalendarConfig {
   epochLabel: string;
   daysPerWeek: number;
@@ -51,6 +53,7 @@ export interface CreateWorldInput {
   artStylePrompt?: string;
   calendar?: CalendarConfig;
   defaultSkin?: string;
+  settingPack?: SettingPackId;
 }
 
 export interface UpdateWorldInput {
@@ -61,4 +64,5 @@ export interface UpdateWorldInput {
   artStylePrompt?: string;
   calendar?: CalendarConfig;
   defaultSkin?: string;
+  settingPack?: SettingPackId;
 }

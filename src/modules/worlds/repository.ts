@@ -1,6 +1,11 @@
 import { dbClient, type BatchStatement, type SqlRow } from '../../core/db';
 import { mediaStore } from '../../core/media';
 import {
+  normalizeSettingPackId,
+  settingPackKvKey,
+  type SettingPackId,
+} from './settingPacks';
+import {
   DEFAULT_CALENDAR_CONFIG,
   type BranchStatus,
   type CalendarConfig,
@@ -149,6 +154,9 @@ export async function createWorld(input: CreateWorldInput): Promise<{
   ]);
 
   await setActiveWorldId(world.id);
+  if (input.settingPack !== undefined) {
+    await setWorldSettingPack(world.id, input.settingPack);
+  }
   return { world, mainBranch };
 }
 
@@ -184,6 +192,10 @@ export async function updateWorld(worldId: string, patch: UpdateWorldInput): Pro
       worldId,
     ],
   );
+
+  if (patch.settingPack !== undefined) {
+    await setWorldSettingPack(worldId, patch.settingPack);
+  }
 
   return updated;
 }
@@ -236,6 +248,7 @@ export async function deleteWorld(worldId: string): Promise<void> {
     ),
   );
 
+  statements.push({ sql: 'DELETE FROM app_kv WHERE key = ?', bind: [settingPackKvKey(worldId)] });
   statements.push({ sql: 'DELETE FROM worlds WHERE id = ?', bind: [worldId] });
   await dbClient.batch(statements);
 
@@ -291,4 +304,16 @@ export async function getActiveBranchId(worldId: string): Promise<string | null>
 
 export async function setActiveBranchId(worldId: string, branchId: string): Promise<void> {
   await dbClient.setKv(`active_branch_id:${worldId}`, branchId);
+}
+
+export async function getWorldSettingPack(worldId: string): Promise<SettingPackId> {
+  const raw = await dbClient.getKv(settingPackKvKey(worldId));
+  return normalizeSettingPackId(raw);
+}
+
+export async function setWorldSettingPack(
+  worldId: string,
+  settingPack: SettingPackId,
+): Promise<void> {
+  await dbClient.setKv(settingPackKvKey(worldId), normalizeSettingPackId(settingPack));
 }

@@ -56,6 +56,7 @@ export interface TerrainStudioModalProps {
   defaultMapTitle?: string;
   defaultWidth?: number;
   defaultHeight?: number;
+  defaultStyle?: TerrainStyleId;
   onClose: () => void;
   onCreateNewMap: (
     mediaId: string,
@@ -109,6 +110,7 @@ export function TerrainStudioModal({
   defaultMapTitle,
   defaultWidth,
   defaultHeight,
+  defaultStyle,
   onClose,
   onCreateNewMap,
   onApplyAsBaseImage,
@@ -200,6 +202,7 @@ export function TerrainStudioModal({
     const freshRecipe = createDefaultTerrainRecipe({
       seed: generateRandomSeed(),
       orientation: defaultOrient,
+      ...(defaultStyle ? { style: defaultStyle } : {}),
     });
     const orient = getOrientationMeta(freshRecipe.orientation);
     setRecipe(freshRecipe);
@@ -212,7 +215,7 @@ export function TerrainStudioModal({
       defaultMapTitle?.trim() ||
         (activeMap ? `${activeMap.title} — Terrain` : 'New World Map'),
     );
-  }, [open, initialRecipe, activeMap, defaultMapTitle, defaultWidth, defaultHeight]);
+  }, [open, initialRecipe, activeMap, defaultMapTitle, defaultWidth, defaultHeight, defaultStyle]);
 
   // Keyboard shortcuts: Space for pan in sculpt mode, Ctrl+Z for sculpt undo, Escape to close
   useEffect(() => {

@@ -28,7 +28,19 @@ export type StampKind =
   | 'ruins'
   | 'port'
   | 'compass-rose'
-  | 'danger';
+  | 'danger'
+  | 'building'
+  | 'transit'
+  | 'airport'
+  | 'park'
+  | 'industrial'
+  | 'hospital'
+  | 'spaceport'
+  | 'orbital-station'
+  | 'beacon'
+  | 'anomaly'
+  | 'outpost'
+  | 'sector-ring';
 
 export type StampSize = 's' | 'm' | 'l';
 
@@ -74,6 +86,18 @@ const VALID_STAMP_KINDS = new Set<string>([
   'port',
   'compass-rose',
   'danger',
+  'building',
+  'transit',
+  'airport',
+  'park',
+  'industrial',
+  'hospital',
+  'spaceport',
+  'orbital-station',
+  'beacon',
+  'anomaly',
+  'outpost',
+  'sector-ring',
 ]);
 
 export function overlayMetaKvKey(mapId: string): string {

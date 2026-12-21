@@ -61,6 +61,7 @@ export interface RenderSketchModalProps {
   defaultMapTitle?: string;
   defaultWidth?: number;
   defaultHeight?: number;
+  defaultStylePresetId?: MapStylePresetId;
   onClose: () => void;
   onCreateNewMap: (mediaId: string, title: string, width: number, height: number) => Promise<void>;
   onApplyAsBaseImage?: (mediaId: string) => Promise<void>;
@@ -101,6 +102,7 @@ export function RenderSketchModal({
   defaultMapTitle,
   defaultWidth,
   defaultHeight,
+  defaultStylePresetId,
   onClose,
   onCreateNewMap,
   onApplyAsBaseImage,
@@ -111,7 +113,9 @@ export function RenderSketchModal({
   const [mode, setMode] = useState<MapGenerationMode>(
     canUseSketchMode ? (initialMode ?? 'sketch') : 'scratch',
   );
-  const [stylePresetId, setStylePresetId] = useState<MapStylePresetId>('tolkien-parchment');
+  const [stylePresetId, setStylePresetId] = useState<MapStylePresetId>(
+    defaultStylePresetId ?? 'tolkien-parchment',
+  );
   const [adherence, setAdherence] = useState<SketchAdherence>('balanced');
   const [textFree, setTextFree] = useState(true);
   const [includePinMarkers, setIncludePinMarkers] = useState(false);
@@ -173,7 +177,11 @@ export function RenderSketchModal({
     setTextFree(true);
     setIncludePinMarkers(false);
     setMode(activeMap ? (initialMode ?? 'sketch') : 'scratch');
-    setStylePresetId(worldArtStylePrompt.trim() ? 'world-default' : 'tolkien-parchment');
+    setStylePresetId(
+      worldArtStylePrompt.trim()
+        ? 'world-default'
+        : (defaultStylePresetId ?? 'tolkien-parchment'),
+    );
     setAdherence('balanced');
     setAspectPreset(
       detectAspectPreset(

@@ -6,12 +6,20 @@ import {
   getActiveBranchId,
   getActiveWorldId,
   getMainCanonBranch,
+  getWorldSettingPack,
   listBranches,
   listWorlds,
   setActiveBranchId,
   setActiveWorldId,
+  setWorldSettingPack as repoSetWorldSettingPack,
   updateWorld as repoUpdateWorld,
 } from './repository';
+import {
+  DEFAULT_SETTING_PACK_ID,
+  getSettingPack,
+  type SettingPackConfig,
+  type SettingPackId,
+} from './settingPacks';
 import type {
   CreateWorldInput,
   TimelineBranchRecord,
@@ -24,12 +32,15 @@ interface WorldContextValue {
   branches: TimelineBranchRecord[];
   activeWorld: WorldRecord | null;
   activeBranch: TimelineBranchRecord | null;
+  activeSettingPackId: SettingPackId;
+  activeSettingPack: SettingPackConfig;
   loading: boolean;
   selectWorld: (worldId: string) => Promise<void>;
   selectBranch: (branchId: string) => Promise<void>;
   refreshBranches: () => Promise<void>;
   createWorld: (input: CreateWorldInput) => Promise<WorldRecord>;
   updateWorld: (worldId: string, patch: UpdateWorldInput) => Promise<WorldRecord | null>;
+  setSettingPack: (worldId: string, settingPack: SettingPackId) => Promise<void>;
   deleteWorld: (worldId: string) => Promise<void>;
   refreshWorlds: () => Promise<void>;
 }
@@ -56,6 +67,8 @@ export function WorldProvider({ children }: { children: React.ReactNode }): Reac
   const [branches, setBranches] = useState<TimelineBranchRecord[]>([]);
   const [activeWorld, setActiveWorld] = useState<WorldRecord | null>(null);
   const [activeBranch, setActiveBranch] = useState<TimelineBranchRecord | null>(null);
+  const [activeSettingPackId, setActiveSettingPackId] =
+    useState<SettingPackId>(DEFAULT_SETTING_PACK_ID);
   const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
@@ -74,6 +87,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }): Reac
         setActiveWorld(null);
         setBranches([]);
         setActiveBranch(null);
+        setActiveSettingPackId(DEFAULT_SETTING_PACK_ID);
         return;
       }
 
@@ -85,12 +99,17 @@ export function WorldProvider({ children }: { children: React.ReactNode }): Reac
         if (savedId !== chosen.id) {
           await setActiveWorldId(chosen.id);
         }
-        const resolved = await resolveWorldBranch(chosen.id);
+        const [resolved, packId] = await Promise.all([
+          resolveWorldBranch(chosen.id),
+          getWorldSettingPack(chosen.id),
+        ]);
         setBranches(resolved.branches);
         setActiveBranch(resolved.activeBranch);
+        setActiveSettingPackId(packId);
       } else {
         setBranches([]);
         setActiveBranch(null);
+        setActiveSettingPackId(DEFAULT_SETTING_PACK_ID);
       }
     } finally {
       setLoading(false);
@@ -112,12 +131,17 @@ export function WorldProvider({ children }: { children: React.ReactNode }): Reac
     const chosen = all.find((w) => w.id === worldId) ?? null;
     setActiveWorld(chosen);
     if (chosen) {
-      const resolved = await resolveWorldBranch(chosen.id);
+      const [resolved, packId] = await Promise.all([
+        resolveWorldBranch(chosen.id),
+        getWorldSettingPack(chosen.id),
+      ]);
       setBranches(resolved.branches);
       setActiveBranch(resolved.activeBranch);
+      setActiveSettingPackId(packId);
     } else {
       setBranches([]);
       setActiveBranch(null);
+      setActiveSettingPackId(DEFAULT_SETTING_PACK_ID);
     }
   }, []);
 
@@ -161,6 +185,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }): Reac
     setActiveWorld(world);
     setBranches([mainBranch]);
     setActiveBranch(mainBranch);
+    setActiveSettingPackId(input.settingPack ?? DEFAULT_SETTING_PACK_ID);
     return world;
   }, []);
 
@@ -172,7 +197,20 @@ export function WorldProvider({ children }: { children: React.ReactNode }): Reac
       if (updated && activeWorld?.id === worldId) {
         setActiveWorld(updated);
       }
+      if (patch.settingPack !== undefined && activeWorld?.id === worldId) {
+        setActiveSettingPackId(patch.settingPack);
+      }
       return updated;
+    },
+    [activeWorld?.id],
+  );
+
+  const setSettingPack = useCallback(
+    async (worldId: string, settingPack: SettingPackId) => {
+      await repoSetWorldSettingPack(worldId, settingPack);
+      if (activeWorld?.id === worldId) {
+        setActiveSettingPackId(settingPack);
+      }
     },
     [activeWorld?.id],
   );
@@ -187,12 +225,17 @@ export function WorldProvider({ children }: { children: React.ReactNode }): Reac
         setActiveWorld(next);
         if (next) {
           await setActiveWorldId(next.id);
-          const resolved = await resolveWorldBranch(next.id);
+          const [resolved, packId] = await Promise.all([
+            resolveWorldBranch(next.id),
+            getWorldSettingPack(next.id),
+          ]);
           setBranches(resolved.branches);
           setActiveBranch(resolved.activeBranch);
+          setActiveSettingPackId(packId);
         } else {
           setBranches([]);
           setActiveBranch(null);
+          setActiveSettingPackId(DEFAULT_SETTING_PACK_ID);
         }
       }
     },
@@ -206,12 +249,15 @@ export function WorldProvider({ children }: { children: React.ReactNode }): Reac
         branches,
         activeWorld,
         activeBranch,
+        activeSettingPackId,
+        activeSettingPack: getSettingPack(activeSettingPackId),
         loading,
         selectWorld,
         selectBranch,
         refreshBranches,
         createWorld,
         updateWorld,
+        setSettingPack,
         deleteWorld,
         refreshWorlds: loadWorlds,
       }}

@@ -4,6 +4,7 @@ import { Button } from '../../shared';
 import { listMapPins, type MapPinRecord, type MapRecord } from '../atlas';
 import type { EntityRecord } from '../entities';
 import type { EraRecord } from '../timeline';
+import { useWorld } from '../worlds';
 import { SCENE_MOOD_LABELS, SCENE_MOODS, type SceneMood } from './types';
 
 export interface DropInDraft {
@@ -44,6 +45,7 @@ export function DropInModal({
   onClose,
   onCreate,
 }: DropInModalProps): React.JSX.Element | null {
+  const { activeSettingPack } = useWorld();
   const [title, setTitle] = useState('');
   const [mapId, setMapId] = useState<string>('');
   const [pins, setPins] = useState<MapPinRecord[]>([]);
@@ -186,7 +188,7 @@ export function DropInModal({
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Midnight at Port Valen"
+                placeholder={activeSettingPack.examples.sessionTitle}
                 className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-3 py-2 text-sm text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
               />
             </div>

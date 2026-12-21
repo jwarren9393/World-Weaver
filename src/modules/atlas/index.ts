@@ -50,7 +50,7 @@ export {
   STAMP_KINDS,
   STAMP_SIZE_PX,
 } from './stamps';
-export type { LabelPresetDef, StampDef } from './stamps';
+export type { LabelPresetDef, StampCategory, StampDef } from './stamps';
 export type {
   AtlasSearchHit,
   AtlasTool,

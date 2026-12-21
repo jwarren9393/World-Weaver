@@ -1,12 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Globe, Plus, Trash2, X } from 'lucide-react';
 import { Button } from '../../shared';
+import { getWorldSettingPack } from './repository';
+import {
+  DEFAULT_SETTING_PACK_ID,
+  getSettingPack,
+  SETTING_PACK_LIST,
+  type SettingPackId,
+} from './settingPacks';
 import {
   DEFAULT_CALENDAR_CONFIG,
   type CalendarConfig,
   type CreateWorldInput,
   type WorldRecord,
 } from './types';
+
+const SKIN_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: 'parchment', label: 'Parchment' },
+  { id: 'slate', label: 'Slate' },
+  { id: 'ink', label: 'Ink' },
+  { id: 'crimson', label: 'Crimson' },
+  { id: 'forest', label: 'Forest' },
+];
 
 export interface WorldModalProps {
   open: boolean;
@@ -24,6 +39,9 @@ export function WorldModal({
   onDelete,
 }: WorldModalProps): React.JSX.Element | null {
   const [name, setName] = useState('');
+  const [settingPack, setSettingPack] = useState<SettingPackId>(DEFAULT_SETTING_PACK_ID);
+  const [defaultSkin, setDefaultSkin] = useState<string>('slate');
+  const [skinManuallyChosen, setSkinManuallyChosen] = useState(false);
   const [tagline, setTagline] = useState('');
   const [genreTone, setGenreTone] = useState('');
   const [worldSpine, setWorldSpine] = useState('');
@@ -43,8 +61,11 @@ export function WorldModal({
     setError(null);
     setConfirmDelete(false);
     setShowOptional(Boolean(world));
+    setSkinManuallyChosen(Boolean(world));
+    let cancelled = false;
     if (world) {
       setName(world.name);
+      setDefaultSkin(world.defaultSkin || 'parchment');
       setTagline(world.tagline);
       setGenreTone(world.genreTone);
       setWorldSpine(world.worldSpine);
@@ -52,8 +73,14 @@ export function WorldModal({
       setEpochLabel(world.calendar.epochLabel);
       setDaysPerWeek(String(world.calendar.daysPerWeek));
       setMonths(world.calendar.months.map((m) => ({ ...m })));
+      void getWorldSettingPack(world.id).then((packId) => {
+        if (!cancelled) setSettingPack(packId);
+      });
     } else {
       setName('');
+      const initialPack = getSettingPack(DEFAULT_SETTING_PACK_ID);
+      setSettingPack(initialPack.id);
+      setDefaultSkin(initialPack.recommendedSkin);
       setTagline('');
       setGenreTone('');
       setWorldSpine('');
@@ -62,9 +89,21 @@ export function WorldModal({
       setDaysPerWeek(String(DEFAULT_CALENDAR_CONFIG.daysPerWeek));
       setMonths(DEFAULT_CALENDAR_CONFIG.months.map((m) => ({ ...m })));
     }
+    return () => {
+      cancelled = true;
+    };
   }, [open, world]);
 
   if (!open) return null;
+
+  const currentPack = getSettingPack(settingPack);
+
+  const handleSelectSettingPack = (nextPackId: SettingPackId) => {
+    setSettingPack(nextPackId);
+    if (!world && !skinManuallyChosen) {
+      setDefaultSkin(getSettingPack(nextPackId).recommendedSkin);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,6 +134,8 @@ export function WorldModal({
           worldSpine,
           artStylePrompt,
           calendar,
+          defaultSkin,
+          settingPack,
         },
         world?.id,
       );
@@ -152,11 +193,71 @@ export function WorldModal({
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. The Shattered Reach"
+              placeholder={currentPack.examples.worldName}
               autoFocus
               className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-3.5 py-2 text-sm text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
               required
             />
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-xs font-medium text-[var(--ww-text-muted)]">
+                Setting Pack (Defaults &amp; Terminology)
+              </label>
+              <label className="flex items-center gap-1.5 text-[11px] text-[var(--ww-text-muted)]">
+                <span>Default Skin</span>
+                <select
+                  aria-label="Default skin"
+                  value={defaultSkin}
+                  onChange={(e) => {
+                    setDefaultSkin(e.target.value);
+                    setSkinManuallyChosen(true);
+                  }}
+                  className="rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-2 py-0.5 text-[11px] text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+                >
+                  {SKIN_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Setting Pack">
+              {SETTING_PACK_LIST.map((pack) => {
+                const selected = settingPack === pack.id;
+                return (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => handleSelectSettingPack(pack.id)}
+                    title={pack.description}
+                    className={`rounded-xl border px-3 py-2 text-left text-xs font-medium transition-colors cursor-pointer ${
+                      selected
+                        ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/12 text-[var(--ww-text)] ring-1 ring-[var(--ww-accent)]/40'
+                        : 'border-[var(--ww-border)] bg-[var(--ww-bg)]/60 text-[var(--ww-text-muted)] hover:border-[var(--ww-accent)]/50 hover:text-[var(--ww-text)]'
+                    }`}
+                  >
+                    <div className="truncate font-semibold">{pack.shortLabel}</div>
+                    <div className="truncate text-[10px] font-normal opacity-80">
+                      {pack.id === 'neutral'
+                        ? 'Balanced'
+                        : pack.id === 'fantasy'
+                          ? 'Medieval'
+                          : pack.id === 'modern'
+                            ? 'Urban'
+                            : 'Space'}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-[var(--ww-text-muted)]">
+              {currentPack.description} All stamps and map presets remain available.
+            </p>
           </div>
 
           <button
@@ -180,7 +281,7 @@ export function WorldModal({
                     type="text"
                     value={genreTone}
                     onChange={(e) => setGenreTone(e.target.value)}
-                    placeholder="e.g. Gaslamp noir fantasy, melancholy"
+                    placeholder={currentPack.examples.genreTone}
                     className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-3.5 py-2 text-sm text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
                   />
                 </div>
@@ -220,7 +321,7 @@ export function WorldModal({
                   rows={2}
                   value={artStylePrompt}
                   onChange={(e) => setArtStylePrompt(e.target.value)}
-                  placeholder="e.g. Painterly oil illustration, muted copper and slate palette, dramatic candlelight, literary fantasy bookplate"
+                  placeholder={currentPack.examples.artStylePrompt}
                   className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] p-3 text-sm text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
                 />
               </div>

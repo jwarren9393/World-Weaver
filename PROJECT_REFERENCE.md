@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-21 · **Version:** 0.8.1 · **Active Phase:** Atlas Overhaul — Phase B Complete (Zoom-Tiered Labels & Pins, Wiki-Linked Region Cards, Cartography Stamps, Map Labels & Quick Layer Peeling) · **Tests:** 119 passing (31 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-21 · **Version:** 0.8.2 · **Active Phase:** Lightweight Setting Packs & Expanded Atlas Stamps Complete (Phase 5 + Phase 6 Rounds 1 & 2 Complete) · **Tests:** 123 passing (32 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -93,7 +93,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer, ProposalSheet
 ├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
-└── tests/                           # Vitest suites (31 files, 119 tests)
+└── tests/                           # Vitest suites (32 files, 123 tests)
 ```
 
 ---
@@ -245,8 +245,11 @@ All 19 tables in `src/core/db/schema.ts`:
   - **Zero-migration overlay metadata (`app_kv` `map_overlay_meta:<mapId>`):** Stores lightweight per-pin (`zoomTier`) and per-stroke (`zoomTier`, `entityId`, `kind: 'stamp' | 'label'`, `stampKind`, `stampSize`, `labelPreset`, `labelSize`, `labelRotation`) metadata in `app_kv` (no `ww_secret_` prefix, automatically backed up/synced, cleaned up on `deleteMap()`, with `overridesPinId`/`overridesStrokeId` fallback for forked branches).
   - **Zoom-Tiered Visibility (`always` | `world` | `region` | `local`):** Thresholds driven by canvas scale (`region` >= `0.9`, `local` >= `1.6`; `always`/`world` visible at all zooms). Toggleable between **Auto Zoom** (default) and **All Tiers** in both the quick chip row and the **Layers** popover.
   - **Pin Hover Tooltips & Wiki-Linked Region Cards:** Hovering a pin on desktop shows a floating tooltip with label, icon/type, status badge, and 2-sentence Index Card summary (`formatEntitySummary()`). Drawn **Region** (`polygon`) strokes can link to any Wiki entity (`entityId`), opening `RegionCardPopover` in Browse mode with the entity's Index Card summary, **Open in Wiki**, **Drop In**, label editor, Wiki link selector, Zoom Tier, and Delete.
-  - **Cartography Stamps (`stamps.tsx`):** 12 flat single-color vector SVG stamps (`mountain`, `peaks`, `volcano`, `forest-pine`, `forest-deciduous`, `city-walled`, `town`, `castle`, `ruins`, `port`, `compass-rose`, `danger`) stored as single-point `map_strokes` on the `Annotations` layer with Size (`S/M/L`), Color (7 cartography colors), Zoom Tier, Browse drag/edit, Eraser, and Undo support.
-  - **Map Labels (`stamps.tsx`):** Cartographic typography tool on the `Annotations` layer with 3 presets (**Ocean / Sea** italic wide-tracked, **Region / Empire** uppercase wide-tracked serif, **Settlement / Landmark** crisp serif), Size (`S/M/L`), Color, Tilt/Rotation (`-45°..45°`), Zoom Tier, halo stroke for terrain legibility, Browse drag/edit, Eraser, and Undo support.
+  - **Cartography Stamps (`stamps.tsx`):** 24 flat single-color vector SVG stamps (12 fantasy/terrain: `mountain`, `peaks`, `volcano`, `forest-pine`, `forest-deciduous`, `city-walled`, `town`, `castle`, `ruins`, `port`, `compass-rose`, `danger`; 6 modern/urban: `building`, `transit`, `airport`, `park`, `industrial`, `hospital`; 6 sci-fi/space: `spaceport`, `orbital-station`, `beacon`, `anomaly`, `outpost`, `sector-ring`) stored as single-point `map_strokes` on the `Annotations` layer with Size (`S/M/L`), Color (7 cartography colors), Zoom Tier, Browse drag/edit, Eraser, Undo, optional category filter chips (`All`, `Fantasy`, `Modern`, `Sci-Fi`), and Setting Pack priority sorting.
+  - **Map Labels (`stamps.tsx`):** Cartographic typography tool on the `Annotations` layer with 3 presets (**Ocean / Sea** italic wide-tracked, **Region / Empire** uppercase wide-tracked serif, **Settlement / Landmark** crisp serif — dynamically renamed via the active world's `SettingPack.labelPresetNames`), Size (`S/M/L`), Color, Tilt/Rotation (`-45°..45°`), Zoom Tier, halo stroke for terrain legibility, Browse drag/edit, Eraser, and Undo support.
+- **Setting Packs (`src/modules/worlds/settingPacks.ts`, `WorldContext.tsx`, `WorldModal.tsx` — v0.8.2):**
+  - **Zero-migration persistence (`app_kv` `world_setting_pack:<worldId>`):** Stores `'neutral' | 'fantasy' | 'modern' | 'scifi'` (default `'neutral'`) in `app_kv` with no `ww_secret_` prefix so it syncs and backs up cleanly via Lane 1 and `.ww-backup`. Cleaned up on `deleteWorld()`.
+  - **Additive-only genre defaults (`SETTING_PACKS`, `getSettingPack()`):** Each pack sets `recommendedSkin` (`slate`/`parchment`/`ink`), `defaultTerrainStyle`, `defaultAiMapPresetId`, `labelPresetNames` (`water`, `region`, `place`), `priorityStampIds`, and `examples` (used across `WorldModal`, `WikiPage`, `EraModal`, and `DropInModal`). Exposed as `activeSettingPack` from `useWorld()`. Never hides stamps or presets from other genres.
   - **Quick One-Tap Layer Peeling:** Horizontally scrollable row of one-tap visibility chips directly below the Atlas header (`Pins`, `Borders`, `Routes`, `Annotations`, + custom layers) alongside the **Auto Zoom / All Tiers** toggle chip.
 - **Universal Search (`SearchModal.tsx`, `AppShell.tsx`):** `searchAtlas()` queries matching maps and pins in the active world/branch and navigates to `/atlas?map=<id>` or `/atlas?map=<id>&pin=<id>`.
 - **AI Map Generation — From Scratch & Sketch-to-Map (`sketchRender.ts`, `RenderSketchModal.tsx`, `MapModal.tsx`, `AtlasPage.tsx`):**
@@ -291,7 +294,7 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 31 files, 119 tests
+npm test          # Vitest: 32 files, 123 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 

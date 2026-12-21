@@ -27,7 +27,12 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { getMediaAsset, listEntities, type EntityRecord } from '../entities';
-import { useWorld } from '../worlds';
+import {
+  getSettingPackLabelName,
+  getSettingPackShortLabelName,
+  sortStampsBySettingPack,
+  useWorld,
+} from '../worlds';
 import { Badge, Button, Card } from '../../shared';
 import { AtlasCanvas, type AtlasCanvasHandle } from './AtlasCanvas';
 import {
@@ -74,6 +79,7 @@ import {
   LABEL_PRESETS,
   STAMP_DEFS,
   StampIcon,
+  type StampCategory,
 } from './stamps';
 import { TerrainStudioModal } from './TerrainStudioModal';
 import {
@@ -143,7 +149,7 @@ function buildMapHierarchyOptions(
 export function AtlasPage(): React.JSX.Element {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { activeWorld, activeBranch, createWorld } = useWorld();
+  const { activeWorld, activeBranch, activeSettingPack, createWorld } = useWorld();
 
   const canvasRef = useRef<AtlasCanvasHandle | null>(null);
 
@@ -171,6 +177,7 @@ export function AtlasPage(): React.JSX.Element {
   // Phase B: Zoom tiers, Stamps, Labels
   const [showAllZoomTiers, setShowAllZoomTiers] = useState(false);
   const [activeStampKind, setActiveStampKind] = useState<StampKind>('mountain');
+  const [stampCategoryFilter, setStampCategoryFilter] = useState<'all' | StampCategory>('all');
   const [activeStampSize, setActiveStampSize] = useState<StampSize>('m');
   const [activeStampZoomTier, setActiveStampZoomTier] = useState<ZoomTier>('world');
   const [activeLabelPreset, setActiveLabelPreset] = useState<LabelPreset>('region');
@@ -206,6 +213,11 @@ export function AtlasPage(): React.JSX.Element {
     width?: number;
     height?: number;
   }>({});
+  const sortedStampDefs = useMemo(() => {
+    const sorted = sortStampsBySettingPack(STAMP_DEFS, activeSettingPack);
+    if (stampCategoryFilter === 'all') return sorted;
+    return sorted.filter((d) => d.category === stampCategoryFilter);
+  }, [activeSettingPack, stampCategoryFilter]);
   const [activeMapTerrainRecipe, setActiveMapTerrainRecipe] = useState<TerrainRecipe | null>(null);
   const [terrainStudioInitialRecipe, setTerrainStudioInitialRecipe] =
     useState<TerrainRecipe | null>(null);
@@ -601,7 +613,7 @@ export function AtlasPage(): React.JSX.Element {
         strokeWidth: 2,
         fillOpacity: 0,
         points: [{ x: xNorm, y: yNorm }],
-        label: presetDef.id === 'ocean' ? 'Sea Name' : presetDef.id === 'region' ? 'Realm Name' : 'Place Name',
+        label: `${getSettingPackShortLabelName(activeSettingPack, presetDef.id)} Name`,
       });
       setStrokes((prev) => [...prev, created]);
       setUndoHistory((prev) => [...prev, { kind: 'stroke', id: created.id }]);
@@ -620,6 +632,7 @@ export function AtlasPage(): React.JSX.Element {
     [
       activeMap,
       activeBranch,
+      activeSettingPack,
       ensureLayerForTool,
       strokeColor,
       activeLabelPreset,
@@ -963,6 +976,7 @@ export function AtlasPage(): React.JSX.Element {
           defaultMapTitle={terrainStudioDefaults.title}
           defaultWidth={terrainStudioDefaults.width}
           defaultHeight={terrainStudioDefaults.height}
+          defaultStyle={activeSettingPack.defaultTerrainStyle}
           onClose={() => setTerrainStudioOpen(false)}
           onCreateNewMap={async (mediaId, title, width, height, recipe) => {
             const created = await handleCreateMap({
@@ -994,6 +1008,7 @@ export function AtlasPage(): React.JSX.Element {
           defaultMapTitle={generatorDefaults.title}
           defaultWidth={generatorDefaults.width}
           defaultHeight={generatorDefaults.height}
+          defaultStylePresetId={activeSettingPack.defaultAiMapPresetId}
           onClose={() => setRenderSketchOpen(false)}
           onCreateNewMap={async (mediaId, title, width, height) => {
             await handleCreateMap({
@@ -1655,7 +1670,7 @@ export function AtlasPage(): React.JSX.Element {
               >
                 {LABEL_PRESETS.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.label}
+                    {getSettingPackLabelName(activeSettingPack, p.id)}
                   </option>
                 ))}
               </select>
@@ -1780,8 +1795,31 @@ export function AtlasPage(): React.JSX.Element {
           {/* Contextual Stamp Picker Strip */}
           {tool === 'stamp' && (
             <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur-sm">
+              <div className="flex items-center gap-0.5">
+                {(['all', 'fantasy', 'modern', 'scifi'] as const).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setStampCategoryFilter(cat)}
+                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium cursor-pointer ${
+                      stampCategoryFilter === cat
+                        ? 'bg-[var(--ww-accent)]/20 text-[var(--ww-accent)]'
+                        : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                    }`}
+                  >
+                    {cat === 'all'
+                      ? 'All'
+                      : cat === 'fantasy'
+                        ? 'Fantasy'
+                        : cat === 'modern'
+                          ? 'Modern'
+                          : 'Sci-Fi'}
+                  </button>
+                ))}
+              </div>
+              <span className="h-4 w-px bg-[var(--ww-border)]" />
               <div className="flex max-w-full items-center gap-1 overflow-x-auto [scrollbar-width:none]">
-                {STAMP_DEFS.map((def) => (
+                {sortedStampDefs.map((def) => (
                   <button
                     key={def.id}
                     type="button"
@@ -1867,7 +1905,7 @@ export function AtlasPage(): React.JSX.Element {
                         : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
                     }`}
                   >
-                    {preset.shortLabel}
+                    {getSettingPackShortLabelName(activeSettingPack, preset.id)}
                   </button>
                 ))}
               </div>
@@ -2142,6 +2180,7 @@ export function AtlasPage(): React.JSX.Element {
         defaultMapTitle={terrainStudioDefaults.title}
         defaultWidth={terrainStudioDefaults.width}
         defaultHeight={terrainStudioDefaults.height}
+        defaultStyle={activeSettingPack.defaultTerrainStyle}
         onClose={() => setTerrainStudioOpen(false)}
         onCreateNewMap={async (mediaId, title, width, height, recipe) => {
           const created = await handleCreateMap({
@@ -2180,6 +2219,7 @@ export function AtlasPage(): React.JSX.Element {
         defaultMapTitle={generatorDefaults.title}
         defaultWidth={generatorDefaults.width}
         defaultHeight={generatorDefaults.height}
+        defaultStylePresetId={activeSettingPack.defaultAiMapPresetId}
         onClose={() => setRenderSketchOpen(false)}
         onCreateNewMap={async (mediaId, title, width, height) => {
           await handleCreateMap({

@@ -1,12 +1,18 @@
 # World Weaver — Current Status
 
 **Last updated:** 2026-12-21  
-**Active Milestone:** Version `0.8.1` — **Atlas Overhaul Phases A & B Complete** (Offline Procedural Terrain Studio, AI Prompt Cleanup, Zoom-Tiered Labels & Pins, Wiki-Linked Region Cards, Cartography Stamps, Map Labels & Quick Layer Peeling) · Open: **Map-aware AI Lenses** (Phase 2)  
+**Active Milestone:** Version `0.8.2` — **Lightweight Setting Packs & Expanded Atlas Stamps Complete** · Atlas Overhaul Phases A & B Complete · Phase 5 Complete · Phase 6 Rounds 1 & 2 Complete · Open: **Map-aware AI Lenses** (Phase 2)  
 **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)  
 **Hosting & Deploy:** Cloudflare Workers Static Assets (`wrangler.toml` serving `dist/` with SPA fallback; build command `npm run build`, deploy `npx wrangler deploy`) + optional `world-weaver-sync` R2 Worker (`worker/wrangler.toml`, deploy `npm run deploy:sync`)  
-**Verification:** `npm test` — **31 files, 119 tests passing** · `npm run typecheck` — **passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
+**Verification:** `npm test` — **32 files, 123 tests passing** · `npm run typecheck` — **passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
 
-## What Was Just Completed (Atlas Overhaul — Phase B: Azgaar-Style Atlas Polish — v0.8.1)
+## What Was Just Completed (Lightweight Setting Packs & Modern/Sci-Fi Stamps — v0.8.2)
+- **Setting Packs module (`src/modules/worlds/settingPacks.ts`):** Added 4 additive genre presets (`neutral`, `fantasy`, `modern`, `scifi`) stored in `app_kv` under `world_setting_pack:<worldId>` (zero SQLite schema migration, sync/backup-safe). Each pack supplies `recommendedSkin`, `defaultTerrainStyle`, `defaultAiMapPresetId`, `labelPresetNames` (`water`, `region`, `place`), `priorityStampIds`, and `examples`.
+- **24 Atlas Cartography Stamps (`src/modules/atlas/stamps.tsx`, `atlasMetadata.ts`):** Kept all 12 original fantasy/terrain stamps and added 6 Modern/Urban (`building`, `transit`, `airport`, `park`, `industrial`, `hospital`) and 6 Sci-Fi/Space (`spaceport`, `orbital-station`, `beacon`, `anomaly`, `outpost`, `sector-ring`) single-color SVG stamps. The Atlas stamp picker sorts by the active pack's `priorityStampIds` and adds optional `All / Fantasy / Modern / Sci-Fi` category chips.
+- **UI Wiring (`WorldModal.tsx`, `WorldContext.tsx`, `AtlasPage.tsx`, `TerrainStudioModal.tsx`, `RenderSketchModal.tsx`, `WikiPage.tsx`, `EraModal.tsx`, `DropInModal.tsx`):** Added the Setting Pack selector (with pre-selected overridable `defaultSkin`), exposed `activeSettingPack` via `useWorld()`, wired genre-natural label preset names, Terrain Studio / AI Map initial defaults, and genre-appropriate placeholders.
+- **Tests:** Added `tests/worlds.settingPacks.test.ts` (4 tests) and updated `tests/atlas.phaseB.test.ts` for 24 stamps, bringing the suite to **32 files, 123 tests passing**.
+
+## Previously Completed (Atlas Overhaul — Phase B: Azgaar-Style Atlas Polish — v0.8.1)
 - **Zero-Migration Overlay Metadata (`src/modules/atlas/atlasMetadata.ts`, `repository.ts`):** Added `app_kv` persistence (`map_overlay_meta:<mapId>`) for per-pin and per-stroke zoom tiers, Region-to-Wiki links, stamp metadata, and label typography—no SQLite v3 migration required, no `ww_secret_` prefix, automatically backed up/synced, cleaned up on `deleteMap()`, and CoW-safe with `overridesPinId`/`overridesStrokeId` fallback.
 - **Zoom-Tiered Pins, Labels & Stamps (`AtlasCanvas.tsx`, `PinPopover.tsx`, `AtlasPage.tsx`):** Added `always | world | region | local` zoom tiers (`region` >= `0.9x`, `local` >= `1.6x`) with an **Auto Zoom / All Tiers** toggle in both the quick chip row and the **Layers** popover.
 - **Pin Hover Tooltips & Wiki-Linked Region Cards (`AtlasCanvas.tsx`, `RegionCardPopover.tsx`):** Hovering pins on desktop reveals a floating Index Card tooltip (label, type, status badge, 2-sentence summary). Clicking a **Region** (`polygon`) in Browse mode opens `RegionCardPopover` with Wiki linking, Index Card summary, **Open in Wiki**, **Drop In**, label editor, Zoom Tier, and Delete.

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
 import { Button } from '../../shared';
+import { useWorld } from '../worlds';
 import { ERA_COLORS, type CreateEraInput, type EraRecord } from './types';
 
 export interface EraModalProps {
@@ -22,6 +23,7 @@ export function EraModal({
   onSave,
   onDelete,
 }: EraModalProps): React.JSX.Element | null {
+  const { activeSettingPack } = useWorld();
   const [name, setName] = useState('');
   const [startOrder, setStartOrder] = useState(0);
   const [endOrderStr, setEndOrderStr] = useState('');
@@ -110,7 +112,7 @@ export function EraModal({
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Age of Ash"
+              placeholder={activeSettingPack.examples.eraName}
               required
               className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-3 py-2 text-xs text-[var(--ww-text)]"
             />

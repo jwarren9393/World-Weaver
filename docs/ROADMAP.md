@@ -38,7 +38,8 @@
 - [x] Pan/zoom canvas + Pointer Events API stylus drawing (Pin, Freehand, Polyline, Polygon, Travel Ruler)
 - [x] Nested maps with breadcrumbs
 - [x] Layer toggles + Era filters + Quick one-tap layer peeling chips
-- [x] Azgaar-style polish (Phase B): zoom-tiered pins/labels (`always`/`world`/`region`/`local` + Auto/All toggle), pin hover tooltips, Wiki-linked Region Cards, 12 flat SVG cartography stamps & 3 map label typography presets
+- [x] Azgaar-style polish (Phase B): zoom-tiered pins/labels (`always`/`world`/`region`/`local` + Auto/All toggle), pin hover tooltips, Wiki-linked Region Cards, 24 flat SVG cartography stamps (Fantasy, Modern, Sci-Fi) & 3 map label typography presets
+- [x] Lightweight Setting Packs (`neutral`, `fantasy`, `modern`, `scifi`) stored in `app_kv` (`world_setting_pack:<worldId>`) driving default skin, terrain style, AI map preset, label preset names, stamp ordering, and UI placeholders
 - [ ] Map-aware AI Lenses (all via reviewable Proposals)
 
 ## Phase 3 — The Chronicle, Branching & Relations `[CORE PLUMBING]` ✅
