@@ -84,9 +84,11 @@ Your worlds stay privately on your device, there is no World Weaver account, and
 
 ### Requirements
 
-- Node.js (v20+ recommended)
-- A text/chat API key for **NanoGPT**, **OpenRouter**, **OpenAI**, **Google Gemini**, or a **Custom (OpenAI-compatible)** server (like Ollama or LM Studio).
-- For **Wiki Art & Sketch-to-Map**, choose **NanoGPT** (Pay-as-you-go or Subscription), **OpenRouter** (paid credit balance required — no free-tier image models), or **Off (Disabled)** independently of your text provider.
+Node.js and API keys are **only** needed if you want to run/self-host locally or use optional AI features. Anyone just trying or installing World Weaver only needs the browser URL—no account, no Node.js, and no API key required.
+
+- Node.js (v20+ recommended, local dev/self-hosting only)
+- Optional: A text/chat API key for **NanoGPT**, **OpenRouter**, **OpenAI**, **Google Gemini**, or a **Custom (OpenAI-compatible)** server (like Ollama or LM Studio).
+- Optional: For **Wiki Art, From-Scratch Base Maps & Sketch-to-Map**, choose **NanoGPT** (Pay-as-you-go or Subscription), **OpenRouter** (paid credit balance required — no free-tier image models), or **Off (Disabled)** independently of your text provider.
 
 ### Run Locally
 
