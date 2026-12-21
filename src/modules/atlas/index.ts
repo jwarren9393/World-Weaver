@@ -1,14 +1,18 @@
 export { AtlasPage } from './AtlasPage';
 export { listMapPins, listMaps, searchAtlas } from './repository';
 export {
+  composeRegionBounds,
   loadMapTerrainRecipe,
+  normalizeRegionBounds,
   saveMapTerrainRecipe,
   terrainRecipeKvKey,
 } from './proceduralTerrain';
 export type {
+  SculptBrushEdge,
   SculptBrushId,
   TerrainOrientationId,
   TerrainRecipe,
+  TerrainRegionBounds,
   TerrainSliders,
   TerrainStyleId,
   TerrainTemplateId,

@@ -3,8 +3,10 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Crop,
   Dices,
   Eraser,
+  Hand,
   Maximize2,
   Mountain,
   Paintbrush,
@@ -25,22 +27,31 @@ import { generateRandomSeed } from './proceduralNoise';
 import {
   applySculptBrush,
   bakeTerrainToBlob,
+  brushCellsToRadiusNorm,
+  brushSliderToGridCells,
   cloneSculptMask,
+  composeRegionBounds,
   createDefaultTerrainRecipe,
   createEmptySculptMask,
+  cropSculptMask,
   decodeSculptMask,
   detectOrientationFromDimensions,
   encodeSculptMask,
   generateTerrainField,
+  getDefaultScaleForTemplate,
   getOrientationMeta,
   hasSculptMaskEdits,
+  isFullRegionBounds,
+  normalizeRegionBounds,
   renderTerrainToCanvas,
   TERRAIN_ORIENTATIONS,
   TERRAIN_STYLES,
   TERRAIN_TEMPLATES,
+  type SculptBrushEdge,
   type SculptBrushId,
   type TerrainOrientationId,
   type TerrainRecipe,
+  type TerrainRegionBounds,
   type TerrainSculptMask,
   type TerrainSliders,
   type TerrainStyleId,
@@ -64,6 +75,11 @@ export interface TerrainStudioModalProps {
     width: number,
     height: number,
     recipe: TerrainRecipe,
+    meta?: {
+      parentMapId?: string | null;
+      scaleValue?: number;
+      scaleUnits?: string;
+    },
   ) => Promise<void>;
   onApplyAsBaseImage?: (
     mediaId: string,
@@ -74,6 +90,29 @@ export interface TerrainStudioModalProps {
 }
 
 type StudioMode = 'scratch' | 'sculpt';
+type ActiveSculptTool = 'pan' | SculptBrushId;
+
+function formatNiceScaleDistance(
+  canvasCssWidth: number,
+  totalScaleValue: number,
+  scaleUnits: string,
+): { barPx: number; label: string } {
+  const safeWidth = Math.max(120, canvasCssWidth);
+  const safeScale = Math.max(0.1, totalScaleValue);
+  const targetPx = 105;
+  const rawUnits = (targetPx / safeWidth) * safeScale;
+  const exp = Math.floor(Math.log10(rawUnits));
+  const base = Math.pow(10, exp);
+  const frac = rawUnits / base;
+  const niceMult = frac >= 5 ? 5 : frac >= 2 ? 2 : 1;
+  const niceUnits = Math.max(0.1, niceMult * base);
+  const barPx = Math.max(36, Math.min(180, Math.round((niceUnits / safeScale) * safeWidth)));
+  const formatted =
+    niceUnits >= 10
+      ? Math.round(niceUnits).toLocaleString()
+      : Number(niceUnits.toFixed(1)).toString();
+  return { barPx, label: `${formatted} ${scaleUnits}` };
+}
 
 const SCULPT_BRUSHES: ReadonlyArray<{
   id: SculptBrushId;
@@ -118,8 +157,18 @@ export function TerrainStudioModal({
   const [studioMode, setStudioMode] = useState<StudioMode>('scratch');
   const [recipe, setRecipe] = useState<TerrainRecipe>(() => createDefaultTerrainRecipe());
   const [mapTitle, setMapTitle] = useState('');
-  const [activeBrush, setActiveBrush] = useState<SculptBrushId>('raise-land');
-  const [brushSize, setBrushSize] = useState(14); // 4..30 -> maps to radiusNorm
+  const [activeSculptTool, setActiveSculptTool] = useState<ActiveSculptTool>('raise-land');
+  const [brushSlider, setBrushSlider] = useState(35); // 0..100 quadratic -> 1.2..36 grid cells
+  const [brushEdge, setBrushEdge] = useState<SculptBrushEdge>('soft');
+  const [penOnly, setPenOnly] = useState(false);
+  const [cropMode, setCropMode] = useState(false);
+  const [cropRect, setCropRect] = useState<TerrainRegionBounds | null>(null);
+  const [sessionParentMapId, setSessionParentMapId] = useState<string | null>(null);
+  const [sessionScaleOverride, setSessionScaleOverride] = useState<{
+    scaleValue: number;
+    scaleUnits: string;
+  } | null>(null);
+  const [canvasCssWidth, setCanvasCssWidth] = useState(800);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [savingAction, setSavingAction] = useState<'new-map' | 'apply-base' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -136,6 +185,7 @@ export function TerrainStudioModal({
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number | null>(null);
+  const crispTimerRef = useRef<number | null>(null);
   const isSculptDraggingRef = useRef(false);
   const lastRiversRef = useRef<ReturnType<typeof generateTerrainField>['rivers']>([]);
 
@@ -149,23 +199,41 @@ export function TerrainStudioModal({
   } | null>(null);
 
   const interactionRef = useRef<{
-    mode: 'none' | 'pan' | 'sculpt' | 'pinch';
+    mode: 'none' | 'pan' | 'sculpt' | 'pinch' | 'crop';
+    wasPanning: boolean;
+    strokeStartTime: number;
+    strokeCanCancel: boolean;
     startX: number;
     startY: number;
     startPanX: number;
     startPanY: number;
+    cropAnchorU: number;
+    cropAnchorV: number;
     pointers: Map<number, { x: number; y: number }>;
     pinchStartDist: number;
     pinchStartZoom: number;
+    pinchMidX: number;
+    pinchMidY: number;
+    pinchStartPanX: number;
+    pinchStartPanY: number;
   }>({
     mode: 'none',
+    wasPanning: false,
+    strokeStartTime: 0,
+    strokeCanCancel: false,
     startX: 0,
     startY: 0,
     startPanX: 0,
     startPanY: 0,
+    cropAnchorU: 0,
+    cropAnchorV: 0,
     pointers: new Map(),
     pinchStartDist: 0,
     pinchStartZoom: 1,
+    pinchMidX: 0,
+    pinchMidY: 0,
+    pinchStartPanX: 0,
+    pinchStartPanY: 0,
   });
 
   // Initialize state when opened
@@ -176,6 +244,9 @@ export function TerrainStudioModal({
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setStudioMode('scratch');
+    setCropMode(false);
+    setCropRect(null);
+    setSessionScaleOverride(null);
     setSidebarOpen(true);
 
     if (initialRecipe) {
@@ -184,6 +255,7 @@ export function TerrainStudioModal({
         ...initialRecipe,
         sliders: { ...initialRecipe.sliders },
       });
+      setSessionParentMapId(initialRecipe.parentMapId ?? activeMap?.parentMapId ?? null);
       const decoded = decodeSculptMask(
         initialRecipe.sculptMask,
         orient.gridWidth,
@@ -198,6 +270,7 @@ export function TerrainStudioModal({
       return;
     }
 
+    setSessionParentMapId(activeMap?.parentMapId ?? null);
     const defaultOrient =
       defaultWidth && defaultHeight
         ? detectOrientationFromDimensions(defaultWidth, defaultHeight)
@@ -222,6 +295,22 @@ export function TerrainStudioModal({
         (activeMap ? `${activeMap.title} — Terrain` : 'New World Map'),
     );
   }, [open, initialRecipe, activeMap, defaultMapTitle, defaultWidth, defaultHeight, defaultStyle]);
+
+  // Track rendered canvas CSS width for dynamic cartographic scale bar
+  useEffect(() => {
+    if (!open) return;
+    const canvas = previewCanvasRef.current;
+    if (!canvas) return;
+    const updateWidth = () => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width > 0) setCanvasCssWidth(rect.width);
+    };
+    updateWidth();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [open, zoom, sidebarOpen, recipe.orientation]);
 
   // Keyboard shortcuts: Space for pan in sculpt mode, Ctrl+Z for sculpt undo, Escape to close
   useEffect(() => {
@@ -259,32 +348,35 @@ export function TerrainStudioModal({
     };
   }, [open, onClose]);
 
-  // Live rAF-throttled terrain preview redraw
+  // Dual-resolution terrain preview: fast 60 FPS grid during drag/stroke, crisp ~1024px settle pass after ~150ms
   useEffect(() => {
     if (!open) return;
     if (rafRef.current !== null) {
       window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
     }
+    if (crispTimerRef.current !== null) {
+      window.clearTimeout(crispTimerRef.current);
+      crispTimerRef.current = null;
+    }
+
+    const orient = getOrientationMeta(recipe.orientation);
+    const mask =
+      sculptMaskRef.current.width === orient.gridWidth &&
+      sculptMaskRef.current.height === orient.gridHeight
+        ? sculptMaskRef.current
+        : null;
+
     rafRef.current = window.requestAnimationFrame(() => {
       rafRef.current = null;
       const canvas = previewCanvasRef.current;
       if (!canvas) return;
-      const orient = getOrientationMeta(recipe.orientation);
-      // Preview canvas resolution: 3x internal grid (crisp vector rivers/mountains, instant redraw)
-      const previewW = orient.gridWidth * 3;
-      const previewH = orient.gridHeight * 3;
-      if (canvas.width !== previewW) canvas.width = previewW;
-      if (canvas.height !== previewH) canvas.height = previewH;
+      if (canvas.width !== orient.previewWidth) canvas.width = orient.previewWidth;
+      if (canvas.height !== orient.previewHeight) canvas.height = orient.previewHeight;
 
       if (!scratchCanvasRef.current) {
         scratchCanvasRef.current = document.createElement('canvas');
       }
-
-      const mask =
-        sculptMaskRef.current.width === orient.gridWidth &&
-        sculptMaskRef.current.height === orient.gridHeight
-          ? sculptMaskRef.current
-          : null;
 
       const isDraggingSculpt = isSculptDraggingRef.current;
       const field = generateTerrainField(recipe, mask, { skipRivers: isDraggingSculpt });
@@ -296,12 +388,33 @@ export function TerrainStudioModal({
       renderTerrainToCanvas(canvas, field, recipe.style, recipe.seed, {
         scratchCanvas: scratchCanvasRef.current,
       });
+
+      if (!isDraggingSculpt) {
+        crispTimerRef.current = window.setTimeout(() => {
+          crispTimerRef.current = null;
+          if (isSculptDraggingRef.current) return;
+          const targetCanvas = previewCanvasRef.current;
+          if (!targetCanvas) return;
+          const crispField = generateTerrainField(recipe, mask, {
+            targetWidth: orient.previewWidth,
+            targetHeight: orient.previewHeight,
+            precomputedRivers: lastRiversRef.current,
+          });
+          renderTerrainToCanvas(targetCanvas, crispField, recipe.style, recipe.seed, {
+            scratchCanvas: scratchCanvasRef.current,
+          });
+        }, 150);
+      }
     });
 
     return () => {
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
+      }
+      if (crispTimerRef.current !== null) {
+        window.clearTimeout(crispTimerRef.current);
+        crispTimerRef.current = null;
       }
     };
   }, [open, recipe, sculptRevision]);
@@ -355,6 +468,7 @@ export function TerrainStudioModal({
 
   const paintAtClientPos = useCallback(
     (clientX: number, clientY: number) => {
+      if (activeSculptTool === 'pan') return;
       const canvas = previewCanvasRef.current;
       if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
@@ -363,13 +477,37 @@ export function TerrainStudioModal({
       const normY = (clientY - rect.top) / rect.height;
       if (normX < 0 || normX > 1 || normY < 0 || normY > 1) return;
 
-      const radiusNorm = brushSize / 160;
-      applySculptBrush(sculptMaskRef.current, normX, normY, activeBrush, radiusNorm, 0.22);
+      const orient = getOrientationMeta(recipe.orientation);
+      const cells = brushSliderToGridCells(brushSlider);
+      const radiusNorm = brushCellsToRadiusNorm(
+        cells,
+        Math.min(orient.gridWidth, orient.gridHeight),
+      );
+      applySculptBrush(
+        sculptMaskRef.current,
+        normX,
+        normY,
+        activeSculptTool,
+        radiusNorm,
+        0.22,
+        brushEdge,
+      );
       setHasSculptEdits(true);
       setSculptRevision((r) => r + 1);
     },
-    [activeBrush, brushSize],
+    [activeSculptTool, brushSlider, brushEdge, recipe.orientation],
   );
+
+  const clientToCanvasNorm = (clientX: number, clientY: number): { u: number; v: number } | null => {
+    const canvas = previewCanvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      u: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
+      v: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height)),
+    };
+  };
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -378,37 +516,98 @@ export function TerrainStudioModal({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button === 2) {
+      e.preventDefault();
+    }
     const el = e.currentTarget;
     el.setPointerCapture(e.pointerId);
     const inter = interactionRef.current;
     inter.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    // Two-finger pinch zoom
+    // Two-finger pinch zoom & pan (with 140ms accidental-dab cancel)
     if (inter.pointers.size === 2) {
+      if (
+        inter.mode === 'sculpt' &&
+        inter.strokeCanCancel &&
+        performance.now() - inter.strokeStartTime <= 140
+      ) {
+        const prev = undoStackRef.current.pop();
+        if (prev) {
+          sculptMaskRef.current = prev;
+          setUndoCount(undoStackRef.current.length);
+          setHasSculptEdits(hasSculptMaskEdits(prev));
+        }
+        isSculptDraggingRef.current = false;
+        setSculptRevision((r) => r + 1);
+      }
+      inter.strokeCanCancel = false;
       const pts = Array.from(inter.pointers.values());
       inter.mode = 'pinch';
+      inter.wasPanning = true;
       inter.pinchStartDist = Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y);
       inter.pinchStartZoom = zoom;
+      inter.pinchMidX = (pts[0]!.x + pts[1]!.x) * 0.5;
+      inter.pinchMidY = (pts[0]!.y + pts[1]!.y) * 0.5;
+      inter.pinchStartPanX = pan.x;
+      inter.pinchStartPanY = pan.y;
+      setHoverBrushPos(null);
       return;
+    }
+
+    // Pan triggers: right-click, middle-click, Space+left-click, Hand tool, or Pen-only touch
+    const forcePan =
+      e.button === 2 ||
+      e.button === 1 ||
+      spacePressed ||
+      (studioMode === 'sculpt' && activeSculptTool === 'pan') ||
+      (studioMode === 'sculpt' && penOnly && e.pointerType === 'touch');
+
+    if (cropMode && !forcePan && e.button === 0 && inter.pointers.size === 1) {
+      const pt = clientToCanvasNorm(e.clientX, e.clientY);
+      if (pt) {
+        inter.mode = 'crop';
+        inter.cropAnchorU = pt.u;
+        inter.cropAnchorV = pt.v;
+        setCropRect({ x0: pt.u, y0: pt.v, x1: pt.u, y1: pt.v });
+        return;
+      }
     }
 
     const shouldSculpt =
-      studioMode === 'sculpt' && !spacePressed && e.button === 0 && inter.pointers.size === 1;
+      !cropMode &&
+      !forcePan &&
+      !inter.wasPanning &&
+      studioMode === 'sculpt' &&
+      activeSculptTool !== 'pan' &&
+      e.button === 0 &&
+      inter.pointers.size === 1;
 
     if (shouldSculpt) {
-      // Push undo snapshot before stroke
-      undoStackRef.current.push(cloneSculptMask(sculptMaskRef.current));
-      if (undoStackRef.current.length > MAX_UNDO_STEPS) {
-        undoStackRef.current.shift();
+      const canvas = previewCanvasRef.current;
+      const rect = canvas?.getBoundingClientRect();
+      const insideCanvas =
+        Boolean(rect) &&
+        e.clientX >= rect!.left &&
+        e.clientX <= rect!.right &&
+        e.clientY >= rect!.top &&
+        e.clientY <= rect!.bottom;
+      if (insideCanvas) {
+        undoStackRef.current.push(cloneSculptMask(sculptMaskRef.current));
+        if (undoStackRef.current.length > MAX_UNDO_STEPS) {
+          undoStackRef.current.shift();
+        }
+        setUndoCount(undoStackRef.current.length);
+        inter.mode = 'sculpt';
+        inter.strokeStartTime = performance.now();
+        inter.strokeCanCancel = true;
+        isSculptDraggingRef.current = true;
+        paintAtClientPos(e.clientX, e.clientY);
+        return;
       }
-      setUndoCount(undoStackRef.current.length);
-      inter.mode = 'sculpt';
-      isSculptDraggingRef.current = true;
-      paintAtClientPos(e.clientX, e.clientY);
-      return;
     }
 
     inter.mode = 'pan';
+    inter.wasPanning = true;
     inter.startX = e.clientX;
     inter.startY = e.clientY;
     inter.startPanX = pan.x;
@@ -418,22 +617,39 @@ export function TerrainStudioModal({
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const vp = viewportRef.current;
     const canvas = previewCanvasRef.current;
-    if (vp) {
+    const inter = interactionRef.current;
+
+    const showHoverRing =
+      studioMode === 'sculpt' &&
+      activeSculptTool !== 'pan' &&
+      !cropMode &&
+      !spacePressed &&
+      inter.mode !== 'pan' &&
+      inter.mode !== 'pinch' &&
+      !(e.pointerType === 'touch' && inter.mode !== 'sculpt');
+
+    if (vp && showHoverRing) {
       const vpRect = vp.getBoundingClientRect();
       const canvasRect = canvas?.getBoundingClientRect();
-      const radiusNorm = brushSize / 160;
+      const orient = getOrientationMeta(recipe.orientation);
+      const cells = brushSliderToGridCells(brushSlider);
+      const radiusNorm = brushCellsToRadiusNorm(
+        cells,
+        Math.min(orient.gridWidth, orient.gridHeight),
+      );
       const diameter =
         canvasRect && canvasRect.width > 0 && canvasRect.height > 0
-          ? Math.max(12, radiusNorm * Math.min(canvasRect.width, canvasRect.height) * 2)
-          : Math.max(16, brushSize * 2.2 * zoom);
+          ? Math.max(8, radiusNorm * Math.min(canvasRect.width, canvasRect.height) * 2)
+          : Math.max(10, cells * 2 * zoom);
       setHoverBrushPos({
         x: e.clientX - vpRect.left,
         y: e.clientY - vpRect.top,
         diameter,
       });
+    } else if (!showHoverRing && hoverBrushPos !== null) {
+      setHoverBrushPos(null);
     }
 
-    const inter = interactionRef.current;
     if (!inter.pointers.has(e.pointerId)) return;
     inter.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -444,6 +660,36 @@ export function TerrainStudioModal({
         const nextZoom = inter.pinchStartZoom * (dist / inter.pinchStartDist);
         setZoom(Math.max(0.5, Math.min(6, Number(nextZoom.toFixed(3)))));
       }
+      const midX = (pts[0]!.x + pts[1]!.x) * 0.5;
+      const midY = (pts[0]!.y + pts[1]!.y) * 0.5;
+      setPan({
+        x: inter.pinchStartPanX + (midX - inter.pinchMidX),
+        y: inter.pinchStartPanY + (midY - inter.pinchMidY),
+      });
+      return;
+    }
+
+    if (inter.mode === 'crop') {
+      const pt = clientToCanvasNorm(e.clientX, e.clientY);
+      if (!pt) return;
+      const dx = pt.u - inter.cropAnchorU;
+      const dy = pt.v - inter.cropAnchorV;
+      // Aspect-locked normalized rectangle (since canvas has the orientation's aspect ratio,
+      // equal normalized width & height preserves exact aspect ratio)
+      const span = Math.max(Math.abs(dx), Math.abs(dy));
+      const signX = dx >= 0 ? 1 : -1;
+      const signY = dy >= 0 ? 1 : -1;
+      const maxSpanX = signX > 0 ? 1 - inter.cropAnchorU : inter.cropAnchorU;
+      const maxSpanY = signY > 0 ? 1 - inter.cropAnchorV : inter.cropAnchorV;
+      const clampedSpan = Math.min(span, maxSpanX, maxSpanY);
+      const endU = inter.cropAnchorU + signX * clampedSpan;
+      const endV = inter.cropAnchorV + signY * clampedSpan;
+      setCropRect({
+        x0: Math.min(inter.cropAnchorU, endU),
+        y0: Math.min(inter.cropAnchorV, endV),
+        x1: Math.max(inter.cropAnchorU, endU),
+        y1: Math.max(inter.cropAnchorV, endV),
+      });
       return;
     }
 
@@ -464,14 +710,65 @@ export function TerrainStudioModal({
     const inter = interactionRef.current;
     const wasSculpting = inter.mode === 'sculpt';
     inter.pointers.delete(e.pointerId);
+    if (e.pointerType === 'touch') {
+      setHoverBrushPos(null);
+    }
     if (inter.pointers.size === 0) {
       inter.mode = 'none';
+      inter.wasPanning = false;
+      inter.strokeCanCancel = false;
       if (wasSculpting && isSculptDraggingRef.current) {
         isSculptDraggingRef.current = false;
-        // Re-trace rivers cleanly once the sculpt stroke ends
+        // Re-trace rivers cleanly & trigger crisp preview pass once sculpt stroke ends
         setSculptRevision((r) => r + 1);
       }
     }
+  };
+
+  const handleCreateNestedRegionMap = () => {
+    if (!cropRect) return;
+    const spanW = cropRect.x1 - cropRect.x0;
+    const spanH = cropRect.y1 - cropRect.y0;
+    if (spanW < 0.04 || spanH < 0.04) return;
+
+    const orient = getOrientationMeta(recipe.orientation);
+    const currentScale =
+      sessionScaleOverride ??
+      (activeMap
+        ? { scaleValue: activeMap.scaleValue, scaleUnits: activeMap.scaleUnits }
+        : getDefaultScaleForTemplate(recipe.template));
+
+    const nextBounds = composeRegionBounds(recipe.regionBounds, cropRect);
+    const childScaleValue = Math.max(1, Number((currentScale.scaleValue * spanW).toFixed(1)));
+    const projectedMask = cropSculptMask(
+      sculptMaskRef.current,
+      cropRect,
+      orient.gridWidth,
+      orient.gridHeight,
+    );
+
+    sculptMaskRef.current = projectedMask;
+    undoStackRef.current = [];
+    setUndoCount(0);
+    setHasSculptEdits(hasSculptMaskEdits(projectedMask));
+
+    const parentId = sessionParentMapId ?? activeMap?.id ?? null;
+    setSessionParentMapId(parentId);
+    setSessionScaleOverride({ scaleValue: childScaleValue, scaleUnits: currentScale.scaleUnits });
+    setRecipe((prev) => ({
+      ...prev,
+      regionBounds: nextBounds,
+      parentMapId: parentId,
+    }));
+    setMapTitle((prev) => {
+      const base = prev.trim() || activeMap?.title || 'World';
+      return base.endsWith('Region') ? `${base} (Zoom)` : `${base} — Region`;
+    });
+    setCropMode(false);
+    setCropRect(null);
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setSculptRevision((r) => r + 1);
   };
 
   const bakeAndSave = async (action: 'new-map' | 'apply-base') => {
@@ -528,7 +825,15 @@ export function TerrainStudioModal({
         await onApplyAsBaseImage(stored.asset.id, finalWidth, finalHeight, finalRecipe);
       } else {
         const finalTitle = mapTitle.trim() || 'Procedural Map';
-        await onCreateNewMap(stored.asset.id, finalTitle, finalWidth, finalHeight, finalRecipe);
+        await onCreateNewMap(stored.asset.id, finalTitle, finalWidth, finalHeight, finalRecipe, {
+          parentMapId: sessionParentMapId ?? finalRecipe.parentMapId ?? activeMap?.parentMapId ?? null,
+          ...(sessionScaleOverride
+            ? {
+                scaleValue: sessionScaleOverride.scaleValue,
+                scaleUnits: sessionScaleOverride.scaleUnits,
+              }
+            : {}),
+        });
       }
       onClose();
     } catch (err) {
@@ -541,6 +846,24 @@ export function TerrainStudioModal({
   if (!open) return null;
 
   const orientMeta = getOrientationMeta(recipe.orientation);
+  const brushCells = brushSliderToGridCells(brushSlider);
+  const effectiveScale =
+    sessionScaleOverride ??
+    (activeMap
+      ? { scaleValue: activeMap.scaleValue, scaleUnits: activeMap.scaleUnits }
+      : getDefaultScaleForTemplate(recipe.template));
+  const isCroppedRegion = !isFullRegionBounds(recipe.regionBounds);
+  const normBounds = normalizeRegionBounds(recipe.regionBounds);
+  const regionZoomFactor = (1 / Math.max(0.005, normBounds.x1 - normBounds.x0)).toFixed(1);
+  const scaleBar = formatNiceScaleDistance(
+    canvasCssWidth,
+    effectiveScale.scaleValue,
+    effectiveScale.scaleUnits,
+  );
+  const cropReady =
+    Boolean(cropRect) &&
+    cropRect!.x1 - cropRect!.x0 >= 0.04 &&
+    cropRect!.y1 - cropRect!.y0 >= 0.04;
 
   return (
     <div
@@ -554,9 +877,16 @@ export function TerrainStudioModal({
         <div className="flex min-w-0 items-center gap-2.5">
           <Mountain className="h-5 w-5 shrink-0 text-[var(--ww-accent)]" />
           <div className="min-w-0">
-            <h2 className="truncate font-literary text-base font-semibold">
-              {initialRecipe ? 'Edit Procedural Terrain' : 'Procedural Terrain Studio'}
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="truncate font-literary text-base font-semibold">
+                {initialRecipe ? 'Edit Procedural Terrain' : 'Procedural Terrain Studio'}
+              </h2>
+              {isCroppedRegion && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--ww-accent)]/40 bg-[var(--ww-accent)]/12 px-2 py-0.5 text-[10px] font-medium text-[var(--ww-accent)]">
+                  Nested Region ({regionZoomFactor}×)
+                </span>
+              )}
+            </div>
             <p className="hidden truncate text-[11px] text-[var(--ww-text-muted)] sm:block">
               100% offline, instant &amp; zero-AI · Bakes to {orientMeta.bakeWidth}×{orientMeta.bakeHeight}px flat map
             </p>
@@ -564,6 +894,23 @@ export function TerrainStudioModal({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setCropMode((prev) => !prev);
+              setCropRect(null);
+            }}
+            title="Drag a box on the map to crop & generate a nested child map"
+            className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              cropMode
+                ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+            }`}
+          >
+            <Crop className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{cropMode ? 'Cropping…' : 'Crop Region'}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setSidebarOpen((prev) => !prev)}
@@ -601,6 +948,7 @@ export function TerrainStudioModal({
         {/* Live Pan/Zoom Canvas Viewport (~75-80% width on desktop) */}
         <div
           ref={viewportRef}
+          onContextMenu={(e) => e.preventDefault()}
           onWheel={handleWheel}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
@@ -608,7 +956,7 @@ export function TerrainStudioModal({
           onPointerCancel={handlePointerUpOrCancel}
           onPointerLeave={() => setHoverBrushPos(null)}
           className={`relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[var(--ww-bg)] select-none touch-none ${
-            studioMode === 'sculpt' && !spacePressed
+            cropMode || (studioMode === 'sculpt' && activeSculptTool !== 'pan' && !spacePressed)
               ? 'cursor-crosshair'
               : 'cursor-grab active:cursor-grabbing'
           }`}
@@ -620,65 +968,134 @@ export function TerrainStudioModal({
             }}
             className="flex items-center justify-center p-4 transition-transform duration-75 ease-out will-change-transform"
           >
-            <canvas
-              ref={previewCanvasRef}
-              className="max-h-[78dvh] max-w-[92vw] rounded-xl border border-[var(--ww-border)] shadow-2xl lg:max-h-[84dvh] lg:max-w-[74vw]"
-              style={{
-                aspectRatio: `${orientMeta.gridWidth} / ${orientMeta.gridHeight}`,
-              }}
-            />
+            <div className="relative">
+              <canvas
+                ref={previewCanvasRef}
+                onContextMenu={(e) => e.preventDefault()}
+                className="max-h-[78dvh] max-w-[92vw] rounded-xl border border-[var(--ww-border)] shadow-2xl lg:max-h-[84dvh] lg:max-w-[74vw]"
+                style={{
+                  aspectRatio: `${orientMeta.gridWidth} / ${orientMeta.gridHeight}`,
+                }}
+              />
+
+              {/* Crop Region Selection Overlay */}
+              {cropMode && cropRect && (
+                <div
+                  className="pointer-events-none absolute rounded-sm border-2 border-[var(--ww-accent)] bg-[var(--ww-accent)]/12 shadow-[0_0_0_9999px_rgba(0,0,0,0.42)]"
+                  style={{
+                    left: `${cropRect.x0 * 100}%`,
+                    top: `${cropRect.y0 * 100}%`,
+                    width: `${(cropRect.x1 - cropRect.x0) * 100}%`,
+                    height: `${(cropRect.y1 - cropRect.y0) * 100}%`,
+                  }}
+                >
+                  {cropReady && (
+                    <div className="absolute -top-6 left-0 whitespace-nowrap rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                      {Math.round(effectiveScale.scaleValue * (cropRect.x1 - cropRect.x0))}{' '}
+                      {effectiveScale.scaleUnits} wide
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Sculpt Brush Cursor Indicator (sized to exact rendered canvas radius) */}
-          {studioMode === 'sculpt' && !spacePressed && hoverBrushPos && (
-            <div
-              className="pointer-events-none absolute rounded-full border-2 border-[var(--ww-accent)]/90 bg-[var(--ww-accent)]/10 ring-1 ring-white/75 shadow-sm"
-              style={{
-                width: hoverBrushPos.diameter,
-                height: hoverBrushPos.diameter,
-                left: hoverBrushPos.x - hoverBrushPos.diameter / 2,
-                top: hoverBrushPos.y - hoverBrushPos.diameter / 2,
-              }}
-            />
-          )}
+          {studioMode === 'sculpt' &&
+            activeSculptTool !== 'pan' &&
+            !cropMode &&
+            !spacePressed &&
+            hoverBrushPos && (
+              <div
+                className="pointer-events-none absolute rounded-full border-2 border-[var(--ww-accent)]/90 bg-[var(--ww-accent)]/10 ring-1 ring-white/75 shadow-sm"
+                style={{
+                  width: hoverBrushPos.diameter,
+                  height: hoverBrushPos.diameter,
+                  left: hoverBrushPos.x - hoverBrushPos.diameter / 2,
+                  top: hoverBrushPos.y - hoverBrushPos.diameter / 2,
+                }}
+              />
+            )}
 
           {/* Top-Left Hint Pill */}
           <div className="pointer-events-none absolute top-3 left-3 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/90 px-3 py-1.5 text-[11px] text-[var(--ww-text-muted)] shadow-sm backdrop-blur-sm">
-            {studioMode === 'sculpt'
-              ? 'Drag on map to sculpt · Hold Space + drag to pan · Scroll/pinch to zoom'
-              : 'Drag to pan · Scroll or pinch to inspect coastlines up close'}
+            {cropMode
+              ? 'Drag a rectangle over any bay, island, or valley to generate a nested child map'
+              : studioMode === 'sculpt'
+                ? activeSculptTool === 'pan'
+                  ? 'Hand tool active — drag to pan · Scroll/pinch to zoom'
+                  : 'Drag to sculpt · Right-click, Middle-click, or Space + drag to pan · Scroll/pinch to zoom'
+                : 'Drag to pan · Scroll or pinch to inspect coastlines up close'}
           </div>
 
-          {/* Bottom-Left Zoom Controls */}
-          <div className="absolute bottom-3 left-3 flex items-center gap-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 p-1 shadow-lg backdrop-blur-sm">
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(0.5, Number((z / 1.25).toFixed(2))))}
-              title="Zoom Out"
-              className="rounded-lg p-1.5 text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-text)] cursor-pointer"
-            >
-              <ZoomOut className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setZoom(1);
-                setPan({ x: 0, y: 0 });
-              }}
-              title="Reset View"
-              className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-accent)] cursor-pointer"
-            >
-              <Maximize2 className="h-3 w-3" />
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(6, Number((z * 1.25).toFixed(2))))}
-              title="Zoom In"
-              className="rounded-lg p-1.5 text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-text)] cursor-pointer"
-            >
-              <ZoomIn className="h-3.5 w-3.5" />
-            </button>
+          {/* Crop Action Pill */}
+          {cropMode && cropReady && (
+            <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 px-3 py-2 shadow-xl backdrop-blur-sm">
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                onClick={handleCreateNestedRegionMap}
+              >
+                <Crop className="h-3.5 w-3.5" />
+                Create Nested Region Map
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setCropMode(false);
+                  setCropRect(null);
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          )}
+
+          {/* Bottom-Left Cartographic Scale Bar + Zoom Controls */}
+          <div className="absolute bottom-3 left-3 flex flex-col items-start gap-2">
+            <div className="pointer-events-none rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface)]/90 px-2.5 py-1.5 shadow-sm backdrop-blur-sm">
+              <div className="mb-1 text-[10px] font-semibold tracking-wide text-[var(--ww-text)]">
+                {scaleBar.label}
+              </div>
+              <div
+                className="h-1.5 border-x-2 border-b-2 border-[var(--ww-text)]/80"
+                style={{ width: scaleBar.barPx }}
+              />
+            </div>
+
+            <div className="flex items-center gap-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 p-1 shadow-lg backdrop-blur-sm">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.5, Number((z / 1.25).toFixed(2))))}
+                title="Zoom Out"
+                className="rounded-lg p-1.5 text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-text)] cursor-pointer"
+              >
+                <ZoomOut className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                }}
+                title="Reset View"
+                className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-accent)] cursor-pointer"
+              >
+                <Maximize2 className="h-3 w-3" />
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(6, Number((z * 1.25).toFixed(2))))}
+                title="Zoom In"
+                className="rounded-lg p-1.5 text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-text)] cursor-pointer"
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -746,14 +1163,27 @@ export function TerrainStudioModal({
                   </div>
 
                   <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      title="Pan the map without sculpting"
+                      onClick={() => setActiveSculptTool('pan')}
+                      className={`col-span-2 flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                        activeSculptTool === 'pan'
+                          ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
+                          : 'border-[var(--ww-border)] bg-[var(--ww-surface)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                      }`}
+                    >
+                      <Hand className="h-3.5 w-3.5 shrink-0" />
+                      <span>Hand / Pan</span>
+                    </button>
                     {SCULPT_BRUSHES.map(({ id, label, hint, icon: Icon }) => (
                       <button
                         key={id}
                         type="button"
                         title={hint}
-                        onClick={() => setActiveBrush(id)}
+                        onClick={() => setActiveSculptTool(id)}
                         className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-left text-[11px] font-medium transition-colors cursor-pointer ${
-                          activeBrush === id
+                          activeSculptTool === id
                             ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
                             : 'border-[var(--ww-border)] bg-[var(--ww-surface)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
                         }`}
@@ -767,16 +1197,50 @@ export function TerrainStudioModal({
                   <div>
                     <div className="mb-1 flex items-center justify-between text-[11px] text-[var(--ww-text-muted)]">
                       <span>Brush Size</span>
-                      <span className="font-medium text-[var(--ww-text)]">{brushSize}</span>
+                      <span className="font-medium text-[var(--ww-text)]">
+                        {brushCells} cells
+                      </span>
                     </div>
                     <input
                       type="range"
-                      min={4}
-                      max={30}
-                      value={brushSize}
-                      onChange={(e) => setBrushSize(Number(e.target.value))}
+                      min={0}
+                      max={100}
+                      value={brushSlider}
+                      onChange={(e) => setBrushSlider(Number(e.target.value))}
                       className="w-full accent-[var(--ww-accent)]"
                     />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface)] p-0.5 text-[10px]">
+                      {(['soft', 'hard'] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setBrushEdge(mode)}
+                          className={`rounded-md px-2 py-1 font-medium capitalize cursor-pointer ${
+                            brushEdge === mode
+                              ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                              : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                          }`}
+                        >
+                          {mode} Edge
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setPenOnly((p) => !p)}
+                      title="Stylus draws while single-finger touch always pans"
+                      className={`rounded-lg border px-2 py-1 text-[10px] font-medium transition-colors cursor-pointer ${
+                        penOnly
+                          ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                          : 'border-[var(--ww-border)] bg-[var(--ww-surface)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                      }`}
+                    >
+                      Pen only
+                    </button>
                   </div>
                 </div>
               )}
@@ -958,7 +1422,7 @@ export function TerrainStudioModal({
                 <Plus className="h-3.5 w-3.5" />
                 {savingAction === 'new-map' ? 'Baking Map…' : 'Create as New Map'}
               </Button>
-              {activeMap && onApplyAsBaseImage && (
+              {activeMap && onApplyAsBaseImage && !isCroppedRegion && (
                 <Button
                   type="button"
                   variant="secondary"

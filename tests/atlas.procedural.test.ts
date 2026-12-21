@@ -43,8 +43,12 @@ vi.mock('../src/core/db', async (importOriginal) => {
 
 import {
   applySculptBrush,
+  brushCellsToRadiusNorm,
+  brushSliderToGridCells,
+  composeRegionBounds,
   createDefaultTerrainRecipe,
   createEmptySculptMask,
+  cropSculptMask,
   decodeSculptMask,
   deleteMapTerrainRecipe,
   encodeSculptMask,
@@ -52,6 +56,7 @@ import {
   getOrientationMeta,
   hasSculptMaskEdits,
   loadMapTerrainRecipe,
+  normalizeRegionBounds,
   saveMapTerrainRecipe,
   TERRAIN_STYLES,
   TERRAIN_TEMPLATES,
@@ -353,5 +358,195 @@ describe('Offline Procedural Terrain Studio Engine & Recipe Persistence', () => 
     }
     expect(landCells).toBeGreaterThan(0);
     expect(lowlandCells / landCells).toBeGreaterThanOrEqual(0.6);
+  });
+
+  it('projects regionBounds deterministically (including recursive child-of-child crop & sculpt mask)', () => {
+    const parentRecipe = createDefaultTerrainRecipe({
+      seed: 'nested-region-83',
+      template: 'continents',
+      orientation: 'landscape',
+    });
+    const parentField = generateTerrainField(parentRecipe, null, { skipRivers: true });
+
+    // Crop exact [0.25..0.75, 0.25..0.75] quadrant
+    const childBounds = composeRegionBounds(parentRecipe.regionBounds, {
+      x0: 0.25,
+      y0: 0.25,
+      x1: 0.75,
+      y1: 0.75,
+    });
+    expect(childBounds).toEqual({ x0: 0.25, y0: 0.25, x1: 0.75, y1: 0.75 });
+
+    const childRecipe = createDefaultTerrainRecipe({
+      ...parentRecipe,
+      regionBounds: childBounds,
+      parentMapId: 'parent-1',
+    });
+    const childField = generateTerrainField(childRecipe, null, {
+      targetWidth: 129,
+      targetHeight: 81,
+      skipRivers: true,
+    });
+
+    // Compare exact shared sample points: child center (0.5, 0.5) == parent center (0.5, 0.5)
+    // Use parent grid dimensions (256x160 -> indices 0..255, 0..159) via a matching 256x160 sample
+    const childAtParentStep = generateTerrainField(childRecipe, null, {
+      targetWidth: 129,
+      targetHeight: 81,
+      skipRivers: true,
+    });
+    const parentOdd = generateTerrainField(parentRecipe, null, {
+      targetWidth: 257,
+      targetHeight: 161,
+      skipRivers: true,
+    });
+    // At odd grid (257x161), u = x/256, v = y/160.
+    // Child at (129x81): localU = cx/128 -> u = 0.25 + (cx/128)*0.5 = (64 + cx)/256!
+    for (let cy = 0; cy < 81; cy += 10) {
+      for (let cx = 0; cx < 129; cx += 16) {
+        const px = 64 + cx;
+        const py = 40 + cy;
+        const cElev = childAtParentStep.elevation[cy * 129 + cx]!;
+        const pElev = parentOdd.elevation[py * 257 + px]!;
+        expect(cElev).toBeCloseTo(pElev, 6);
+      }
+    }
+    expect(childField.width).toBe(129);
+    expect(parentField.width).toBe(256);
+
+    // Recursive child-of-child crop: [0.2..0.6] inside [0.25..0.75] -> [0.35..0.55]
+    const grandChildBounds = composeRegionBounds(childBounds, {
+      x0: 0.2,
+      y0: 0.2,
+      x1: 0.6,
+      y1: 0.6,
+    });
+    expect(grandChildBounds.x0).toBeCloseTo(0.35, 6);
+    expect(grandChildBounds.y0).toBeCloseTo(0.35, 6);
+    expect(grandChildBounds.x1).toBeCloseTo(0.55, 6);
+    expect(grandChildBounds.y1).toBeCloseTo(0.55, 6);
+
+    // Sculpt mask projection into cropped child
+    const orient = getOrientationMeta('landscape');
+    const parentMask = createEmptySculptMask(orient.gridWidth, orient.gridHeight);
+    applySculptBrush(parentMask, 0.5, 0.5, 'raise-peak', 0.08, 0.9, 'hard');
+    const croppedMask = cropSculptMask(
+      parentMask,
+      childBounds,
+      orient.gridWidth,
+      orient.gridHeight,
+    );
+    const centerIdx = Math.floor(orient.gridHeight / 2) * orient.gridWidth + Math.floor(orient.gridWidth / 2);
+    expect(croppedMask.elevation[centerIdx]!).toBeGreaterThan(0.5);
+  });
+
+  it('samples high-resolution fields cleanly with bilinear sculpt mask interpolation', () => {
+    const orient = getOrientationMeta('landscape');
+    const recipe = createDefaultTerrainRecipe({
+      seed: 'hi-res-1024',
+      template: 'island',
+      orientation: 'landscape',
+    });
+    const mask = createEmptySculptMask(orient.gridWidth, orient.gridHeight);
+    applySculptBrush(mask, 0.5, 0.5, 'raise-peak', 0.06, 0.8, 'soft');
+
+    const hiField = generateTerrainField(recipe, mask, {
+      targetWidth: orient.previewWidth,
+      targetHeight: orient.previewHeight,
+      skipRivers: true,
+    });
+    expect(hiField.width).toBe(1024);
+    expect(hiField.height).toBe(640);
+    for (let i = 0; i < hiField.elevation.length; i += 17) {
+      const e = hiField.elevation[i]!;
+      const m = hiField.moisture[i]!;
+      expect(Number.isFinite(e)).toBe(true);
+      expect(Number.isFinite(m)).toBe(true);
+      expect(e).toBeGreaterThanOrEqual(0);
+      expect(e).toBeLessThanOrEqual(1);
+      expect(m).toBeGreaterThanOrEqual(0);
+      expect(m).toBeLessThanOrEqual(1);
+    }
+
+    const baseHi = generateTerrainField(recipe, null, {
+      targetWidth: 512,
+      targetHeight: 320,
+      skipRivers: true,
+    });
+    const sculptedHi = generateTerrainField(recipe, mask, {
+      targetWidth: 512,
+      targetHeight: 320,
+      skipRivers: true,
+    });
+    const midIdx = 160 * 512 + 256;
+    expect(sculptedHi.elevation[midIdx]!).toBeGreaterThan(baseHi.elevation[midIdx]!);
+  });
+
+  it('supports non-linear fine brush sizing (1-2 cells) and soft vs. hard edge falloff', () => {
+    // Non-linear curve: lower half stays fine-grained
+    expect(brushSliderToGridCells(0)).toBeCloseTo(1.2, 2);
+    expect(brushSliderToGridCells(25)).toBeLessThan(4);
+    expect(brushSliderToGridCells(100)).toBeCloseTo(36, 1);
+
+    const orient = getOrientationMeta('landscape');
+    const fineMask = createEmptySculptMask(orient.gridWidth, orient.gridHeight);
+    const tinyRadiusNorm = brushCellsToRadiusNorm(1.2, orient.gridHeight);
+    applySculptBrush(fineMask, 0.5, 0.5, 'raise-land', tinyRadiusNorm, 0.5, 'soft');
+
+    let mutatedCells = 0;
+    for (let i = 0; i < fineMask.elevation.length; i++) {
+      if (fineMask.elevation[i]! > 0.001) mutatedCells++;
+    }
+    expect(mutatedCells).toBeGreaterThan(0);
+    expect(mutatedCells).toBeLessThanOrEqual(9);
+
+    // Soft vs Hard edge falloff comparison at outer ring (~60% of radius)
+    const softMask = createEmptySculptMask(100, 100);
+    const hardMask = createEmptySculptMask(100, 100);
+    applySculptBrush(softMask, 0.5, 0.5, 'raise-land', 0.1, 0.5, 'soft');
+    applySculptBrush(hardMask, 0.5, 0.5, 'raise-land', 0.1, 0.5, 'hard');
+    // At 6 pixels off-center (out of 10px radius), hard plateau should be full strength > soft
+    const outerIdx = 50 * 100 + 56;
+    expect(hardMask.elevation[outerIdx]!).toBeGreaterThan(softMask.elevation[outerIdx]!);
+  });
+
+  it('loads legacy v0.8.0-v0.8.2 recipes without regionBounds and round-trips v0.8.3 nested recipes', async () => {
+    // Legacy payload without regionBounds or parentMapId
+    const legacyPayload = JSON.stringify({
+      version: 1,
+      seed: 'legacy-123',
+      template: 'island',
+      orientation: 'square',
+      style: 'biome-atlas',
+      sliders: { seaLevel: 50, roughness: 50, mountains: 45, moisture: 60, rivers: 40 },
+      sculptMask: null,
+    });
+    memDb
+      .prepare('INSERT INTO app_kv (key, value, updated_at) VALUES (?, ?, ?);')
+      .run(terrainRecipeKvKey('legacy-map'), legacyPayload, Date.now());
+
+    const loadedLegacy = await loadMapTerrainRecipe('legacy-map');
+    expect(loadedLegacy).not.toBeNull();
+    expect(loadedLegacy?.seed).toBe('legacy-123');
+    expect(loadedLegacy?.regionBounds).toBeUndefined();
+    expect(loadedLegacy?.parentMapId).toBeUndefined();
+    expect(normalizeRegionBounds(loadedLegacy?.regionBounds)).toEqual({
+      x0: 0,
+      y0: 0,
+      x1: 1,
+      y1: 1,
+    });
+
+    // v0.8.3 nested recipe round-trip
+    const nestedRecipe = createDefaultTerrainRecipe({
+      seed: 'child-456',
+      template: 'archipelago',
+      regionBounds: { x0: 0.2, y0: 0.3, x1: 0.6, y1: 0.7 },
+      parentMapId: 'parent-map-1',
+    });
+    await saveMapTerrainRecipe('child-map-1', nestedRecipe);
+    const loadedNested = await loadMapTerrainRecipe('child-map-1');
+    expect(loadedNested?.regionBounds).toEqual({ x0: 0.2, y0: 0.3, x1: 0.6, y1: 0.7 });
+    expect(loadedNested?.parentMapId).toBe('parent-map-1');
   });
 });

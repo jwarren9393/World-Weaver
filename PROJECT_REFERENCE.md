@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-21 · **Version:** 0.8.2 · **Active Phase:** Lightweight Setting Packs & Expanded Atlas Stamps Complete (Phase 5 + Phase 6 Rounds 1 & 2 Complete) · **Tests:** 124 passing (32 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-21 · **Version:** 0.8.3 · **Active Phase:** Procedural Terrain Studio Overhaul Complete (Dual-Res Preview & High-Res Bake, Pan/Touch Parity, Crop-to-Child Map) · **Tests:** 128 passing (32 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 
@@ -93,7 +93,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer, ProposalSheet
 ├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
-└── tests/                           # Vitest suites (32 files, 124 tests)
+└── tests/                           # Vitest suites (32 files, 128 tests)
 ```
 
 ---
@@ -232,14 +232,14 @@ All 19 tables in `src/core/db/schema.ts`:
 
 ## 9C. Phase 2 — The Atlas (`src/modules/atlas/`)
 - **Maps & Hierarchy (`repository.ts`, `MapModal.tsx`):** `createMap()` atomically inserts a `maps` row and 4 default `map_layers` (`Pins`, `Borders`, `Routes`, `Annotations`). Supports offline **Procedural Terrain** generation, image upload via `mediaStore.put({ kind: 'map' })`, Map Library reuse (`listMediaAssetsForWorld` filtered to `kind === 'map'`), blank canvas presets, or direct **AI Map** jump into From-Scratch base map creation. `wouldCreateMapCycle()` prevents parent-map cycles; `buildMapBreadcrumbs()` renders root-to-current navigation. `deleteMap()` atomically removes the `maps` row plus any `map_terrain_recipe:<mapId>` and `map_overlay_meta:<mapId>` entries in `app_kv`.
-- **Offline Procedural Terrain Studio (`proceduralNoise.ts`, `proceduralTerrain.ts`, `TerrainStudioModal.tsx`, `AtlasPage.tsx`):**
-  - **Zero-AI, zero-dependency engine:** Deterministic `mulberry32` PRNG + 2D Simplex noise + FBM + ridged multifractal + domain warping on a lightweight internal heightmap grid (`256×160` Landscape, `224×224` Square, `192×256` Portrait), upscaled smoothly for live `requestAnimationFrame`-throttled preview and baked to high-resolution flat PNG (`1600×1000`, `2000×2000`, `1200×1600`) in OPFS + `media_assets` (`kind: 'map'`) on save so Atlas pan/zoom stays at 60 FPS.
+- **Offline Procedural Terrain Studio (`proceduralNoise.ts`, `proceduralTerrain.ts`, `TerrainStudioModal.tsx`, `AtlasPage.tsx` — v0.8.3 Overhaul):**
+  - **Dual-resolution rendering & true high-res bake:** Live slider drags and sculpt strokes run at 60 FPS on the lightweight internal grid (`256×160` Landscape, `224×224` Square, `192×256` Portrait); ~150ms after drag/stroke settles, a crisp preview pass re-evaluates per-pixel noise at `1024×640` / `896×896` / `768×1024` (`previewWidth × previewHeight`). Saving/applying bakes a true per-pixel high-resolution PNG (`2048×1280` Landscape, `2048×2048` Square, `1536×2048` Portrait) with bilinear sculpt-mask interpolation (`sampleSculptMaskBilinear()`), resolution-scaled hillshading/coastal ripples, and precomputed river paths into OPFS + `media_assets` (`kind: 'map'`).
+  - **High-frequency coastline detail & `regionBounds`:** `createSimplexNoise2D()` adds `coastDetail()` (2-octave high-frequency FBM along `seaLevelNorm`) for crisp coves and barrier islets. `generateTerrainField()` accepts `regionBounds?: TerrainRegionBounds` (default `{ x0: 0, y0: 0, x1: 1, y1: 1 }`) so any cropped sub-region evaluates deterministic world-space coordinates.
   - **7 landmass templates (`TERRAIN_TEMPLATES`):** `island`, `volcano-island`, `continents`, `archipelago`, `peninsula`, `inland-sea`, and `twin-continents`.
   - **5 core sliders (`0..100`):** `seaLevel`, `roughness`, `mountains` (shaped as narrow spines leaving 60%+ open plains at default settings), `moisture`, and `rivers` (downhill elevation tracing with deterministic noise tie-breaking, coastal BFS bias, Chaikin smoothing, quadratic Bézier tapering, muted slate-blue `#5b7688` ink on `parchment-ink`, and `skipRivers` deferral during mid-drag sculpting).
-  - **Coastlines & Jittered Relief:** Upscaled raster terrain plus a marching-squares sub-pixel coastline contour pass and jittered Poisson-style placement for 4 asymmetric hand-drawn mountain silhouettes (with hatching) and organic woodland clusters.
   - **5 built-in offline cartography styles (`TERRAIN_STYLES`):** `parchment-ink`, `biome-atlas`, `bw-line-art`, `topographic`, and `tactical-blueprint`.
-  - **Guided Procedural Sculpt Mode:** Lightweight `Float32Array` elevation & forest edit masks matching the internal grid with 4 radial brushes (`raise-land`, `carve-water`, `raise-peak`, `paint-forest`), adjustable brush size, 20-step Undo (`Ctrl/Cmd + Z`), and Clear. Blended directly with fractal coastline noise, hillshading, and downhill rivers.
-  - **Full-bleed workspace & `app_kv` recipe persistence:** Full-viewport (`h-dvh`) studio with wheel/pinch zoom + drag pan (~75–80% live canvas + collapsible right sidebar / mobile bottom drawer). Persists `TerrainRecipe` (seed, template, orientation, sliders, style, and optional base64-encoded `Int8Array` sculpt mask) in `app_kv` under `map_terrain_recipe:<mapId>` (zero schema migration required). Reopening **Edit Terrain** from the Atlas header restores the saved recipe cleanly. Entry points: empty-state primary CTA **Generate Procedural Map**, `MapModal`'s **Terrain** tab, and Atlas header **Terrain / Edit Terrain** button.
+  - **Guided Sculpt, Pan & Touch Parity:** 4 radial brushes (`raise-land`, `carve-water`, `raise-peak`, `paint-forest`) plus a dedicated **Hand / Pan** tool, non-linear quadratic brush sizing (`brushSliderToGridCells`: `1.2..36` grid cells), **Soft / Hard** edge toggle (`SculptBrushEdge`), 20-step Undo (`Ctrl/Cmd + Z`), Clear, right-click/middle-click/Space+left-click pan (`onContextMenu` prevented + `wasPanning` guard), **Pen only** mode, 140ms two-finger pinch-zoom/pan accidental-dab cancel, and touch-safe brush ring hiding.
+  - **Scale bar & "Crop & Generate Child Map":** Dynamic cartographic scale bar (`formatNiceScaleDistance()`) in the bottom-left viewport; **Crop Region** tool drags an aspect-locked rectangle and calls `composeRegionBounds()` + `cropSculptMask()` to open a nested child Terrain Studio session (supporting recursive child-of-child crops) with `regionBounds` & `parentMapId` saved in `app_kv` (`map_terrain_recipe:<mapId>`, backwards compatible with v0.8.0–v0.8.2 recipes) and linked via `maps.parent_map_id` on save.
 - **Pan/Zoom & Stylus Drawing (`AtlasCanvas.tsx`, `geometry.ts`):** Imperative `translate3d`/`scale` + `--map-scale` CSS var updates avoid React re-renders during pan/pinch-zoom and preserve zoom/pan across tool tabs. Committed strokes render in a memoized SVG layer (`strokePointsToSvgPath`); active strokes draw onto an overlaid `<canvas>` (capped at 2048px) via `requestAnimationFrame` and simplify via Ramer-Douglas-Peucker (`simplifyStrokePoints`). Supports `freehand`, `polyline`, `polygon` (**Corners** or **Freeform** mode, draggable corner handles mid-draft and in `select` mode, tap-first-dot or right-click to finish), `ruler` (aspect-ratio-correct `computePathDistance`), `eraser` (tap/swipe to delete non-polygon strokes), **Clear** canvas with confirmation, `Pen only` touch-to-pan mode, right-click-and-hold pan (desktop), brief tap-and-hold pan (touch), pinch-zoom stray-point revert, and context-aware `Ctrl/Cmd + Z` / toolbar undo.
 - **Layers, Era Filters & Pins (`PinPopover.tsx`, `AtlasPage.tsx`):** Per-layer visibility toggles, per-layer era filters (`isLayerVisible`), global era overlap filtering (`isRangeVisibleInEra`), and clickable pins linking to Wiki entities (`/wiki?entity=<id>`) or nested child maps.
 - **Phase B — Azgaar-Style Atlas Polish (`atlasMetadata.ts`, `stamps.tsx`, `RegionCardPopover.tsx`, `AtlasCanvas.tsx`, `AtlasPage.tsx` — v0.8.1):**
@@ -295,7 +295,7 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 32 files, 124 tests
+npm test          # Vitest: 32 files, 128 tests
 npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 ```
 
@@ -317,7 +317,7 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/ai.imageModels.test.ts` | NanoGPT `subscription: { included }` + `cost` map + `supportsImageToImage` normalization and `generateImage` img2img payload |
 | `tests/atlas.geometry.test.ts` | Stroke point serialization/simplification, SVG paths, aspect-ratio ruler distance, breadcrumbs/cycle guard, era/layer visibility, viewport zoom |
 | `tests/atlas.repository.test.ts` | Atomic map + 4 default layers creation, nested child maps, pin/stroke CRUD, deletion cascades, and `searchAtlas` (`node:sqlite`) |
-| `tests/atlas.procedural.test.ts` | Procedural Terrain Studio determinism, all 7 landmass templates & 5 offline styles, 4 sculpt brush clamping/blending, and `app_kv` `map_terrain_recipe:<mapId>` save/load/delete round-trip (`node:sqlite`) |
+| `tests/atlas.procedural.test.ts` | Procedural Terrain Studio determinism, all 7 landmass templates & 5 offline styles, curved rivers & `skipRivers`, `regionBounds` recursive sub-region projection, high-res sampling + bilinear sculpt mask interpolation, quadratic brush sizing + soft/hard falloff, and `app_kv` `map_terrain_recipe:<mapId>` legacy/v0.8.3 round-trip (`node:sqlite`) |
 | `tests/atlas.sketchRender.test.ts` | 10 map style presets, `textFree` default ON omitting both `mapTitle` & `worldName` + positive flat-cartography framing, `tolkien-parchment` fictional-landmass hint, `buildBaseMapPrompt`, `filterVisibleSketchStrokes`/`Pins` all-layers-hidden regression, `buildMapImageGenerationRequest`, `selectMapImageSizing`, and non-destructive map/media saving (`node:sqlite`) |
 | `tests/atlas.phaseB.test.ts` | Zoom tier visibility thresholds & override, `app_kv` `map_overlay_meta:<mapId>` save/load/delete/cleanup & CoW fallback, invalid JSON sanitization, all 12 stamp definitions & 3 label typography presets, Region-to-Wiki linking & `formatEntitySummary()` (`node:sqlite`) |
 | `tests/branches.isolation.test.ts` | Multi-level branch lineage cutoffs, entity/FTS5/backlink/spatial/era/event/perspective CoW isolation, `Main Canon` protection, branch discard, diff, and atomic merge (`node:sqlite`) |

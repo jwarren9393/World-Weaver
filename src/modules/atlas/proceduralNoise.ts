@@ -69,6 +69,8 @@ export interface SimplexNoise2D {
     lacunarity?: number,
     persistence?: number,
   ): number;
+  /** High-frequency 2-octave FBM detail for crisp coves, barrier islets, and jagged coastlines. */
+  coastDetail(x: number, y: number): number;
 }
 
 export function createSimplexNoise2D(seed: string | number): SimplexNoise2D {
@@ -203,5 +205,9 @@ export function createSimplexNoise2D(seed: string | number): SimplexNoise2D {
     return fbm(x + warpStrength * qx, y + warpStrength * qy, octaves, lacunarity, persistence);
   };
 
-  return { noise2D, fbm, ridged, warpedFbm };
+  const coastDetail = (x: number, y: number): number => {
+    return fbm(x + 3.7, y - 2.9, 2, 2.2, 0.52);
+  };
+
+  return { noise2D, fbm, ridged, warpedFbm, coastDetail };
 }

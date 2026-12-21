@@ -21,6 +21,22 @@ export type TerrainOrientationId = 'landscape' | 'square' | 'portrait';
 
 export type SculptBrushId = 'raise-land' | 'carve-water' | 'raise-peak' | 'paint-forest';
 
+export type SculptBrushEdge = 'soft' | 'hard';
+
+export interface TerrainRegionBounds {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export const DEFAULT_REGION_BOUNDS: Readonly<TerrainRegionBounds> = {
+  x0: 0,
+  y0: 0,
+  x1: 1,
+  y1: 1,
+};
+
 export interface TerrainSliders {
   seaLevel: number; // 0..100
   roughness: number; // 0..100
@@ -44,6 +60,8 @@ export interface TerrainRecipe {
   style: TerrainStyleId;
   sliders: TerrainSliders;
   sculptMask?: SerializedSculptMask | null;
+  regionBounds?: TerrainRegionBounds;
+  parentMapId?: string | null;
 }
 
 export interface TerrainSculptMask {
@@ -167,6 +185,8 @@ export interface TerrainOrientationMeta {
   label: string;
   gridWidth: number;
   gridHeight: number;
+  previewWidth: number;
+  previewHeight: number;
   bakeWidth: number;
   bakeHeight: number;
 }
@@ -177,24 +197,30 @@ export const TERRAIN_ORIENTATIONS: readonly TerrainOrientationMeta[] = [
     label: 'Landscape',
     gridWidth: 256,
     gridHeight: 160,
-    bakeWidth: 1600,
-    bakeHeight: 1000,
+    previewWidth: 1024,
+    previewHeight: 640,
+    bakeWidth: 2048,
+    bakeHeight: 1280,
   },
   {
     id: 'square',
     label: 'Square',
     gridWidth: 224,
     gridHeight: 224,
-    bakeWidth: 2000,
-    bakeHeight: 2000,
+    previewWidth: 896,
+    previewHeight: 896,
+    bakeWidth: 2048,
+    bakeHeight: 2048,
   },
   {
     id: 'portrait',
     label: 'Portrait',
     gridWidth: 192,
     gridHeight: 256,
-    bakeWidth: 1200,
-    bakeHeight: 1600,
+    previewWidth: 768,
+    previewHeight: 1024,
+    bakeWidth: 1536,
+    bakeHeight: 2048,
   },
 ];
 
@@ -220,6 +246,8 @@ export function createDefaultTerrainRecipe(
       ...(overrides?.sliders ?? {}),
     },
     sculptMask: overrides?.sculptMask ?? null,
+    ...(overrides?.regionBounds ? { regionBounds: normalizeRegionBounds(overrides.regionBounds) } : {}),
+    ...(overrides?.parentMapId !== undefined ? { parentMapId: overrides.parentMapId } : {}),
   };
 }
 
@@ -248,6 +276,87 @@ function clamp(v: number, min: number, max: number): number {
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = clamp01((x - edge0) / (edge1 - edge0));
   return t * t * (3 - 2 * t);
+}
+
+// --- Region Bounds & Scale Helpers ---
+
+export function normalizeRegionBounds(
+  bounds?: Partial<TerrainRegionBounds> | null,
+): TerrainRegionBounds {
+  if (!bounds) return { ...DEFAULT_REGION_BOUNDS };
+  const rawX0 = typeof bounds.x0 === 'number' && Number.isFinite(bounds.x0) ? bounds.x0 : 0;
+  const rawY0 = typeof bounds.y0 === 'number' && Number.isFinite(bounds.y0) ? bounds.y0 : 0;
+  const rawX1 = typeof bounds.x1 === 'number' && Number.isFinite(bounds.x1) ? bounds.x1 : 1;
+  const rawY1 = typeof bounds.y1 === 'number' && Number.isFinite(bounds.y1) ? bounds.y1 : 1;
+
+  const x0 = clamp01(Math.min(rawX0, rawX1));
+  const y0 = clamp01(Math.min(rawY0, rawY1));
+  const x1 = clamp01(Math.max(rawX0, rawX1));
+  const y1 = clamp01(Math.max(rawY0, rawY1));
+
+  if (x1 - x0 < 0.005 || y1 - y0 < 0.005) {
+    return { ...DEFAULT_REGION_BOUNDS };
+  }
+  return { x0, y0, x1, y1 };
+}
+
+export function composeRegionBounds(
+  parentBounds: TerrainRegionBounds | null | undefined,
+  cropRect: TerrainRegionBounds,
+): TerrainRegionBounds {
+  const p = normalizeRegionBounds(parentBounds);
+  const c = normalizeRegionBounds(cropRect);
+  const pw = p.x1 - p.x0;
+  const ph = p.y1 - p.y0;
+  return normalizeRegionBounds({
+    x0: p.x0 + c.x0 * pw,
+    y0: p.y0 + c.y0 * ph,
+    x1: p.x0 + c.x1 * pw,
+    y1: p.y0 + c.y1 * ph,
+  });
+}
+
+export function isFullRegionBounds(bounds?: TerrainRegionBounds | null): boolean {
+  if (!bounds) return true;
+  const n = normalizeRegionBounds(bounds);
+  return (
+    Math.abs(n.x0) < 1e-4 &&
+    Math.abs(n.y0) < 1e-4 &&
+    Math.abs(n.x1 - 1) < 1e-4 &&
+    Math.abs(n.y1 - 1) < 1e-4
+  );
+}
+
+export function getDefaultScaleForTemplate(template: TerrainTemplateId): {
+  scaleValue: number;
+  scaleUnits: string;
+} {
+  switch (template) {
+    case 'continents':
+    case 'twin-continents':
+    case 'inland-sea':
+      return { scaleValue: 2000, scaleUnits: 'km' };
+    case 'peninsula':
+      return { scaleValue: 1000, scaleUnits: 'km' };
+    case 'archipelago':
+      return { scaleValue: 600, scaleUnits: 'km' };
+    case 'island':
+    case 'volcano-island':
+      return { scaleValue: 400, scaleUnits: 'km' };
+  }
+}
+
+/**
+ * Non-linear quadratic brush size curve: maps slider [0..100] to [1.2..36] grid cells,
+ * giving fine-grained precision in the lower half for small bays, straits & lone peaks.
+ */
+export function brushSliderToGridCells(sliderVal: number): number {
+  const t = clamp01(sliderVal / 100);
+  return Number((1.2 + t * t * 34.8).toFixed(2));
+}
+
+export function brushCellsToRadiusNorm(cells: number, gridMinDim = 160): number {
+  return Math.max(1.0, cells) / Math.max(1, gridMinDim);
 }
 
 // --- Sculpt Mask Utilities ---
@@ -283,7 +392,7 @@ export function hasSculptMaskEdits(mask: TerrainSculptMask | null | undefined): 
 }
 
 /**
- * Mutates the sculpt mask in-place with a smooth radial brush.
+ * Mutates the sculpt mask in-place with a smooth or hard radial brush.
  * Coordinates `normX`, `normY` are in [0, 1]; `radiusNorm` is relative to min(width, height).
  */
 export function applySculptBrush(
@@ -293,10 +402,11 @@ export function applySculptBrush(
   brush: SculptBrushId,
   radiusNorm: number,
   strength = 0.24,
+  edge: SculptBrushEdge = 'soft',
 ): void {
   const cx = clamp01(normX) * (mask.width - 1);
   const cy = clamp01(normY) * (mask.height - 1);
-  const radiusPx = Math.max(1.5, radiusNorm * Math.min(mask.width, mask.height));
+  const radiusPx = Math.max(1.0, radiusNorm * Math.min(mask.width, mask.height));
   const r2 = radiusPx * radiusPx;
 
   const minX = Math.max(0, Math.floor(cx - radiusPx));
@@ -313,8 +423,12 @@ export function applySculptBrush(
       if (d2 > r2) continue;
 
       const distRatio = Math.sqrt(d2) / radiusPx;
-      // Smooth cubic falloff
-      const falloff = (1 - distRatio * distRatio) ** 2;
+      const falloff =
+        edge === 'hard'
+          ? distRatio <= 0.72
+            ? 1
+            : 1 - smoothstep(0.72, 1.0, distRatio)
+          : (1 - distRatio * distRatio) ** 2;
       const idx = rowOffset + x;
 
       if (brush === 'raise-land') {
@@ -329,7 +443,12 @@ export function applySculptBrush(
         mask.forest[idx] = clamp01(mask.forest[idx]! - delta * 0.7);
       } else if (brush === 'raise-peak') {
         const cur = mask.elevation[idx]!;
-        const sharpFalloff = (1 - distRatio) ** 2.2;
+        const sharpFalloff =
+          edge === 'hard'
+            ? distRatio <= 0.45
+              ? 1
+              : (1 - (distRatio - 0.45) / 0.55) ** 1.4
+            : (1 - distRatio) ** 2.2;
         const delta = strength * 1.15 * sharpFalloff;
         mask.elevation[idx] = clamp(cur + delta, -1, 1);
       } else if (brush === 'paint-forest') {
@@ -339,6 +458,64 @@ export function applySculptBrush(
       }
     }
   }
+}
+
+export function sampleSculptMaskBilinear(
+  mask: TerrainSculptMask,
+  localU: number,
+  localV: number,
+): { elevDelta: number; forestBoost: number } {
+  const w = mask.width;
+  const h = mask.height;
+  if (w <= 0 || h <= 0) return { elevDelta: 0, forestBoost: 0 };
+
+  const fx = clamp01(localU) * (w - 1);
+  const fy = clamp01(localV) * (h - 1);
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const x1 = Math.min(w - 1, x0 + 1);
+  const y1 = Math.min(h - 1, y0 + 1);
+  const tx = fx - x0;
+  const ty = fy - y0;
+
+  const i00 = y0 * w + x0;
+  const i10 = y0 * w + x1;
+  const i01 = y1 * w + x0;
+  const i11 = y1 * w + x1;
+
+  const e0 = mask.elevation[i00]! * (1 - tx) + mask.elevation[i10]! * tx;
+  const e1 = mask.elevation[i01]! * (1 - tx) + mask.elevation[i11]! * tx;
+  const f0 = mask.forest[i00]! * (1 - tx) + mask.forest[i10]! * tx;
+  const f1 = mask.forest[i01]! * (1 - tx) + mask.forest[i11]! * tx;
+
+  return {
+    elevDelta: e0 * (1 - ty) + e1 * ty,
+    forestBoost: f0 * (1 - ty) + f1 * ty,
+  };
+}
+
+export function cropSculptMask(
+  mask: TerrainSculptMask,
+  cropRect: TerrainRegionBounds,
+  targetWidth: number,
+  targetHeight: number,
+): TerrainSculptMask {
+  const out = createEmptySculptMask(targetWidth, targetHeight);
+  if (!hasSculptMaskEdits(mask)) return out;
+  const c = normalizeRegionBounds(cropRect);
+  const spanX = c.x1 - c.x0;
+  const spanY = c.y1 - c.y0;
+  for (let y = 0; y < targetHeight; y++) {
+    const v = c.y0 + (y / Math.max(1, targetHeight - 1)) * spanY;
+    const row = y * targetWidth;
+    for (let x = 0; x < targetWidth; x++) {
+      const u = c.x0 + (x / Math.max(1, targetWidth - 1)) * spanX;
+      const sample = sampleSculptMaskBilinear(mask, u, v);
+      out.elevation[row + x] = sample.elevDelta;
+      out.forest[row + x] = sample.forestBoost;
+    }
+  }
+  return out;
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {
@@ -744,6 +921,14 @@ function traceRivers(
 export interface GenerateTerrainOptions {
   /** Skip expensive river tracing during active sculpt brush drags */
   skipRivers?: boolean;
+  /** Override output grid width for crisp preview or high-res bake */
+  targetWidth?: number;
+  /** Override output grid height for crisp preview or high-res bake */
+  targetHeight?: number;
+  /** Normalized [0..1] world-space sub-region bounds to sample */
+  regionBounds?: TerrainRegionBounds;
+  /** Reuse precomputed base-grid river paths when evaluating high-res fields */
+  precomputedRivers?: RiverPath[];
 }
 
 export function generateTerrainField(
@@ -752,9 +937,12 @@ export function generateTerrainField(
   options?: GenerateTerrainOptions,
 ): TerrainField {
   const orient = getOrientationMeta(recipe.orientation);
-  const width = orient.gridWidth;
-  const height = orient.gridHeight;
+  const width = Math.max(8, Math.round(options?.targetWidth ?? orient.gridWidth));
+  const height = Math.max(8, Math.round(options?.targetHeight ?? orient.gridHeight));
   const size = width * height;
+  const bounds = normalizeRegionBounds(options?.regionBounds ?? recipe.regionBounds);
+  const spanU = bounds.x1 - bounds.x0;
+  const spanV = bounds.y1 - bounds.y0;
 
   const baseNoise = createSimplexNoise2D(recipe.seed);
   const ridgeNoise = createSimplexNoise2D(`${recipe.seed}:ridges`);
@@ -779,13 +967,17 @@ export function generateTerrainField(
   const moisture = new Float32Array(size);
   const waterMask = new Uint8Array(size);
 
-  const aspect = width / height;
+  const aspect = orient.gridWidth / orient.gridHeight;
+  const exactMaskMatch =
+    Boolean(sculptMask) && sculptMask!.width === width && sculptMask!.height === height;
 
   for (let y = 0; y < height; y++) {
-    const v = y / Math.max(1, height - 1);
+    const localV = y / Math.max(1, height - 1);
+    const v = bounds.y0 + localV * spanV;
     const rowOffset = y * width;
     for (let x = 0; x < width; x++) {
-      const u = x / Math.max(1, width - 1);
+      const localU = x / Math.max(1, width - 1);
+      const u = bounds.x0 + localU * spanU;
       const sx = (u - 0.5) * aspect * baseFreq;
       const sy = (v - 0.5) * baseFreq;
 
@@ -812,23 +1004,37 @@ export function generateTerrainField(
         e = seaLevelNorm + Math.pow(above, 1.32) * 0.72;
       }
 
+      // High-frequency coastline FBM octave for crisp coves, barrier islets & jagged peninsulas
+      const coastBand = Math.exp(-Math.pow((e - seaLevelNorm) / 0.11, 2));
+      if (coastBand > 0.02) {
+        const detail = baseNoise.coastDetail(sx * 6.5 + 19.7, sy * 6.5 - 13.4);
+        e += detail * coastBand * (0.022 + roughnessNorm * 0.032);
+      }
+
       // Apply mountains as distinct narrow spines/ranges above the plains
       const mountainRidge = Math.pow(clamp01(ridgeVal), 1.9);
       const mountainWeight = mountainsNorm * (0.28 + templateShape.ridgeBoost * 0.48);
       const landFactor = smoothstep(seaLevelNorm - 0.02, seaLevelNorm + 0.14, e);
       e += mountainRidge * mountainWeight * (0.1 + landFactor * 0.9);
 
-      // Blend user sculpt mask if provided
+      // Blend user sculpt mask if provided (direct at base grid, bilinear at high-res)
       let forestBoost = 0;
-      if (sculptMask && sculptMask.width === width && sculptMask.height === height) {
-        const idx = rowOffset + x;
-        const elevDelta = sculptMask.elevation[idx]!;
+      if (sculptMask) {
+        let elevDelta = 0;
+        if (exactMaskMatch) {
+          const idx = rowOffset + x;
+          elevDelta = sculptMask.elevation[idx]!;
+          forestBoost = sculptMask.forest[idx]!;
+        } else {
+          const sampled = sampleSculptMaskBilinear(sculptMask, localU, localV);
+          elevDelta = sampled.elevDelta;
+          forestBoost = sampled.forestBoost;
+        }
         if (Math.abs(elevDelta) > 0.001) {
           // Modulate sculpt delta gently with fractal detail so carved/raised coasts stay organic
           const coastDetail = baseNoise.fbm(sx * 3.1, sy * 3.1, 3, 2.1, 0.55) * 0.09;
           e += elevDelta * 0.65 + coastDetail * Math.sign(elevDelta) * Math.abs(elevDelta);
         }
-        forestBoost = sculptMask.forest[idx]!;
       }
 
       e = clamp01(e);
@@ -844,17 +1050,19 @@ export function generateTerrainField(
     }
   }
 
-  const rivers = options?.skipRivers
-    ? []
-    : traceRivers(
-        width,
-        height,
-        elevation,
-        waterMask,
-        seaLevelNorm,
-        recipe.sliders.rivers,
-        recipe.seed,
-      );
+  const rivers = options?.precomputedRivers
+    ? options.precomputedRivers
+    : options?.skipRivers
+      ? []
+      : traceRivers(
+          width,
+          height,
+          elevation,
+          waterMask,
+          seaLevelNorm,
+          recipe.sliders.rivers,
+          recipe.seed,
+        );
 
   return {
     width,
@@ -941,10 +1149,16 @@ function sampleStyleColor(
   coastDist: number,
   isCoastEdge: boolean,
   grain: number,
+  coastBandUnit = 1,
 ): Rgb {
   const isWater = elev <= sea;
   const landRel = isWater ? 0 : clamp01((elev - sea) / Math.max(0.05, 1 - sea));
   const waterRel = isWater ? clamp01(elev / Math.max(0.05, sea)) : 1;
+  const r2 = 2 * coastBandUnit;
+  const r3 = 3 * coastBandUnit;
+  const r4 = 4 * coastBandUnit;
+  const r5 = 5 * coastBandUnit;
+  const r6 = 6 * coastBandUnit;
 
   switch (style) {
     case 'parchment-ink': {
@@ -953,9 +1167,9 @@ function sampleStyleColor(
         const baseWater: Rgb = [212, 198, 172];
         const shallowWater: Rgb = [225, 214, 191];
         let col = lerpRgb(baseWater, shallowWater, waterRel * 0.75);
-        // Subtle coastal ripple lines at distance 2 and 5
-        if (coastDist === 2 || coastDist === 5) {
-          col = lerpRgb(col, [120, 96, 72], coastDist === 2 ? 0.32 : 0.16);
+        // Subtle coastal ripple lines scaled to resolution
+        if (coastDist === r2 || coastDist === r5) {
+          col = lerpRgb(col, [120, 96, 72], coastDist === r2 ? 0.32 : 0.16);
         }
         return [
           clamp(col[0] + grain, 0, 255),
@@ -1027,8 +1241,8 @@ function sampleStyleColor(
       if (isCoastEdge) return [24, 22, 20];
       if (isWater) {
         // Clean paper white with coastal ink ripple hatching
-        if (coastDist === 2 || coastDist === 4 || coastDist === 6) {
-          return coastDist === 2 ? [115, 110, 104] : [188, 184, 178];
+        if (coastDist === r2 || coastDist === r4 || coastDist === r6) {
+          return coastDist === r2 ? [115, 110, 104] : [188, 184, 178];
         }
         return [244, 242, 237];
       }
@@ -1077,7 +1291,7 @@ function sampleStyleColor(
         const deep: Rgb = [13, 25, 42];
         const shallow: Rgb = [20, 42, 66];
         let col = lerpRgb(deep, shallow, waterRel);
-        if (coastDist === 3) {
+        if (coastDist === r3) {
           col = lerpRgb(col, [56, 189, 248], 0.22);
         }
         return col;
@@ -1111,17 +1325,33 @@ export function renderTerrainToCanvas(
   if (!ctx) return;
 
   const { width, height, elevation, moisture, waterMask, seaLevelNorm, rivers } = field;
-  const coastDist = computeCoastalDistance(width, height, waterMask, 7);
+  const resScale = Math.max(1, width / 256);
+  const coastBandUnit = Math.max(1, Math.round(resScale));
+  const coastDist = computeCoastalDistance(
+    width,
+    height,
+    waterMask,
+    Math.min(48, Math.max(7, Math.round(7 * resScale))),
+  );
 
-  const offscreen = options?.scratchCanvas ?? document.createElement('canvas');
-  if (offscreen.width !== width) offscreen.width = width;
-  if (offscreen.height !== height) offscreen.height = height;
-  const offCtx = offscreen.getContext('2d');
-  if (!offCtx) return;
+  const outW = targetCanvas.width;
+  const outH = targetCanvas.height;
+  const directRaster = width === outW && height === outH;
 
-  const imgData = offCtx.createImageData(width, height);
+  const offscreen = directRaster
+    ? targetCanvas
+    : (options?.scratchCanvas ?? document.createElement('canvas'));
+  if (!directRaster) {
+    if (offscreen.width !== width) offscreen.width = width;
+    if (offscreen.height !== height) offscreen.height = height;
+  }
+  const rasterCtx = directRaster ? ctx : offscreen.getContext('2d');
+  if (!rasterCtx) return;
+
+  const imgData = rasterCtx.createImageData(width, height);
   const data = imgData.data;
   const grainRng = createMulberry32(hashSeedString(`${seed}:grain`));
+  const slopeGain = 4.5 * resScale;
 
   for (let y = 0; y < height; y++) {
     const row = y * width;
@@ -1144,13 +1374,13 @@ export function renderTerrainToCanvas(
         }
       }
 
-      // Directional NW hillshade
+      // Directional NW hillshade (scaled to resolution so high-res bakes stay crisp)
       const eL = elevation[row + Math.max(0, x - 1)]!;
       const eR = elevation[row + Math.min(width - 1, x + 1)]!;
       const eU = elevation[Math.max(0, y - 1) * width + x]!;
       const eD = elevation[Math.min(height - 1, y + 1) * width + x]!;
-      const slopeX = (eR - eL) * 4.5;
-      const slopeY = (eD - eU) * 4.5;
+      const slopeX = (eR - eL) * slopeGain;
+      const slopeY = (eD - eU) * slopeGain;
       const hillShade = clamp01(0.52 - slopeX * 0.55 - slopeY * 0.55);
 
       const grain = (grainRng() - 0.5) * 9;
@@ -1163,6 +1393,7 @@ export function renderTerrainToCanvas(
         coastDist[idx]!,
         isCoastEdge,
         grain,
+        coastBandUnit,
       );
 
       const p = idx * 4;
@@ -1173,15 +1404,15 @@ export function renderTerrainToCanvas(
     }
   }
 
-  offCtx.putImageData(imgData, 0, 0);
+  rasterCtx.putImageData(imgData, 0, 0);
 
-  const outW = targetCanvas.width;
-  const outH = targetCanvas.height;
   ctx.save();
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.clearRect(0, 0, outW, outH);
-  ctx.drawImage(offscreen, 0, 0, outW, outH);
+  if (!directRaster) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.clearRect(0, 0, outW, outH);
+    ctx.drawImage(offscreen, 0, 0, outW, outH);
+  }
 
   const scaleUnit = Math.min(outW, outH) / 1000;
 
@@ -1358,8 +1589,9 @@ export function renderTerrainToCanvas(
     const mtnCandidates: Array<{ x: number; y: number; landRel: number }> = [];
     const treeCandidates: Array<{ x: number; y: number; moist: number }> = [];
 
-    for (let y = 3; y < height - 3; y += 2) {
-      for (let x = 3; x < width - 3; x += 2) {
+    const symStep = Math.max(2, Math.round(2 * resScale));
+    for (let y = symStep; y < height - symStep; y += symStep) {
+      for (let x = symStep; x < width - symStep; x += symStep) {
         const idx = y * width + x;
         if (waterMask[idx] === 1) continue;
         const landRel = (elevation[idx]! - seaLevelNorm) / Math.max(0.05, 1 - seaLevelNorm);
@@ -1469,7 +1701,14 @@ export async function bakeTerrainToBlob(
   sculptMask?: TerrainSculptMask | null,
 ): Promise<{ blob: Blob; width: number; height: number }> {
   const orient = getOrientationMeta(recipe.orientation);
-  const field = generateTerrainField(recipe, sculptMask);
+  // Trace rivers on the lightweight base grid, then evaluate crisp per-pixel noise at full bake resolution
+  const baseRivers =
+    recipe.sliders.rivers > 2 ? generateTerrainField(recipe, sculptMask).rivers : [];
+  const field = generateTerrainField(recipe, sculptMask, {
+    targetWidth: orient.bakeWidth,
+    targetHeight: orient.bakeHeight,
+    precomputedRivers: baseRivers,
+  });
 
   const canvas = document.createElement('canvas');
   canvas.width = orient.bakeWidth;
@@ -1542,6 +1781,10 @@ export async function loadMapTerrainRecipe(mapId: string): Promise<TerrainRecipe
         rivers: clamp(Number(parsed.sliders.rivers ?? 50), 0, 100),
       },
       sculptMask: parsed.sculptMask ?? null,
+      ...(parsed.regionBounds ? { regionBounds: normalizeRegionBounds(parsed.regionBounds) } : {}),
+      ...(typeof parsed.parentMapId === 'string' || parsed.parentMapId === null
+        ? { parentMapId: parsed.parentMapId }
+        : {}),
     };
   } catch {
     return null;

@@ -978,14 +978,16 @@ export function AtlasPage(): React.JSX.Element {
           defaultHeight={terrainStudioDefaults.height}
           defaultStyle={activeSettingPack.defaultTerrainStyle}
           onClose={() => setTerrainStudioOpen(false)}
-          onCreateNewMap={async (mediaId, title, width, height, recipe) => {
+          onCreateNewMap={async (mediaId, title, width, height, recipe, meta) => {
             const created = await handleCreateMap({
               worldId: activeWorld.id,
               title,
-              parentMapId: null,
+              parentMapId: meta?.parentMapId ?? null,
               baseMediaId: mediaId,
               width,
               height,
+              ...(meta?.scaleValue ? { scaleValue: meta.scaleValue } : {}),
+              ...(meta?.scaleUnits ? { scaleUnits: meta.scaleUnits } : {}),
             });
             await saveMapTerrainRecipe(created.id, recipe);
             setActiveMapTerrainRecipe(recipe);
@@ -2182,16 +2184,16 @@ export function AtlasPage(): React.JSX.Element {
         defaultHeight={terrainStudioDefaults.height}
         defaultStyle={activeSettingPack.defaultTerrainStyle}
         onClose={() => setTerrainStudioOpen(false)}
-        onCreateNewMap={async (mediaId, title, width, height, recipe) => {
+        onCreateNewMap={async (mediaId, title, width, height, recipe, meta) => {
           const created = await handleCreateMap({
             worldId: activeWorld.id,
             title,
-            parentMapId: activeMap.parentMapId,
+            parentMapId: meta?.parentMapId ?? activeMap.parentMapId,
             baseMediaId: mediaId,
             width,
             height,
-            scaleValue: activeMap.scaleValue,
-            scaleUnits: activeMap.scaleUnits,
+            scaleValue: meta?.scaleValue ?? activeMap.scaleValue,
+            scaleUnits: meta?.scaleUnits ?? activeMap.scaleUnits,
           });
           await saveMapTerrainRecipe(created.id, recipe);
           setActiveMapTerrainRecipe(recipe);

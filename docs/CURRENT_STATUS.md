@@ -1,12 +1,19 @@
 # World Weaver — Current Status
 
 **Last updated:** 2026-12-21  
-**Active Milestone:** Version `0.8.2` — **Lightweight Setting Packs & Expanded Atlas Stamps Complete** · Atlas Overhaul Phases A & B Complete · Phase 5 Complete · Phase 6 Rounds 1 & 2 Complete · Open: **Map-aware AI Lenses** (Phase 2)  
+**Active Milestone:** Version `0.8.3` — **Procedural Terrain Studio Overhaul Complete** · Setting Packs & 24 Stamps Complete · Atlas Overhaul Phases A & B Complete · Phase 5 Complete · Phase 6 Rounds 1 & 2 Complete · Open: **Map-aware AI Lenses** (Phase 2)  
 **Repository:** `https://github.com/jwarren9393/World-Weaver` (branch `main`)  
 **Hosting & Deploy:** Cloudflare Workers Static Assets (`wrangler.toml` serving `dist/` with SPA fallback; build command `npm run build`, deploy `npx wrangler deploy`) + optional `world-weaver-sync` R2 Worker (`worker/wrangler.toml`, deploy `npm run deploy:sync`)  
-**Verification:** `npm test` — **32 files, 124 tests passing** · `npm run typecheck` — **passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
+**Verification:** `npm test` — **32 files, 128 tests passing** · `npm run typecheck` — **passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`)
 
-## What Was Just Completed (Procedural Terrain Visual Polish — v0.8.2)
+## What Was Just Completed (Procedural Terrain Studio Overhaul — v0.8.3)
+- **Dual-Resolution Preview & True High-Res Bake (`proceduralNoise.ts`, `proceduralTerrain.ts`, `TerrainStudioModal.tsx`):** Added `coastDetail()` high-frequency coastline FBM octave along `seaLevelNorm`. Live slider drags and sculpt strokes stay 60 FPS on the lightweight base grid (`256×160` etc.), then automatically re-evaluate crisp per-pixel preview (`1024×640` / `896×896` / `768×1024`) after ~150ms idle. Saving bakes a true per-pixel `2048×1280` / `2048×2048` / `1536×2048` PNG with bilinear sculpt-mask interpolation and resolution-scaled hillshading/coastal ripples.
+- **Pan/Zoom Input Fixes & Fine Sculpt Controls (`TerrainStudioModal.tsx`, `proceduralTerrain.ts`):** Prevented browser context menus on right-click (`onContextMenu`), added right-click/middle-click/Space+left-click pan with a `wasPanning` guard, added a dedicated **Hand / Pan** button, replaced linear brush sizing with a quadratic curve (`1.2–36` grid cells), and added a **Soft / Hard** edge toggle.
+- **Touchscreen Parity & Scale Bar (`TerrainStudioModal.tsx`):** Added **Pen only** mode, 140ms two-finger pinch-zoom/pan accidental-dab cancel, touch-safe hover ring hiding, and a dynamic cartographic scale bar in the bottom-left viewport.
+- **Crop & Generate Child Map (`proceduralTerrain.ts`, `TerrainStudioModal.tsx`, `AtlasPage.tsx`):** Added **Crop Region** tool to drag an aspect-locked rectangle, compute recursive `regionBounds` + proportional `scaleValue` + projected `sculptMask`, and open a nested Terrain Studio session saving `maps.parent_map_id` and `app_kv` `map_terrain_recipe:<mapId>` (no schema v3 migration, backwards compatible with v0.8.0–v0.8.2 recipes).
+- **Tests:** Expanded `tests/atlas.procedural.test.ts` (9 tests) covering `regionBounds` recursive projection, high-res sampling, quadratic fine brush + soft/hard falloff, and legacy/v0.8.3 recipe persistence (**32 files, 128 tests passing**).
+
+## Previously Completed (Procedural Terrain Visual Polish — v0.8.2)
 - **Curved, tapered downhill rivers (`src/modules/atlas/proceduralTerrain.ts`):** Added deterministic noise tie-breaking + coastal distance BFS bias so rivers never walk in straight horizontal lines, discarded short/stuck orphan paths (`< 10` cells), smoothed paths with 2-pass Chaikin corner-cutting + quadratic Bézier curves, tapered width from headwaters to mouth, and switched `parchment-ink` river ink to muted slate-blue `#5b7688`. Mid-drag sculpting defers river re-tracing until `pointerup`/`pointercancel` (`skipRivers`).
 - **Jittered Poisson-style relief & open plains (`proceduralTerrain.ts`):** Replaced grid-loop chevrons/trees with jittered Poisson-spaced placement, 4 asymmetric hand-drawn mountain silhouettes with shadow hatching, and raised mountain shaping so default settings leave generous open plains/lowlands (60%+) for borders and pins.
 - **Distinct templates & sub-pixel coastlines (`proceduralTerrain.ts`):** Strengthened all 7 macro template masks (`island`, `volcano-island`, `continents`, `archipelago`, `peninsula`, `inland-sea`, `twin-continents`) and added a marching-squares sub-pixel coastline contour pass for crisp edges when zoomed in.

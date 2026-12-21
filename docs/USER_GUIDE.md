@@ -1,6 +1,6 @@
 # World Weaver — Complete User Guide & Tutorial
 
-> **Version:** 0.8.2 · **Last updated:** 2026-12-21 · **Live App:** [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/)  
+> **Version:** 0.8.3 · **Last updated:** 2026-12-21 · **Live App:** [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/)  
 > **Work in Progress:** World Weaver is actively under development. Its core tools—interactive maps (including the 100% offline **Procedural Terrain Studio** plus optional AI map polish), timelines and branching, the Wiki, competing perspectives, AI Wands, Drop-In Play, portable `.ww-backup` exports, and optional Cloud Sync—are up and running today. A few planned features (such as map-aware AI lenses) are still on the roadmap and screens continue to be refined.
 
 > **A plain-English handbook for building living worlds, generating and illustrating interactive maps, branching timelines, and playing inside your own lore.**  
@@ -231,13 +231,15 @@ The **Atlas** lets you generate instant, high-resolution landmasses completely o
 
 ### Offline Procedural Terrain Studio (Zero AI Required)
 Click **Generate Procedural Map** on an empty world, choose the **Terrain** tab inside **New Map**, or click **Terrain** (or **Edit Terrain** on a procedural map) in the Atlas header to open the full-screen **Procedural Terrain Studio**:
-- **Full-Screen Live Preview:** Drag to pan and scroll or pinch to zoom right up to the coastlines while adjusting controls. Collapse or expand the side panel (or bottom drawer on mobile/tablet) anytime for maximum map view.
+- **Full-Screen Dual-Resolution Live Preview:** Drag to pan and scroll or pinch to zoom right up to the coastlines while adjusting controls. Sliders and brush strokes stay silky-smooth at 60 FPS, then automatically sharpen to crisp high-resolution detail a moment after you pause. Collapse or expand the side panel (or bottom drawer on mobile/tablet) anytime for maximum map view.
+- **Dynamic Scale Bar:** A cartographic scale bar in the bottom-left corner updates live with your zoom level and map scale.
 - **7 Landmass Templates & Seed Reroll:** Pick from **Island**, **Volcano Island**, **Continents**, **Archipelago**, **Peninsula**, **Inland Sea**, or **Twin Continents**, and type any **World Seed** or click the dice button to reroll instantly.
-- **Orientation / Size:** Switch between **Landscape** (`1600×1000`), **Square** (`2000×2000`), and **Portrait** (`1200×1600`).
+- **Orientation / Size:** Switch between **Landscape** (`2048×1280`), **Square** (`2048×2048`), and **Portrait** (`1536×2048`).
 - **5 Core Terrain Sliders:** Drag **Sea Level**, **Roughness**, **Mountains**, **Moisture**, and **Rivers** (real downhill flow from high peaks to the sea) with instant live redraw.
 - **5 Built-In Offline Cartography Styles:** Switch between **Parchment & Ink**, **Biome Atlas**, **B&W Line Art**, **Topographic**, and **Tactical Blueprint** with zero API keys or internet connection.
-- **Guided Sculpt Brushes:** Switch from **From Scratch** to **Sculpt Brushes** at the top of the control panel to shape the map directly with **Raise Land**, **Carve Water**, **Raise Peak**, and **Paint Forest** (with adjustable brush size, **Undo** / `Ctrl+Z`, and **Clear**). Your strokes blend naturally into fractal coastlines, elevation shading, and downhill rivers. (Hold `Space` + drag to pan while sculpting.)
-- **Save & Edit Anytime:** Enter a title and click **Create as New Map** or **Apply as Base Image** (non-destructive—your previous map image stays in the Map Library). World Weaver bakes a crisp flat image so Atlas panning stays silky-smooth at 60 FPS, and remembers your seed, sliders, style, and sculpt edits so clicking **Edit Terrain** later picks up right where you left off.
+- **Guided Sculpt Brushes, Hand Pan & Tablet Support:** Switch from **From Scratch** to **Sculpt Brushes** at the top of the control panel to shape the map directly with **Raise Land**, **Carve Water**, **Raise Peak**, and **Paint Forest**, or switch to **Hand / Pan** to move around safely. Fine-tune small bays and straits with the precision brush-size slider (down to ~1 grid cell), toggle **Soft Edge / Hard Edge** for rolling hills vs. crisp cliffs, and enable **Pen only** on tablets so your stylus draws while your finger pans. On desktop, right-click drag, middle-click drag, or `Space` + drag pans cleanly without leaving stray marks.
+- **Crop & Generate Child Map:** Click **Crop Region** in the top studio bar and drag a rectangle over any bay, island chain, or mountain valley, then click **Create Nested Region Map**. World Weaver zooms into that exact sub-region at full detail (preserving your seed, style, and sculpted terrain, and scaling the map distance proportionally) so you can save it as a linked child map in your Atlas hierarchy.
+- **Save & Edit Anytime:** Enter a title and click **Create as New Map** or **Apply as Base Image** (non-destructive—your previous map image stays in the Map Library). World Weaver bakes a crisp `2048px`-class flat image so Atlas panning stays silky-smooth at 60 FPS, and remembers your seed, sliders, sculpt edits, and cropped region bounds so clicking **Edit Terrain** later picks up right where you left off.
 
 ### Creating, Nesting & Configuring Maps
 Click **+** next to the map dropdown in the Atlas header (or **Create / Upload Map** on an empty world, or the **Gear icon** for **Map Settings** on the current map):
