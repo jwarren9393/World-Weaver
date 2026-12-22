@@ -51,9 +51,25 @@ import {
   listMapPins,
   listMaps,
   listMapStrokes,
+  listPinCountsByMapForWorld,
   searchAtlas,
   updateMap,
 } from '../src/modules/atlas/repository';
+import {
+  buildMapHubEntries,
+  deriveMapType,
+  formatMapScale,
+  formatQuickCounts,
+  getMapParentLabel,
+  matchesMapHubFilter,
+  resolveInitialAtlasMapId,
+} from '../src/modules/atlas/mapHub';
+import {
+  createDefaultTerrainRecipe,
+  type ProceduralMapRecipe,
+} from '../src/modules/atlas/proceduralTerrain';
+import { createDefaultCityRecipe } from '../src/modules/atlas/proceduralCity';
+import { createDefaultSectorRecipe } from '../src/modules/atlas/proceduralSector';
 
 const WORLD_ID = 'world-1';
 const BRANCH_ID = 'branch-canon';
@@ -166,5 +182,115 @@ describe('atlas repository (SQLite)', () => {
     expect(remainingMaps[0]?.parentMapId).toBeNull();
     expect(await listMapPins(parent.id, BRANCH_ID)).toHaveLength(0);
     expect(await listMapStrokes(parent.id, BRANCH_ID)).toHaveLength(0);
+  });
+
+  it('derives map type badges, hierarchy labels, counts, filters, and default route behavior', async () => {
+    const continent = await createMap({
+      worldId: WORLD_ID,
+      title: 'Aurelia',
+      scaleValue: 1200,
+      scaleUnits: 'km',
+    });
+    const city = await createMap({
+      worldId: WORLD_ID,
+      parentMapId: continent.id,
+      title: 'Port Valen',
+      scaleValue: 12,
+      scaleUnits: 'km',
+    });
+    memDb
+      .prepare(
+        `INSERT INTO media_assets
+         (id, world_id, kind, mime_type, byte_size, width, height, opfs_path, created_at)
+         VALUES (?, ?, 'map', 'image/png', 1024, 1600, 1000, 'maps/old-chart.png', ?);`,
+      )
+      .run('media-123', WORLD_ID, Date.now());
+    const uploaded = await createMap({
+      worldId: WORLD_ID,
+      title: 'Old Chart',
+      baseMediaId: 'media-123',
+      scaleValue: 400,
+      scaleUnits: 'mi',
+    });
+
+    const terrainRecipe = createDefaultTerrainRecipe({ seed: 'seed-t' });
+    const cityRecipe = createDefaultCityRecipe({ seed: 'seed-c' });
+    const sectorRecipe = createDefaultSectorRecipe({ seed: 'seed-s' });
+
+    expect(deriveMapType(continent, terrainRecipe)).toEqual({ kind: 'terrain', label: 'Terrain' });
+    expect(deriveMapType(city, cityRecipe)).toEqual({ kind: 'city', label: 'City' });
+    expect(deriveMapType(continent, sectorRecipe)).toEqual({ kind: 'sector', label: 'Sector' });
+    expect(deriveMapType(uploaded, null)).toEqual({ kind: 'uploaded', label: 'Uploaded' });
+    expect(deriveMapType(continent, null)).toEqual({ kind: 'blank', label: 'Blank' });
+
+    expect(formatMapScale(1200, 'km')).toBe('1,200 km');
+    expect(formatMapScale(12.5, 'mi')).toBe('12.5 mi');
+    expect(formatQuickCounts({ pins: 1, vectorPlaces: 0, children: 0 })).toEqual(['1 pin']);
+    expect(formatQuickCounts({ pins: 3, vectorPlaces: 14, children: 2 })).toEqual([
+      '3 pins',
+      '14 places',
+      '2 child maps',
+    ]);
+
+    const maps = await listMaps(WORLD_ID);
+    const mapsById = new Map(maps.map((m) => [m.id, m]));
+    expect(getMapParentLabel(continent, mapsById)).toBeNull();
+    expect(getMapParentLabel(city, mapsById)).toBe('Child of Aurelia');
+
+    // Default /atlas route opens All Maps hub (null) when ?map= is absent or invalid
+    expect(resolveInitialAtlasMapId(null, maps)).toBeNull();
+    expect(resolveInitialAtlasMapId('missing-map', maps)).toBeNull();
+    expect(resolveInitialAtlasMapId(city.id, maps)).toBe(city.id);
+
+    const layers = await listMapLayers(continent.id);
+    const pinsLayer = layers.find((l) => l.kind === 'pins');
+    if (pinsLayer) {
+      await createMapPin({
+        mapId: continent.id,
+        layerId: pinsLayer.id,
+        branchId: BRANCH_ID,
+        xNorm: 0.4,
+        yNorm: 0.6,
+        icon: 'pin',
+        label: 'Capital',
+      });
+    }
+
+    const pinCounts = await listPinCountsByMapForWorld(WORLD_ID, BRANCH_ID);
+    expect(pinCounts.get(continent.id)).toBe(1);
+    expect(pinCounts.get(city.id) ?? 0).toBe(0);
+
+    const entries = buildMapHubEntries(
+      maps,
+      new Map<string, ProceduralMapRecipe | null>([
+        [continent.id, terrainRecipe],
+        [city.id, cityRecipe],
+        [uploaded.id, null],
+      ]),
+      pinCounts,
+      new Map([[continent.id, 18]]),
+    );
+
+    // Ordered parent -> child right beneath its parent
+    const continentIdx = entries.findIndex((e) => e.map.id === continent.id);
+    const cityIdx = entries.findIndex((e) => e.map.id === city.id);
+    expect(cityIdx).toBe(continentIdx + 1);
+    expect(entries[cityIdx]?.depth).toBe(1);
+    expect(entries[cityIdx]?.parentTitle).toBe('Aurelia');
+    expect(entries[continentIdx]?.counts).toEqual({ pins: 1, vectorPlaces: 18, children: 1 });
+
+    expect(matchesMapHubFilter(entries[continentIdx]!, 'terrain', '')).toBe(true);
+    expect(matchesMapHubFilter(entries[continentIdx]!, 'city', '')).toBe(false);
+    expect(matchesMapHubFilter(entries[cityIdx]!, 'all', 'aurelia')).toBe(true);
+    expect(matchesMapHubFilter(entries.find((e) => e.map.id === uploaded.id)!, 'uploaded', 'chart')).toBe(true);
+  });
+
+  it('clears maps cleanly when deleting the last map in a world', async () => {
+    const only = await createMap({ worldId: WORLD_ID, title: 'Lone Island' });
+    expect(await listMaps(WORLD_ID)).toHaveLength(1);
+
+    await deleteMap(only.id);
+    expect(await listMaps(WORLD_ID)).toHaveLength(0);
+    expect(await listPinCountsByMapForWorld(WORLD_ID, BRANCH_ID)).toEqual(new Map());
   });
 });

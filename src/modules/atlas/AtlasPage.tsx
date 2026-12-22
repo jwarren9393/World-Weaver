@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  ArrowLeft,
   Check,
   ChevronRight,
   Compass,
@@ -35,6 +36,7 @@ import {
   useWorld,
 } from '../worlds';
 import { Badge, Button, Card } from '../../shared';
+import { AllMapsView } from './AllMapsView';
 import { AtlasCanvas, type AtlasCanvasHandle } from './AtlasCanvas';
 import {
   createEmptyOverlayMeta,
@@ -64,6 +66,7 @@ import {
   isRangeVisibleAtDate,
   isRangeVisibleInEra,
 } from './geometry';
+import { resolveInitialAtlasMapId } from './mapHub';
 import { MapModal } from './MapModal';
 import { PinPopover } from './PinPopover';
 import {
@@ -138,34 +141,6 @@ import {
   type UpdateMapInput,
   type UpdateMapPinInput,
 } from './types';
-
-function buildMapHierarchyOptions(
-  maps: readonly MapRecord[],
-): Array<{ map: MapRecord; depth: number }> {
-  const byParent = new Map<string | null, MapRecord[]>();
-  const ids = new Set(maps.map((m) => m.id));
-  for (const m of maps) {
-    const parentKey = m.parentMapId && ids.has(m.parentMapId) ? m.parentMapId : null;
-    const list = byParent.get(parentKey) ?? [];
-    list.push(m);
-    byParent.set(parentKey, list);
-  }
-
-  const out: Array<{ map: MapRecord; depth: number }> = [];
-  const visited = new Set<string>();
-
-  const walk = (parentId: string | null, depth: number) => {
-    const children = byParent.get(parentId) ?? [];
-    for (const child of children) {
-      if (visited.has(child.id)) continue;
-      visited.add(child.id);
-      out.push({ map: child, depth });
-      walk(child.id, depth + 1);
-    }
-  };
-  walk(null, 0);
-  return out;
-}
 
 export function AtlasPage(): React.JSX.Element {
   const navigate = useNavigate();
@@ -253,6 +228,7 @@ export function AtlasPage(): React.JSX.Element {
     useState<ProceduralMapRecipe | null>(null);
   const [terrainStudioInitialRecipe, setTerrainStudioInitialRecipe] =
     useState<ProceduralMapRecipe | null>(null);
+  const [studioTargetMap, setStudioTargetMap] = useState<MapRecord | null>(null);
   const [confirmClearCanvas, setConfirmClearCanvas] = useState(false);
   const [clearingCanvas, setClearingCanvas] = useState(false);
   const [quickWorldName, setQuickWorldName] = useState('');
@@ -299,15 +275,7 @@ export function AtlasPage(): React.JSX.Element {
     setEras(worldEras);
     setEntities(worldEntities);
 
-    setActiveMapId((prev) => {
-      if (requestedMapId && worldMaps.some((m) => m.id === requestedMapId)) {
-        return requestedMapId;
-      }
-      if (prev && worldMaps.some((m) => m.id === prev)) {
-        return prev;
-      }
-      return worldMaps[0]?.id ?? null;
-    });
+    setActiveMapId(resolveInitialAtlasMapId(requestedMapId, worldMaps));
   }, [activeWorld, activeBranch, requestedMapId]);
 
   useEffect(() => {
@@ -342,6 +310,24 @@ export function AtlasPage(): React.JSX.Element {
     },
     [searchParams, setSearchParams],
   );
+
+  const handleBackToAllMaps = useCallback(() => {
+    setActiveMapId(null);
+    setSelectedPinId(null);
+    setSelectedStrokeId(null);
+    setSelectedVectorTarget(null);
+    setPlacingVectorPlace(false);
+    setConnectingRoadFromId(null);
+    setVectorUndoStack([]);
+    setVectorUndoToast(null);
+    setUndoHistory([]);
+    setLayersOpen(false);
+    setConfirmClearCanvas(false);
+    const next = new URLSearchParams(searchParams);
+    next.delete('map');
+    next.delete('pin');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   // Load layers, pins, strokes, base media asset, and optional procedural terrain recipe for the active map
   useEffect(() => {
@@ -791,8 +777,6 @@ export function AtlasPage(): React.JSX.Element {
     [maps, activeMap],
   );
 
-  const hierarchyOptions = useMemo(() => buildMapHierarchyOptions(maps), [maps]);
-
   // Resolve target layer for a given tool, auto-creating one if missing
   const ensureLayerForTool = useCallback(
     async (targetTool: AtlasTool): Promise<MapLayerRecord | null> => {
@@ -1154,24 +1138,27 @@ export function AtlasPage(): React.JSX.Element {
     await deleteMap(mapId);
     const remaining = await listMaps(activeWorld?.id ?? '');
     setMaps(remaining);
+    if (studioTargetMap?.id === mapId) {
+      setStudioTargetMap(null);
+      setTerrainStudioOpen(false);
+    }
     if (activeMapId === mapId) {
-      const nextMap = remaining[0] ?? null;
-      if (nextMap) {
-        selectMap(nextMap.id);
-      } else {
-        setActiveMapId(null);
-        setLayers([]);
-        setPins([]);
-        setStrokes([]);
-        setBaseMediaOpfsPath(null);
-        setActiveMapTerrainRecipe(null);
-        setVectorData(null);
-        setSelectedVectorTarget(null);
-        const next = new URLSearchParams(searchParams);
-        next.delete('map');
-        next.delete('pin');
-        setSearchParams(next, { replace: true });
-      }
+      setActiveMapId(null);
+      setLayers([]);
+      setPins([]);
+      setStrokes([]);
+      setBaseMediaOpfsPath(null);
+      setActiveMapTerrainRecipe(null);
+      setVectorData(null);
+      setSelectedVectorTarget(null);
+      setSelectedPinId(null);
+      setSelectedStrokeId(null);
+      setLayersOpen(false);
+      setConfirmClearCanvas(false);
+      const next = new URLSearchParams(searchParams);
+      next.delete('map');
+      next.delete('pin');
+      setSearchParams(next, { replace: true });
     }
   };
 
@@ -1239,49 +1226,46 @@ export function AtlasPage(): React.JSX.Element {
 
   if (maps.length === 0 || !activeMap) {
     return (
-      <div className="mx-auto max-w-2xl py-8">
-        <Card elevated className="space-y-4 text-center">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-accent)]">
-            <Compass className="h-5 w-5" />
-          </div>
-          <div className="space-y-1">
-            <h2 className="font-literary text-xl font-semibold">No Maps in {activeWorld.name}</h2>
-            <p className="text-sm text-[var(--ww-text-muted)]">
-              Generate an instant procedural landmass offline (zero AI required), upload an existing map, or paint one with AI.
-            </p>
-          </div>
-          <div className="flex flex-wrap justify-center gap-2">
-            <Button
-              variant="primary"
-              onClick={() => {
-                setTerrainStudioInitialRecipe(null);
-                setTerrainStudioDefaults({ title: `${activeWorld.name} Map` });
-                setTerrainStudioOpen(true);
-              }}
-            >
-              <Mountain className="h-4 w-4" /> Generate Procedural Map
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setEditingMap(null);
-                setMapModalOpen(true);
-              }}
-            >
-              <Plus className="h-4 w-4" /> Create / Upload Map
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setGeneratorMode('scratch');
-                setGeneratorDefaults({ title: `${activeWorld.name} Map` });
-                setRenderSketchOpen(true);
-              }}
-            >
-              <Sparkles className="h-4 w-4 text-[var(--ww-accent)]" /> AI Map
-            </Button>
-          </div>
-        </Card>
+      <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+        <AllMapsView
+          worldId={activeWorld.id}
+          worldName={activeWorld.name}
+          branchId={activeBranch.id}
+          maps={maps}
+          activeDateOrder={activeDateOrder}
+          onClearDateFilter={() => {
+            const next = new URLSearchParams(searchParams);
+            next.delete('date');
+            setSearchParams(next, { replace: true });
+          }}
+          onOpenMap={(mapId) => selectMap(mapId)}
+          onNewMap={() => {
+            setEditingMap(null);
+            setMapModalOpen(true);
+          }}
+          onGenerateProcedural={() => {
+            setStudioTargetMap(null);
+            setTerrainStudioInitialRecipe(null);
+            setTerrainStudioDefaults({ title: `${activeWorld.name} Map` });
+            setTerrainStudioOpen(true);
+          }}
+          onGenerateAiMap={() => {
+            setGeneratorMode('scratch');
+            setGeneratorDefaults({ title: `${activeWorld.name} Map` });
+            setRenderSketchOpen(true);
+          }}
+          onEditInStudio={(map, recipe) => {
+            setStudioTargetMap(map);
+            setTerrainStudioInitialRecipe(recipe);
+            setTerrainStudioDefaults({});
+            setTerrainStudioOpen(true);
+          }}
+          onOpenSettings={(map) => {
+            setEditingMap(map);
+            setMapModalOpen(true);
+          }}
+          onDeleteMap={handleDeleteMap}
+        />
 
         <MapModal
           open={mapModalOpen}
@@ -1300,6 +1284,7 @@ export function AtlasPage(): React.JSX.Element {
             setRenderSketchOpen(true);
           }}
           onOpenProceduralTerrain={(opts) => {
+            setStudioTargetMap(null);
             setTerrainStudioInitialRecipe(null);
             setTerrainStudioDefaults(opts);
             setTerrainStudioOpen(true);
@@ -1309,7 +1294,7 @@ export function AtlasPage(): React.JSX.Element {
         <TerrainStudioModal
           open={terrainStudioOpen}
           worldId={activeWorld.id}
-          activeMap={null}
+          activeMap={studioTargetMap}
           initialRecipe={terrainStudioInitialRecipe}
           defaultMapTitle={terrainStudioDefaults.title}
           defaultWidth={terrainStudioDefaults.width}
@@ -1317,7 +1302,10 @@ export function AtlasPage(): React.JSX.Element {
           defaultStyle={activeSettingPack.defaultTerrainStyle}
           defaultGeneratorKind={activeSettingPack.defaultMapGenerator}
           defaultNameProfileId={getDefaultProfileIdForPack(activeSettingPack.id)}
-          onClose={() => setTerrainStudioOpen(false)}
+          onClose={() => {
+            setTerrainStudioOpen(false);
+            setStudioTargetMap(null);
+          }}
           onCreateNewMap={async (mediaId, title, width, height, recipe, meta) => {
             const created = await handleCreateMap({
               worldId: activeWorld.id,
@@ -1335,7 +1323,29 @@ export function AtlasPage(): React.JSX.Element {
               setVectorData(meta.vectorData);
             }
             setActiveMapTerrainRecipe(recipe);
+            setStudioTargetMap(null);
           }}
+          onApplyAsBaseImage={
+            studioTargetMap
+              ? async (mediaId, width, height, recipe, nextVectorData) => {
+                  await handleUpdateMap(studioTargetMap.id, {
+                    baseMediaId: mediaId,
+                    width,
+                    height,
+                  });
+                  await saveProceduralMapRecipe(studioTargetMap.id, recipe);
+                  if (nextVectorData !== undefined) {
+                    if (nextVectorData) {
+                      await saveMapVectorData(studioTargetMap.id, nextVectorData);
+                    } else {
+                      await deleteMapVectorData(studioTargetMap.id);
+                    }
+                  }
+                  selectMap(studioTargetMap.id);
+                  setStudioTargetMap(null);
+                }
+              : undefined
+          }
         />
 
         <RenderSketchModal
@@ -1380,63 +1390,48 @@ export function AtlasPage(): React.JSX.Element {
     <div className="flex h-full min-h-0 flex-1 flex-col gap-2 overflow-hidden">
       {/* Slim Atlas Header */}
       <div className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3 py-2">
-        {/* Left: Map switcher & nested breadcrumbs */}
+        {/* Left: Back to All Maps & clickable parent → child breadcrumbs */}
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1">
-            <select
-              aria-label="Select map"
-              title="Switch active map"
-              value={activeMap.id}
-              onChange={(e) => selectMap(e.target.value)}
-              className="max-w-[180px] bg-transparent text-xs font-semibold text-[var(--ww-text)] focus:outline-none sm:max-w-[240px]"
-            >
-              {hierarchyOptions.map(({ map, depth }) => (
-                <option key={map.id} value={map.id}>
-                  {'— '.repeat(depth)}
-                  {map.title}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingMap(null);
-                setMapModalOpen(true);
-              }}
-              title="New Map"
-              aria-label="New Map"
-              className="rounded p-0.5 text-[var(--ww-text-muted)] hover:bg-[var(--ww-surface-elevated)] hover:text-[var(--ww-accent)] cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={handleBackToAllMaps}
+            title="Return to All Maps"
+            aria-label="All Maps"
+            className="shrink-0"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>All Maps</span>
+          </Button>
 
-          {breadcrumbs.length > 1 && (
-            <nav aria-label="Map hierarchy" className="hidden items-center gap-1 text-xs sm:flex">
-              {breadcrumbs.map((crumb, idx) => {
-                const isLast = idx === breadcrumbs.length - 1;
-                return (
-                  <React.Fragment key={crumb.id}>
-                    {idx > 0 && <ChevronRight className="h-3 w-3 text-[var(--ww-text-muted)]" />}
-                    {isLast ? (
-                      <span className="font-medium text-[var(--ww-text)]">{crumb.title}</span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => selectMap(crumb.id)}
-                        className="text-[var(--ww-text-muted)] hover:text-[var(--ww-accent)] cursor-pointer"
-                      >
-                        {crumb.title}
-                      </button>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </nav>
-          )}
+          <span className="h-4 w-px shrink-0 bg-[var(--ww-border)]" aria-hidden="true" />
+
+          <nav aria-label="Map hierarchy" className="flex min-w-0 flex-wrap items-center gap-1 text-xs">
+            {breadcrumbs.map((crumb, idx) => {
+              const isLast = idx === breadcrumbs.length - 1;
+              return (
+                <React.Fragment key={crumb.id}>
+                  {idx > 0 && <ChevronRight className="h-3 w-3 shrink-0 text-[var(--ww-text-muted)]" />}
+                  {isLast ? (
+                    <span className="truncate font-literary text-sm font-semibold text-[var(--ww-text)]">
+                      {crumb.title}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => selectMap(crumb.id)}
+                      className="truncate text-[var(--ww-text-muted)] hover:text-[var(--ww-accent)] cursor-pointer"
+                    >
+                      {crumb.title}
+                    </button>
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </nav>
         </div>
 
-        {/* Right: Era pill, Date filter pill, Layers popover, Map Settings, Zoom */}
+        {/* Right: Active filters + primary uncluttered actions (Studio, Layers, AI Render) + Zoom */}
         <div className="flex items-center gap-1.5">
           {activeDateOrder !== null && (
             <button
@@ -1459,12 +1454,39 @@ export function AtlasPage(): React.JSX.Element {
             </Badge>
           )}
 
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              setStudioTargetMap(activeMap);
+              setTerrainStudioInitialRecipe(activeMapTerrainRecipe);
+              setTerrainStudioDefaults({});
+              setTerrainStudioOpen(true);
+            }}
+            title={
+              activeMapTerrainRecipe
+                ? 'Edit Procedural Map (reopens saved generator, seed & sliders)'
+                : 'Open Offline Procedural Map Studio (Terrain, City Grid & Star Sector)'
+            }
+          >
+            <Mountain className="h-3.5 w-3.5 text-[var(--ww-accent)]" />
+            <span className="hidden md:inline">
+              {activeMapTerrainRecipe
+                ? getRecipeGeneratorKind(activeMapTerrainRecipe) === 'city'
+                  ? 'Edit City'
+                  : getRecipeGeneratorKind(activeMapTerrainRecipe) === 'sector'
+                    ? 'Edit Sector'
+                    : 'Edit Terrain'
+                : 'Studio'}
+            </span>
+          </Button>
+
           <div className="relative">
             <Button
               size="sm"
               variant={layersOpen ? 'primary' : 'secondary'}
               onClick={() => setLayersOpen((prev) => !prev)}
-              title="Layers & Era Filter"
+              title="Layers, Visibility, Era Filter & Map Settings"
             >
               <Layers className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Layers</span>
@@ -1619,95 +1641,7 @@ export function AtlasPage(): React.JSX.Element {
                           </span>
                         </button>
 
-                        <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--ww-border)] pb-2.5">
-                  <span className="text-[11px] font-medium text-[var(--ww-text-muted)]">
-                    Zoom Visibility
-                  </span>
-                  <div className="flex rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] p-0.5 text-[10px]">
-                    <button
-                      type="button"
-                      onClick={() => setShowAllZoomTiers(false)}
-                      className={`rounded-md px-2 py-0.5 font-medium cursor-pointer ${
-                        !showAllZoomTiers
-                          ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
-                          : 'text-[var(--ww-text-muted)]'
-                      }`}
-                    >
-                      Auto
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowAllZoomTiers(true)}
-                      className={`rounded-md px-2 py-0.5 font-medium cursor-pointer ${
-                        showAllZoomTiers
-                          ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
-                          : 'text-[var(--ww-text-muted)]'
-                      }`}
-                    >
-                      All Tiers
-                    </button>
-                  </div>
-                </div>
-
-                {vectorData && (
-                  <div className="mb-3 space-y-1.5 border-b border-[var(--ww-border)] pb-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-medium text-[var(--ww-text-muted)]">
-                        Vector Overlay
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setVectorVisibility((prev) => ({ ...prev, enabled: !prev.enabled }))
-                        }
-                        className={`rounded-md px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
-                          vectorVisibility.enabled
-                            ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
-                            : 'bg-[var(--ww-bg)] text-[var(--ww-text-muted)]'
-                        }`}
-                      >
-                        {vectorVisibility.enabled ? 'Shown' : 'Hidden'}
-                      </button>
-                    </div>
-                    {vectorVisibility.enabled && (
-                      <div className="grid grid-cols-2 gap-1 text-[10px]">
-                        {(
-                          [
-                            { key: 'borders', label: 'Borders' },
-                            { key: 'waterwaysAndRoads', label: 'Rivers & Roads' },
-                            { key: 'settlements', label: 'Settlements' },
-                            { key: 'labels', label: 'Labels' },
-                          ] as const
-                        ).map(({ key, label }) => {
-                          const active = vectorVisibility[key];
-                          return (
-                            <button
-                              key={key}
-                              type="button"
-                              onClick={() =>
-                                setVectorVisibility((prev) => ({ ...prev, [key]: !prev[key] }))
-                              }
-                              className={`flex items-center gap-1 rounded-lg border px-1.5 py-1 text-left transition-colors cursor-pointer ${
-                                active
-                                  ? 'border-[var(--ww-accent)]/40 bg-[var(--ww-accent)]/10 text-[var(--ww-text)]'
-                                  : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] line-through opacity-75'
-                              }`}
-                            >
-                              {active ? (
-                                <Eye className="h-3 w-3 shrink-0 text-[var(--ww-accent)]" />
-                              ) : (
-                                <EyeOff className="h-3 w-3 shrink-0" />
-                              )}
-                              <span className="truncate">{label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {eras.length > 0 && (
+                        {eras.length > 0 && (
                           <select
                             aria-label={`Era filter for ${layer.name}`}
                             value={layer.eraFilterId ?? ''}
@@ -1782,35 +1716,63 @@ export function AtlasPage(): React.JSX.Element {
                     <Plus className="h-3 w-3" />
                   </Button>
                 </form>
+
+                {/* Secondary Map Actions inside Layers popover */}
+                <div className="mt-2.5 flex flex-col gap-1.5 border-t border-[var(--ww-border)] pt-2.5">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setLayersOpen(false);
+                      setEditingMap(activeMap);
+                      setMapModalOpen(true);
+                    }}
+                    className="w-full justify-start"
+                  >
+                    <Settings2 className="h-3.5 w-3.5" />
+                    Map Settings
+                  </Button>
+
+                  {strokes.length > 0 && (
+                    confirmClearCanvas ? (
+                      <div className="rounded-lg border border-[var(--ww-danger)]/30 bg-[var(--ww-danger)]/10 p-2">
+                        <p className="mb-1.5 text-[11px] font-medium text-[var(--ww-danger)]">
+                          Clear all drawings on “{activeMap.title}”?
+                        </p>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setConfirmClearCanvas(false)}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            disabled={clearingCanvas}
+                            onClick={() => void handleClearCanvas()}
+                          >
+                            {clearingCanvas ? 'Clearing…' : 'Clear All'}
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setConfirmClearCanvas(true)}
+                        className="w-full justify-start text-[var(--ww-danger)] hover:bg-[var(--ww-danger)]/10 hover:text-[var(--ww-danger)]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Clear All Drawings
+                      </Button>
+                    )
+                  )}
+                </div>
               </div>
             )}
           </div>
-
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              setTerrainStudioInitialRecipe(activeMapTerrainRecipe);
-              setTerrainStudioDefaults({});
-              setTerrainStudioOpen(true);
-            }}
-            title={
-              activeMapTerrainRecipe
-                ? 'Edit Procedural Map (reopens saved generator, seed & sliders)'
-                : 'Open Offline Procedural Map Studio (Terrain, City Grid & Star Sector)'
-            }
-          >
-            <Mountain className="h-3.5 w-3.5 text-[var(--ww-accent)]" />
-            <span className="hidden md:inline">
-              {activeMapTerrainRecipe
-                ? getRecipeGeneratorKind(activeMapTerrainRecipe) === 'city'
-                  ? 'Edit City'
-                  : getRecipeGeneratorKind(activeMapTerrainRecipe) === 'sector'
-                    ? 'Edit Sector'
-                    : 'Edit Terrain'
-                : 'Studio'}
-            </span>
-          </Button>
 
           <Button
             size="sm"
@@ -1826,58 +1788,6 @@ export function AtlasPage(): React.JSX.Element {
           >
             <Sparkles className="h-3.5 w-3.5 text-[var(--ww-accent)]" />
             <span className="hidden lg:inline">AI Render</span>
-          </Button>
-
-          {strokes.length > 0 && (
-            <div className="relative">
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => setConfirmClearCanvas((prev) => !prev)}
-                title="Clear all drawings on this map"
-              >
-                <Trash2 className="h-3.5 w-3.5 text-[var(--ww-danger)]" />
-                <span className="hidden lg:inline">Clear</span>
-              </Button>
-              {confirmClearCanvas && (
-                <div className="absolute right-0 top-full z-30 mt-2 w-60 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] p-3 shadow-xl">
-                  <p className="mb-2 text-xs font-medium text-[var(--ww-text)]">
-                    Clear all drawings on “{activeMap.title}”?
-                  </p>
-                  <div className="flex items-center justify-end gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setConfirmClearCanvas(false)}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      disabled={clearingCanvas}
-                      onClick={() => void handleClearCanvas()}
-                    >
-                      {clearingCanvas ? 'Clearing…' : 'Clear All'}
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              setEditingMap(activeMap);
-              setMapModalOpen(true);
-            }}
-            title="Edit Map, switch base image, manage Library, or delete map"
-            aria-label="Edit Map"
-          >
-            <Settings2 className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Edit Map</span>
           </Button>
 
           <div className="hidden items-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] sm:flex">
@@ -1909,103 +1819,56 @@ export function AtlasPage(): React.JSX.Element {
         </div>
       </div>
 
-      {/* Quick One-Tap Layer Peeling Strip */}
-      <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-0.5 pb-0.5 [scrollbar-width:none]">
-        {layers.map((layer) => {
-          const isShown = layerOverrides[layer.id] ?? layer.visibleDefault;
-          return (
-            <button
-              key={layer.id}
-              type="button"
-              onClick={() =>
-                setLayerOverrides((prev) => ({
-                  ...prev,
-                  [layer.id]: !isShown,
-                }))
+      {/* Compact Vector Quick Bar (all other layer & zoom toggles live cleanly in Layers popover) */}
+      {vectorData && (
+        <div className="flex shrink-0 items-center gap-1.5 px-0.5">
+          <button
+            type="button"
+            onClick={() =>
+              setVectorVisibility((prev) => ({ ...prev, enabled: !prev.enabled }))
+            }
+            title={
+              vectorVisibility.enabled
+                ? 'Hide interactive vector settlements, roads, borders & names'
+                : 'Show interactive vector settlements, roads, borders & names'
+            }
+            className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+              vectorVisibility.enabled
+                ? 'border-[var(--ww-accent)]/40 bg-[var(--ww-surface)] text-[var(--ww-text)] hover:border-[var(--ww-accent)]'
+                : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] line-through opacity-70 hover:opacity-100'
+            }`}
+          >
+            {vectorVisibility.enabled ? (
+              <Eye className="h-3 w-3 text-[var(--ww-accent)]" />
+            ) : (
+              <EyeOff className="h-3 w-3" />
+            )}
+            <span>Vector</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTool('select');
+              setConnectingRoadFromId(null);
+              setSelectedPinId(null);
+              setSelectedStrokeId(null);
+              setPlacingVectorPlace((prev) => !prev);
+              if (!vectorVisibility.enabled) {
+                setVectorVisibility((prev) => ({ ...prev, enabled: true, settlements: true }));
               }
-              title={isShown ? `Hide ${layer.name} layer` : `Show ${layer.name} layer`}
-              className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
-                isShown
-                  ? 'border-[var(--ww-accent)]/40 bg-[var(--ww-surface)] text-[var(--ww-text)] hover:border-[var(--ww-accent)]'
-                  : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] line-through opacity-70 hover:opacity-100'
-              }`}
-            >
-              {isShown ? (
-                <Eye className="h-3 w-3 text-[var(--ww-accent)]" />
-              ) : (
-                <EyeOff className="h-3 w-3" />
-              )}
-              <span>{layer.name}</span>
-            </button>
-          );
-        })}
-        <span className="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--ww-border)]" />
-        {vectorData && (
-          <>
-            <button
-              type="button"
-              onClick={() =>
-                setVectorVisibility((prev) => ({ ...prev, enabled: !prev.enabled }))
-              }
-              title={
-                vectorVisibility.enabled
-                  ? 'Hide interactive vector settlements, roads, borders & names'
-                  : 'Show interactive vector settlements, roads, borders & names'
-              }
-              className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
-                vectorVisibility.enabled
-                  ? 'border-[var(--ww-accent)]/40 bg-[var(--ww-surface)] text-[var(--ww-text)] hover:border-[var(--ww-accent)]'
-                  : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] line-through opacity-70 hover:opacity-100'
-              }`}
-            >
-              {vectorVisibility.enabled ? (
-                <Eye className="h-3 w-3 text-[var(--ww-accent)]" />
-              ) : (
-                <EyeOff className="h-3 w-3" />
-              )}
-              <span>Vector</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTool('select');
-                setConnectingRoadFromId(null);
-                setSelectedPinId(null);
-                setSelectedStrokeId(null);
-                setPlacingVectorPlace((prev) => !prev);
-                if (!vectorVisibility.enabled) {
-                  setVectorVisibility((prev) => ({ ...prev, enabled: true, settlements: true }));
-                }
-              }}
-              title="Click the map to place a new vector settlement or landmark"
-              className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
-                placingVectorPlace
-                  ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
-                  : 'border-[var(--ww-border)] bg-[var(--ww-surface)] text-[var(--ww-text)] hover:border-[var(--ww-accent)]/50'
-              }`}
-            >
-              <Plus className="h-3 w-3" />
-              <span>{placingVectorPlace ? 'Cancel Place' : 'Add Place'}</span>
-            </button>
-          </>
-        )}
-        <button
-          type="button"
-          onClick={() => setShowAllZoomTiers((prev) => !prev)}
-          title={
-            showAllZoomTiers
-              ? 'Showing all zoom tiers — click to switch to Auto Zoom Tiers'
-              : 'Auto-hiding detailed pins & labels when zoomed out — click to show all'
-          }
-          className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
-            showAllZoomTiers
-              ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
-              : 'border-[var(--ww-border)] bg-[var(--ww-surface)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
-          }`}
-        >
-          <span>{showAllZoomTiers ? 'All Tiers' : 'Auto Zoom'}</span>
-        </button>
-      </div>
+            }}
+            title="Click the map to place a new vector settlement or landmark"
+            className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+              placingVectorPlace
+                ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
+                : 'border-[var(--ww-border)] bg-[var(--ww-surface)] text-[var(--ww-text)] hover:border-[var(--ww-accent)]/50'
+            }`}
+          >
+            <Plus className="h-3 w-3" />
+            <span>{placingVectorPlace ? 'Cancel Place' : 'Add Place'}</span>
+          </button>
+        </div>
+      )}
 
       {/* Interactive Cartographic Canvas */}
       <div className="relative min-h-0 flex-1 overflow-hidden">

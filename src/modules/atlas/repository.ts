@@ -398,6 +398,46 @@ export async function listMapPins(mapId: string, branchId: string): Promise<MapP
   });
 }
 
+export async function listPinCountsByMapForWorld(
+  worldId: string,
+  branchId: string,
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  const lineage = await getBranchLineageByBranchId(branchId, (s, b) => dbClient.query(s, b));
+  if (lineage.length === 0) return counts;
+  const branchIds = lineage.map((n) => n.id);
+  const placeholders = buildInPlaceholders(branchIds.length);
+
+  const rows = await dbClient.query(
+    `SELECT p.* FROM map_pins p
+     INNER JOIN maps m ON m.id = p.map_id
+     WHERE m.world_id = ? AND p.branch_id IN (${placeholders})
+     ORDER BY p.rowid ASC`,
+    [worldId, ...branchIds],
+  );
+
+  const grouped = new Map<string, MapPinRecord[]>();
+  for (const row of rows) {
+    const pin = mapPinRow(row);
+    const list = grouped.get(pin.mapId) ?? [];
+    list.push(pin);
+    grouped.set(pin.mapId, list);
+  }
+
+  for (const [mapId, mapRows] of grouped.entries()) {
+    const resolved = resolveBranchedRows(mapRows, lineage, {
+      getId: (r) => r.id,
+      getBranchId: (r) => r.branchId,
+      getOverridesId: (r) => r.overridesPinId,
+      isDeleted: (r) => r.isDeleted,
+      getOrderValue: (r) => r.validFromOrder,
+    });
+    counts.set(mapId, resolved.length);
+  }
+
+  return counts;
+}
+
 export async function createMapPin(input: CreateMapPinInput): Promise<MapPinRecord> {
   const id = crypto.randomUUID();
   const xNorm = clampNorm(input.xNorm);

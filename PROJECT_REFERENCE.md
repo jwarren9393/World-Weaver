@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-21 · **Version:** 0.10.1 · **Active Phase:** Atlas `v0.10.1` Bugfix Pass (`deleteMap()` unreferenced `base_media_id` + thumb cleanup & labeled **Edit Map** header button, fantasy/urban naming cleanup removing raw GeoNames leakage, varied seed-driven `City Grid` highway topologies, continuous collinear-stitched arterial/street polylines matching Studio preview 1:1, tighter `<textPath>` length checks) · **Tests:** 191 passing (39 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-21 · **Version:** 0.10.2 · **Active Phase:** Atlas Rework Phase 1 (`AllMapsView.tsx` default `/atlas` hub, `mapHub.ts` summary/hierarchy/filter/route helpers, branch-scoped `listPinCountsByMapForWorld()`, decluttered map header with `← All Maps` + clickable breadcrumbs + `Studio` / `Layers` / `AI Render`, fixed duplicate JSX in `Layers` popover, compact `Vector` / `Add Place` quick strip, return to All Maps hub on active map delete; zero SQLite schema v3 migration) · **Tests:** 193 passing (39 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 

@@ -286,8 +286,15 @@ Click **Generate Procedural Map** on an empty world, choose the **Studio** tab i
   - **3 Built-In Styles (zero baked text):** **Tactical Cyan**, **Amber Nav**, and **Clean Atlas**—with crisp ring markers highlighting major hub systems.
 - **Save & Edit Anytime:** Enter a title and click **Create as New Map** or **Apply as Base Image** (non-destructive—your previous map image stays in the Map Library). World Weaver remembers your generator mode, seed, sliders, sculpt edits, and cropped region bounds so clicking **Edit Terrain / Edit City / Edit Sector** later picks up right where you left off.
 
+### Navigating the "All Maps" Hub
+Opening **Atlas** without a specific map link now lands on your **All Maps** card grid:
+- Every map card shows its **preview thumbnail** (or a subtle icon for blank maps), **map type badge** (*Terrain*, *City*, *Sector*, *Uploaded*, or *Blank*), **scale** (such as `1,200 km`), **quick counts** (pins, vector places, and child maps), and a **`Child of <Parent>`** label when nested.
+- Click a card's thumbnail or title to open the map. Use the card buttons to jump straight into **Studio** (for procedural maps), open **Settings** (rename, reparent, adjust scale, or swap base image), or **Delete** with inline confirmation (deleting removes the map and any unreferenced base image).
+- Use the hub header's **+ New Map** and **Generate Procedural Map** buttons to add maps, or use the **search box and type filters** (*All*, *Terrain*, *City*, *Sector*, *Uploaded*) once you have more than one map.
+- Inside any open map, click **`← All Maps`** on the far left of the header to return to the grid. Use the clickable **parent → child breadcrumbs** beside it to jump up to a parent map.
+
 ### Creating, Nesting & Configuring Maps
-Click **+** next to the map dropdown in the Atlas header (or **Create / Upload Map** on an empty world, or the **Gear icon** for **Map Settings** on the current map):
+Click **+ New Map** on the **All Maps** hub (or **Map Settings** on a map card or inside the **Layers** popover on an open map):
 - **Map Title & Parent Map:** Name your map and optionally pick a **Parent Map** to nest it inside a larger world or continent map (cycle protection prevents circular links).
 - **Full Map Width (for Ruler):** Enter how wide the full map is and choose a unit (`km`, `mi`, `leagues`, `days`, `m`, or `ft`). The **Ruler** tool uses this scale—adjusted accurately for your map's aspect ratio—to calculate travel distances.
 - **Base Cartography (5 choices):** Choose **Studio** (open the offline Procedural Map Studio for Terrain, City Grid, or Star Sector maps), **Upload** (pick a `PNG`, `JPG`, `WebP`, or `SVG` image from your device, stored privately in your browser's local file storage with a thumbnail), **Library** (reuse any map image already stored in this world without uploading duplicates), **Blank** (start with a clean cartographic grid in **Landscape 1600×1000**, **Square 2000×2000**, or **Portrait 1200×1600**), or **AI Map** (jump straight into optional AI map generation).
@@ -299,12 +306,13 @@ Click **+** next to the map dropdown in the Atlas header (or **Create / Upload M
 - **Quick Actions on Any Selected Pin:** At the top of the Pin Popover you can click **Drop In** (start a Play scene right at that pin), **Open Child Map** (pins linked to child maps show a small dot badge—you can also double-click the pin), **Open in Wiki** (also triggered by double-clicking if there is no child map), or **Chronicle** (view timeline events for that map/entry).
 - When viewing a nested child map, **Breadcrumbs** in the Atlas header let you jump back up to parent maps in one click.
 
-### Quick One-Tap Layer Peeling, Zoom Tiers, Eras & Timeline Sync
-- **Quick Layer Chips:** Right beneath the Atlas header sits a compact, horizontally scrollable row of one-tap visibility chips (**Pins**, **Borders**, **Routes**, **Annotations**, plus any custom layers). Tap any chip to peel that overlay off or back on instantly without opening a menu.
-- **Zoom Tiers (Auto Zoom vs. All Tiers):** Pins, stamps, map labels, and regions can each be assigned a **Zoom Tier**: **Always** / **World** (visible even when zoomed far out), **Region** (appears as you zoom in past ~90%), or **Local** (appears when zoomed in close past ~160%). Click the **Auto Zoom / All Tiers** chip next to the layer chips (or inside the **Layers** popover) to inspect everything at once while editing.
+### Layers, Zoom Tiers, Eras & Timeline Sync
+- **Quick Vector Controls:** When a map includes an interactive vector layer, a compact strip right beneath the Atlas header shows **`Vector`** (toggle all vector layers on/off) and **`Add Place`** (click anywhere on the map to drop a new vector place).
+- **Zoom Tiers (Auto Zoom vs. All Tiers):** Pins, stamps, map labels, and regions can each be assigned a **Zoom Tier**: **Always** / **World** (visible even when zoomed far out), **Region** (appears as you zoom in past ~90%), or **Local** (appears when zoomed in close past ~160%). Switch between **Auto** and **All Tiers** inside the **Layers** popover to inspect everything at once while editing.
 - Click **Layers** in the Atlas header to open the full Map Layers popover:
   - Every new map starts with four layers: **Pins**, **Borders**, **Routes**, and **Annotations**.
   - Click any layer's eye icon to show or hide it on screen, add custom layers at the bottom (`New layer…` + kind), or delete extra layers (at least one layer must remain, and layers that hold pins/strokes from another branch cannot be deleted from a forked branch).
+  - **Map Settings & Clear All Drawings** also live neatly at the bottom of the **Layers** popover to keep the top header uncluttered.
   - **Era Filtering:** Pick an **Era Filter** at the top of the popover to show only layers, pins, and strokes active in that era, or assign an era restriction to an individual layer.
   - **Chronicle Date Filter:** If you clicked **Open Atlas at Date** from Chronicle, a `Date: #` pill appears in the Atlas header filtering pins and drawings to that exact point in time. Click the `×` on the pill to clear it.
 
