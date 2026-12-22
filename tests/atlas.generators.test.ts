@@ -45,16 +45,13 @@ import {
   CITY_STYLES,
   CITY_TEMPLATES,
   createDefaultCityRecipe,
-  createDefaultSectorRecipe,
   createDefaultTerrainRecipe,
   generateCityLayout,
-  generateSectorLayout,
   getRecipeGeneratorKind,
   loadMapTerrainRecipe,
   loadProceduralMapRecipe,
+  parseProceduralMapRecipe,
   saveProceduralMapRecipe,
-  SECTOR_STYLES,
-  SECTOR_TEMPLATES,
   terrainRecipeKvKey,
   type CityLayout,
   type CityPoint,
@@ -114,31 +111,8 @@ function isInAnyWater(x: number, y: number, layout: CityLayout): boolean {
   return false;
 }
 
-function isGraphConnected(nodeCount: number, edges: Array<{ from: number; to: number }>): boolean {
-  if (nodeCount <= 1) return true;
-  const adj: number[][] = Array.from({ length: nodeCount }, () => []);
-  for (const e of edges) {
-    adj[e.from]!.push(e.to);
-    adj[e.to]!.push(e.from);
-  }
-  const visited = new Uint8Array(nodeCount);
-  const stack: number[] = [0];
-  visited[0] = 1;
-  let seen = 1;
-  while (stack.length > 0) {
-    const u = stack.pop()!;
-    for (const v of adj[u]!) {
-      if (!visited[v]) {
-        visited[v] = 1;
-        seen++;
-        stack.push(v);
-      }
-    }
-  }
-  return seen === nodeCount;
-}
 
-describe('Procedural Modern City & Sci-Fi Star-Sector Generators', () => {
+describe('Procedural Terrain & Modern City Generators', () => {
   beforeEach(() => {
     memDb = new DatabaseSync(':memory:');
     applyMigrations({
@@ -289,92 +263,16 @@ describe('Procedural Modern City & Sci-Fi Star-Sector Generators', () => {
     });
   });
 
-  describe('Sci-Fi Star-Sector Generator', () => {
-    it('is deterministic for identical seeds and diverges for different seeds', () => {
-      const recipeA = createDefaultSectorRecipe({
-        seed: 'vela-sector-09',
-        template: 'balanced-cluster',
-      });
-      const layout1 = generateSectorLayout(recipeA);
-      const layout2 = generateSectorLayout(recipeA);
-      expect(layout1).toEqual(layout2);
-
-      const layoutB = generateSectorLayout({ ...recipeA, seed: 'orion-drift-88' });
-      expect(layoutB.stars).not.toEqual(layout1.stars);
-    });
-
-    it('keeps stars in bounds, maintains connected MST jump lanes across all templates, and increases edges with connectivity', () => {
-      expect(SECTOR_TEMPLATES).toHaveLength(4);
-      expect(SECTOR_STYLES).toHaveLength(3);
-
-      for (const tpl of SECTOR_TEMPLATES) {
-        const sparse = generateSectorLayout(
-          createDefaultSectorRecipe({
-            seed: `sec-${tpl.id}`,
-            template: tpl.id,
-            sliders: {
-              starCount: 50,
-              laneConnectivity: 0,
-              nebulaIntensity: 55,
-              sectorGrid: 50,
-              hazards: 45,
-            },
-          }),
-        );
-        const dense = generateSectorLayout(
-          createDefaultSectorRecipe({
-            seed: `sec-${tpl.id}`,
-            template: tpl.id,
-            sliders: {
-              starCount: 50,
-              laneConnectivity: 100,
-              nebulaIntensity: 55,
-              sectorGrid: 50,
-              hazards: 45,
-            },
-          }),
-        );
-
-        expect(sparse.stars.length).toBeGreaterThanOrEqual(12);
-        expect(sparse.stars.length).toBeLessThanOrEqual(80);
-
-        for (const s of sparse.stars) {
-          expect(s.x).toBeGreaterThanOrEqual(0);
-          expect(s.x).toBeLessThanOrEqual(1);
-          expect(s.y).toBeGreaterThanOrEqual(0);
-          expect(s.y).toBeLessThanOrEqual(1);
-        }
-
-        // Minimum spacing sanity check
-        for (let i = 0; i < sparse.stars.length; i++) {
-          for (let j = i + 1; j < sparse.stars.length; j++) {
-            const a = sparse.stars[i]!;
-            const b = sparse.stars[j]!;
-            expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(0.02);
-          }
-        }
-
-        expect(isGraphConnected(sparse.stars.length, sparse.lanes)).toBe(true);
-        expect(isGraphConnected(dense.stars.length, dense.lanes)).toBe(true);
-        expect(dense.lanes.length).toBeGreaterThanOrEqual(sparse.lanes.length);
-        expect(dense.lanes.length).toBeGreaterThan(sparse.lanes.length);
-      }
-    });
-  });
-
   describe('Discriminated Recipe Persistence & Setting Pack Defaults', () => {
-    it('round-trips terrain, city, and sector recipes via app_kv and preserves legacy v0.8.x terrain compatibility', async () => {
+    it('round-trips terrain and city recipes via app_kv and degrades legacy sector recipes safely', async () => {
       const terrain = createDefaultTerrainRecipe({ seed: 'terra-1', template: 'island' });
       const city = createDefaultCityRecipe({ seed: 'city-2', template: 'coastal-city' });
-      const sector = createDefaultSectorRecipe({ seed: 'sector-3', template: 'spiral-arm' });
 
       await saveProceduralMapRecipe('map-terrain', terrain);
       await saveProceduralMapRecipe('map-city', city);
-      await saveProceduralMapRecipe('map-sector', sector);
 
       const loadedTerrain = await loadProceduralMapRecipe('map-terrain');
       const loadedCity = await loadProceduralMapRecipe('map-city');
-      const loadedSector = await loadProceduralMapRecipe('map-sector');
 
       expect(getRecipeGeneratorKind(loadedTerrain)).toBe('terrain');
       expect(loadedTerrain?.seed).toBe('terra-1');
@@ -383,9 +281,22 @@ describe('Procedural Modern City & Sci-Fi Star-Sector Generators', () => {
       expect(loadedCity?.seed).toBe('city-2');
       expect(loadedCity?.template).toBe('coastal-city');
 
-      expect(getRecipeGeneratorKind(loadedSector)).toBe('sector');
-      expect(loadedSector?.seed).toBe('sector-3');
-      expect(loadedSector?.template).toBe('spiral-arm');
+      // Legacy removed Star Sector recipe degrades gracefully to null without throwing
+      const legacySectorPayload = JSON.stringify({
+        version: 1,
+        generatorKind: 'sector',
+        seed: 'sector-3',
+        template: 'spiral-arm',
+        orientation: 'landscape',
+        style: 'blueprint',
+        sliders: { starCount: 50, laneConnectivity: 40, nebulaIntensity: 55, sectorGrid: 48, hazards: 42 },
+      });
+      expect(parseProceduralMapRecipe(legacySectorPayload)).toBeNull();
+      memDb
+        .prepare('INSERT INTO app_kv (key, value, updated_at) VALUES (?, ?, ?);')
+        .run(terrainRecipeKvKey('map-sector'), legacySectorPayload, Date.now());
+      expect(await loadProceduralMapRecipe('map-sector')).toBeNull();
+      expect(await loadMapTerrainRecipe('map-sector')).toBeNull();
 
       // Legacy v0.8.x recipe without generatorKind field
       const legacyPayload = JSON.stringify({
@@ -408,12 +319,12 @@ describe('Procedural Modern City & Sci-Fi Star-Sector Generators', () => {
 
       // loadMapTerrainRecipe returns null for non-terrain maps
       expect(await loadMapTerrainRecipe('map-city')).toBeNull();
-      expect(await loadMapTerrainRecipe('map-sector')).toBeNull();
     });
 
-    it('maps Setting Packs to expected default map generator modes', () => {
+    it('maps Setting Packs to expected default map generator modes and falls back legacy scifi to neutral', () => {
       expect(getSettingPack('modern').defaultMapGenerator).toBe('city');
-      expect(getSettingPack('scifi').defaultMapGenerator).toBe('sector');
+      expect(getSettingPack('scifi').id).toBe('neutral');
+      expect(getSettingPack('scifi').defaultMapGenerator).toBe('terrain');
       expect(getSettingPack('fantasy').defaultMapGenerator).toBe('terrain');
       expect(getSettingPack('neutral').defaultMapGenerator).toBe('terrain');
     });

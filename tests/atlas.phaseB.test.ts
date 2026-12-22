@@ -222,7 +222,7 @@ describe('Atlas Phase B — Zoom Tiers, Overlay Metadata, Stamps, Labels & Regio
     });
   });
 
-  it('validates all 24 cartography stamps (fantasy, modern, sci-fi), 3 label typography presets, and tool layers', () => {
+  it('validates all 18 cartography stamps (fantasy and modern), 3 label typography presets, and tool layers', () => {
     const expectedStamps = [
       'mountain',
       'peaks',
@@ -242,14 +242,8 @@ describe('Atlas Phase B — Zoom Tiers, Overlay Metadata, Stamps, Labels & Regio
       'park',
       'industrial',
       'hospital',
-      'spaceport',
-      'orbital-station',
-      'beacon',
-      'anomaly',
-      'outpost',
-      'sector-ring',
     ];
-    expect(STAMP_DEFS).toHaveLength(24);
+    expect(STAMP_DEFS).toHaveLength(18);
     expect(STAMP_KINDS).toEqual(expectedStamps);
     for (const kind of STAMP_KINDS) {
       const def = getStampDef(kind);

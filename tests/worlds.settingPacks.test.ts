@@ -95,12 +95,12 @@ describe('Setting Packs (Genre Presets)', () => {
     });
   });
 
-  it('resolves all 4 packs with valid skins, terrain styles, AI map presets, and stamp IDs', () => {
+  it('resolves all 3 packs with valid skins, terrain styles, AI map presets, and stamp IDs', () => {
     const validTerrainStyles = new Set(TERRAIN_STYLES.map((s) => s.id));
     const validAiPresets = new Set(MAP_STYLE_PRESETS.map((p) => p.id));
     const validStampIds = new Set<string>(STAMP_KINDS);
 
-    expect(SETTING_PACK_IDS).toEqual(['neutral', 'fantasy', 'modern', 'scifi']);
+    expect(SETTING_PACK_IDS).toEqual(['neutral', 'fantasy', 'modern']);
 
     for (const id of SETTING_PACK_IDS) {
       const pack = getSettingPack(id);
@@ -125,12 +125,13 @@ describe('Setting Packs (Genre Presets)', () => {
     }
   });
 
-  it('safely falls back to neutral for unknown or empty values', () => {
+  it('safely falls back to neutral for unknown, empty, or legacy scifi values', () => {
     expect(getSettingPack(undefined).id).toBe('neutral');
     expect(getSettingPack(null).id).toBe('neutral');
     expect(getSettingPack('').id).toBe('neutral');
     expect(getSettingPack('steampunk').id).toBe('neutral');
-    expect(getSettingPack('  SCIFI ').id).toBe('scifi');
+    expect(getSettingPack('  SCIFI ').id).toBe('neutral');
+    expect(getSettingPack('  MODERN ').id).toBe('modern');
   });
 
   it('round-trips world_setting_pack:<worldId> via app_kv and is not excluded from sync/backup', async () => {
@@ -144,10 +145,20 @@ describe('Setting Packs (Genre Presets)', () => {
 
     const { world } = await createWorld({
       name: 'Kepler Drift',
-      settingPack: 'scifi',
+      settingPack: 'neutral',
       defaultSkin: 'slate',
     });
-    expect(await getWorldSettingPack(world.id)).toBe('scifi');
+    expect(await getWorldSettingPack(world.id)).toBe('neutral');
+
+    // Legacy saved 'scifi' value in app_kv degrades safely to 'neutral'
+    memDb
+      .prepare(
+        `INSERT INTO app_kv (key, value, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;`,
+      )
+      .run(settingPackKvKey(world.id), 'scifi', Date.now());
+    expect(await getWorldSettingPack(world.id)).toBe('neutral');
 
     await updateWorld(world.id, { settingPack: 'modern' });
     expect(await getWorldSettingPack(world.id)).toBe('modern');
@@ -159,36 +170,23 @@ describe('Setting Packs (Genre Presets)', () => {
     expect(await getWorldSettingPack(world.id)).toBe('neutral');
   });
 
-  it('includes Modern and Sci-Fi stamps and sorts them first without hiding Fantasy stamps', () => {
+  it('includes Fantasy and Modern stamps and sorts them first without hiding the other genre', () => {
     const modernExpected = ['building', 'transit', 'airport', 'park', 'industrial', 'hospital'];
-    const scifiExpected = [
-      'spaceport',
-      'orbital-station',
-      'beacon',
-      'anomaly',
-      'outpost',
-      'sector-ring',
-    ];
-    for (const id of [...modernExpected, ...scifiExpected]) {
+    for (const id of modernExpected) {
       expect(STAMP_KINDS).toContain(id);
     }
 
-    // Additive only: 12 original fantasy + 6 modern + 6 scifi = 24
-    expect(STAMP_DEFS.length).toBe(24);
+    // 12 fantasy + 6 modern = 18 focused stamps
+    expect(STAMP_DEFS.length).toBe(18);
 
     const modernSorted = sortStampsBySettingPack(STAMP_DEFS, SETTING_PACKS.modern);
-    expect(modernSorted.length).toBe(24);
+    expect(modernSorted.length).toBe(18);
     expect(modernSorted.slice(0, 6).map((s) => s.id)).toEqual(modernExpected);
     expect(modernSorted.map((s) => s.id)).toContain('castle');
 
-    const scifiSorted = sortStampsBySettingPack(STAMP_DEFS, SETTING_PACKS.scifi);
-    expect(scifiSorted.length).toBe(24);
-    expect(scifiSorted.slice(0, 6).map((s) => s.id)).toEqual(scifiExpected);
-    expect(scifiSorted.map((s) => s.id)).toContain('mountain');
-
     const fantasySorted = sortStampsBySettingPack(STAMP_DEFS, SETTING_PACKS.fantasy);
-    expect(fantasySorted.length).toBe(24);
+    expect(fantasySorted.length).toBe(18);
     expect(fantasySorted[0]?.id).toBe('mountain');
-    expect(fantasySorted.map((s) => s.id)).toContain('spaceport');
+    expect(fantasySorted.map((s) => s.id)).toContain('building');
   });
 });

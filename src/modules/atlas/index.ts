@@ -50,27 +50,6 @@ export type {
   RenderCityOptions,
 } from './proceduralCity';
 export {
-  bakeSectorToBlob,
-  createDefaultSectorRecipe,
-  DEFAULT_SECTOR_SLIDERS,
-  generateSectorLayout,
-  getDefaultScaleForSectorTemplate,
-  renderSectorToCanvas,
-  SECTOR_STYLES,
-  SECTOR_TEMPLATES,
-} from './proceduralSector';
-export type {
-  JumpLane,
-  NebulaCloud,
-  SectorHazard,
-  SectorLayout,
-  SectorRecipe,
-  SectorSliders,
-  SectorStyleId,
-  SectorTemplateId,
-  StarNode,
-} from './proceduralSector';
-export {
   createEmptyOverlayMeta,
   deleteMapOverlayMeta,
   formatEntitySummary,

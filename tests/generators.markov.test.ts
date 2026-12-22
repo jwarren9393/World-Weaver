@@ -41,8 +41,8 @@ function createMockKvAdapter(): NameProfileKvAdapter {
 }
 
 describe('Order-2 Markov & Phonetic Conlang Name Engine', () => {
-  it('exposes at least 16 built-in profiles and generates deterministically for a seed', async () => {
-    expect(NAME_PROFILE_IDS.length).toBeGreaterThanOrEqual(16);
+  it('exposes all 13 built-in profiles and generates deterministically for a seed', async () => {
+    expect(NAME_PROFILE_IDS.length).toBe(13);
 
     const runA = await generateProfileNameBatch({
       profileId: 'nordic-harsh',
@@ -61,7 +61,7 @@ describe('Order-2 Markov & Phonetic Conlang Name Engine', () => {
     expect(runA.length).toBe(5);
   });
 
-  it('trains and generates valid names across all 16+ profiles × 4 categories with zero leaks', async () => {
+  it('trains and generates valid names across all 13 profiles × 4 categories with zero leaks', async () => {
     for (const profileId of NAME_PROFILE_IDS) {
       for (const category of NAME_CATEGORIES) {
         const batch = await generateProfileNameBatch({

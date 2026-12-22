@@ -134,58 +134,6 @@ const MODERN_TENSIONS: readonly TensionTemplate[] = [
   },
 ];
 
-const SCIFI_TENSIONS: readonly TensionTemplate[] = [
-  {
-    category: 'diplomacy',
-    label: 'Relay Embargo',
-    aToB: -60,
-    bToA: -35,
-    notes: '{B} throttled comms bandwidth through {A}’s sector over an unpaid transit surcharge.',
-  },
-  {
-    category: 'org',
-    label: 'Competing Salvage Claim',
-    aToB: -45,
-    bToA: -55,
-    notes: '{A} tagged the derelict hulk first, but {B} arrived with heavier tugs and a corporate writ.',
-  },
-  {
-    category: 'personal',
-    label: 'Black-Market Debt',
-    aToB: -30,
-    bToA: 20,
-    notes: '{A} owes {B} for off-ledger fuel and forged docking codes that kept their crew flying.',
-  },
-  {
-    category: 'org',
-    label: 'Defected Crew',
-    aToB: -50,
-    bToA: 10,
-    notes: 'A veteran navigator jumped ship from {A} to {B}, taking proprietary jump-lane notes along.',
-  },
-  {
-    category: 'diplomacy',
-    label: 'Quarantined Cargo Dispute',
-    aToB: -40,
-    bToA: -25,
-    notes: '{B} impounded {A}’s medical shipment at customs, claiming a bio-seal anomaly {A} calls a pretext.',
-  },
-  {
-    category: 'diplomacy',
-    label: 'Competing Charters',
-    aToB: -35,
-    bToA: -50,
-    notes: '{A} and {B} hold overlapping orbital mining rights issued by two different core bureaus.',
-  },
-  {
-    category: 'personal',
-    label: 'Quiet Sensor Pact',
-    aToB: 30,
-    bToA: -15,
-    notes: '{A} tips {B} off about patrol sweeps in exchange for parts, though {B} suspects a double-cross.',
-  },
-];
-
 const NEUTRAL_TENSIONS: readonly TensionTemplate[] = [
   {
     category: 'personal',
@@ -235,7 +183,6 @@ const TENSIONS_BY_PACK: Readonly<Record<SettingPackId, readonly TensionTemplate[
   neutral: NEUTRAL_TENSIONS,
   fantasy: FANTASY_TENSIONS,
   modern: MODERN_TENSIONS,
-  scifi: SCIFI_TENSIONS,
 };
 
 function clampScore(value: number): number {

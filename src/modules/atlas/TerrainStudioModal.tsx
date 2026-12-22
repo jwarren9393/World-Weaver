@@ -84,19 +84,6 @@ import {
   type CityStyleId,
   type CityTemplateId,
 } from './proceduralCity';
-import {
-  bakeSectorToBlob,
-  createDefaultSectorRecipe,
-  generateSectorLayout,
-  getDefaultScaleForSectorTemplate,
-  renderSectorToCanvas,
-  SECTOR_STYLES,
-  SECTOR_TEMPLATES,
-  type SectorRecipe,
-  type SectorSliders,
-  type SectorStyleId,
-  type SectorTemplateId,
-} from './proceduralSector';
 import type { MapRecord } from './types';
 
 export interface TerrainStudioModalProps {
@@ -196,23 +183,9 @@ const CITY_SLIDER_DEFS: ReadonlyArray<{
   { key: 'greenSpace', label: 'Green Space', low: 'Minimal', high: 'Parks' },
 ];
 
-const SECTOR_SLIDER_DEFS: ReadonlyArray<{
-  key: keyof SectorSliders;
-  label: string;
-  low: string;
-  high: string;
-}> = [
-  { key: 'starCount', label: 'Star Count', low: 'Sparse (~12)', high: 'Dense (~80)' },
-  { key: 'laneConnectivity', label: 'Lane Connectivity', low: 'Chokepoints', high: 'Dense Web' },
-  { key: 'nebulaIntensity', label: 'Nebula Intensity', low: 'Clear Void', high: 'Rich Gas' },
-  { key: 'sectorGrid', label: 'Sector Grid', low: 'Hidden', high: 'Crisp' },
-  { key: 'hazards', label: 'Hazards', low: 'None', high: 'Many' },
-];
-
 const GENERATOR_MODES: ReadonlyArray<{ id: MapGeneratorKind; label: string }> = [
   { id: 'terrain', label: 'Terrain' },
   { id: 'city', label: 'City Grid' },
-  { id: 'sector', label: 'Star Sector' },
 ];
 
 const MAX_UNDO_STEPS = 20;
@@ -236,7 +209,6 @@ export function TerrainStudioModal({
   const [studioMode, setStudioMode] = useState<StudioMode>('scratch');
   const [recipe, setRecipe] = useState<TerrainRecipe>(() => createDefaultTerrainRecipe());
   const [cityRecipe, setCityRecipe] = useState<CityRecipe>(() => createDefaultCityRecipe());
-  const [sectorRecipe, setSectorRecipe] = useState<SectorRecipe>(() => createDefaultSectorRecipe());
   const [mapTitle, setMapTitle] = useState('');
   const [activeSculptTool, setActiveSculptTool] = useState<ActiveSculptTool>('raise-land');
   const [brushSlider, setBrushSlider] = useState(35); // 0..100 quadratic -> 1.2..36 grid cells
@@ -378,14 +350,6 @@ export function TerrainStudioModal({
         return;
       }
 
-      if (kind === 'sector') {
-        const sr = initialRecipe as SectorRecipe;
-        setSectorRecipe({ ...sr, sliders: { ...sr.sliders } });
-        setSessionParentMapId(activeMap?.parentMapId ?? null);
-        setMapTitle(activeMap?.title ?? defaultMapTitle?.trim() ?? 'Star Sector Map');
-        return;
-      }
-
       const tr = initialRecipe as TerrainRecipe;
       const orient = getOrientationMeta(tr.orientation);
       setRecipe({
@@ -432,12 +396,6 @@ export function TerrainStudioModal({
         orientation: defaultOrient,
       }),
     );
-    setSectorRecipe(
-      createDefaultSectorRecipe({
-        seed: freshSeed,
-        orientation: defaultOrient,
-      }),
-    );
     sculptMaskRef.current = createEmptySculptMask(orient.gridWidth, orient.gridHeight);
     undoStackRef.current = [];
     setUndoCount(0);
@@ -446,12 +404,10 @@ export function TerrainStudioModal({
     setMapTitle(
       defaultMapTitle?.trim() ||
         (activeMap
-          ? `${activeMap.title} — ${startKind === 'city' ? 'City' : startKind === 'sector' ? 'Sector' : 'Terrain'}`
+          ? `${activeMap.title} — ${startKind === 'city' ? 'City' : 'Terrain'}`
           : startKind === 'city'
             ? 'New City Map'
-            : startKind === 'sector'
-              ? 'New Star Sector'
-              : 'New World Map'),
+            : 'New World Map'),
     );
   }, [
     open,
@@ -466,11 +422,7 @@ export function TerrainStudioModal({
 
   // Track rendered canvas CSS width for dynamic cartographic scale bar
   const activeOrientation =
-    generatorKind === 'city'
-      ? cityRecipe.orientation
-      : generatorKind === 'sector'
-        ? sectorRecipe.orientation
-        : recipe.orientation;
+    generatorKind === 'city' ? cityRecipe.orientation : recipe.orientation;
 
   useEffect(() => {
     if (!open) return;
@@ -559,7 +511,7 @@ export function TerrainStudioModal({
     return () => vp.removeEventListener('wheel', onWheel);
   }, [open]);
 
-  // Live preview rendering for Terrain, City Grid, and Star Sector
+  // Live preview rendering for Terrain and City Grid
   useEffect(() => {
     if (!open) return;
     const orient = getOrientationMeta(activeOrientation);
@@ -576,19 +528,6 @@ export function TerrainStudioModal({
         cityRecipe.sliders.gridRegularity,
         cityRecipe.sliders.waterfront,
         cityRecipe.sliders.greenSpace,
-      ].join('|');
-    } else if (generatorKind === 'sector') {
-      renderKey = [
-        'sector',
-        sectorRecipe.seed,
-        sectorRecipe.template,
-        sectorRecipe.orientation,
-        sectorRecipe.style,
-        sectorRecipe.sliders.starCount,
-        sectorRecipe.sliders.laneConnectivity,
-        sectorRecipe.sliders.nebulaIntensity,
-        sectorRecipe.sliders.sectorGrid,
-        sectorRecipe.sliders.hazards,
       ].join('|');
     } else {
       const boundsKey = recipe.regionBounds
@@ -633,12 +572,6 @@ export function TerrainStudioModal({
       if (generatorKind === 'city') {
         const layout = generateCityLayout(cityRecipe);
         renderCityToCanvas(canvas, layout, cityRecipe.style, cityRecipe.seed);
-        return;
-      }
-
-      if (generatorKind === 'sector') {
-        const layout = generateSectorLayout(sectorRecipe);
-        renderSectorToCanvas(canvas, layout, sectorRecipe.style, sectorRecipe.seed);
         return;
       }
 
@@ -704,7 +637,7 @@ export function TerrainStudioModal({
         crispTimerRef.current = null;
       }
     };
-  }, [open, generatorKind, activeOrientation, recipe, cityRecipe, sectorRecipe, sculptRevision, previewQuality]);
+  }, [open, generatorKind, activeOrientation, recipe, cityRecipe, sculptRevision, previewQuality]);
 
   const handleGeneratorKindChange = (nextKind: MapGeneratorKind) => {
     if (nextKind === generatorKind) return;
@@ -721,9 +654,6 @@ export function TerrainStudioModal({
     if (generatorKind === 'city') {
       if (nextOrient === cityRecipe.orientation) return;
       setCityRecipe((prev) => ({ ...prev, orientation: nextOrient }));
-    } else if (generatorKind === 'sector') {
-      if (nextOrient === sectorRecipe.orientation) return;
-      setSectorRecipe((prev) => ({ ...prev, orientation: nextOrient }));
     } else {
       if (nextOrient === recipe.orientation) return;
       const meta = getOrientationMeta(nextOrient);
@@ -1173,14 +1103,6 @@ export function TerrainStudioModal({
           });
         }
         promptLabel = `procedural:city:${finalRecipe.template}:${finalRecipe.style}:seed=${finalRecipe.seed}`;
-      } else if (generatorKind === 'sector') {
-        finalRecipe = {
-          ...sectorRecipe,
-          generatorKind: 'sector',
-          sliders: { ...sectorRecipe.sliders },
-        };
-        baked = await bakeSectorToBlob(finalRecipe);
-        promptLabel = `procedural:sector:${finalRecipe.template}:${finalRecipe.style}:seed=${finalRecipe.seed}`;
       } else {
         const serializedMask = encodeSculptMask(sculptMaskRef.current);
         finalRecipe = {
@@ -1249,11 +1171,7 @@ export function TerrainStudioModal({
         );
       } else {
         const fallbackTitle =
-          generatorKind === 'city'
-            ? 'Procedural City'
-            : generatorKind === 'sector'
-              ? 'Star Sector'
-              : 'Procedural Map';
+          generatorKind === 'city' ? 'Procedural City' : 'Procedural Map';
         const finalTitle = mapTitle.trim() || fallbackTitle;
         const terrainParent =
           finalRecipe.generatorKind === 'terrain' || !finalRecipe.generatorKind
@@ -1274,9 +1192,7 @@ export function TerrainStudioModal({
               }
             : generatorKind === 'city'
               ? getDefaultScaleForCityTemplate(cityRecipe.template)
-              : generatorKind === 'sector'
-                ? getDefaultScaleForSectorTemplate(sectorRecipe.template)
-                : {}),
+              : {}),
         });
         setChildDraftDirty(false);
         setConfirmBackToParent(false);
@@ -1296,12 +1212,10 @@ export function TerrainStudioModal({
   const effectiveScale =
     generatorKind === 'city'
       ? getDefaultScaleForCityTemplate(cityRecipe.template)
-      : generatorKind === 'sector'
-        ? getDefaultScaleForSectorTemplate(sectorRecipe.template)
-        : (sessionScaleOverride ??
-            (activeMap
-              ? { scaleValue: activeMap.scaleValue, scaleUnits: activeMap.scaleUnits }
-              : getDefaultScaleForTemplate(recipe.template)));
+      : (sessionScaleOverride ??
+          (activeMap
+            ? { scaleValue: activeMap.scaleValue, scaleUnits: activeMap.scaleUnits }
+            : getDefaultScaleForTemplate(recipe.template)));
   const isCroppedRegion = generatorKind === 'terrain' && !isFullRegionBounds(recipe.regionBounds);
   const terrainLocked = isCroppedRegion && !terrainUnlocked;
   const normBounds = normalizeRegionBounds(recipe.regionBounds);
@@ -1334,9 +1248,7 @@ export function TerrainStudioModal({
                 {initialRecipe
                   ? generatorKind === 'city'
                     ? 'Edit City Map'
-                    : generatorKind === 'sector'
-                      ? 'Edit Star Sector'
-                      : 'Edit Procedural Terrain'
+                    : 'Edit Procedural Terrain'
                   : 'Procedural Map Studio'}
               </h2>
               {isCroppedRegion && (
@@ -1367,7 +1279,7 @@ export function TerrainStudioModal({
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Top-level Generator Mode Pill: Terrain | City Grid | Star Sector */}
+          {/* Top-level Generator Mode Pill: Terrain | City Grid */}
           <div
             className="hidden items-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-0.5 text-[11px] md:flex"
             role="tablist"
@@ -1545,9 +1457,7 @@ export function TerrainStudioModal({
           <div className="pointer-events-none absolute top-3 left-3 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/90 px-3 py-1.5 text-[11px] text-[var(--ww-text-muted)] shadow-sm backdrop-blur-sm">
             {generatorKind === 'city'
               ? 'City Grid preview — drag to pan · Scroll or pinch to inspect streets & bridges'
-              : generatorKind === 'sector'
-                ? 'Star Sector preview — drag to pan · Scroll or pinch to inspect lanes & hubs'
-                : cropMode
+              : cropMode
                   ? 'Drag a rectangle over any bay, island, or valley to generate a nested child map'
                   : studioMode === 'sculpt'
                     ? activeSculptTool === 'pan'
@@ -2059,156 +1969,6 @@ export function TerrainStudioModal({
                       </span>
                     </span>
                   </label>
-                </>
-              ) : generatorKind === 'sector' ? (
-                <>
-                  <div>
-                    <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
-                      Sector Template
-                    </label>
-                    <select
-                      value={sectorRecipe.template}
-                      onChange={(e) =>
-                        setSectorRecipe((prev) => ({
-                          ...prev,
-                          template: e.target.value as SectorTemplateId,
-                        }))
-                      }
-                      className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-3 py-2 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
-                    >
-                      {SECTOR_TEMPLATES.map((tpl) => (
-                        <option key={tpl.id} value={tpl.id}>
-                          {tpl.label} — {tpl.description}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
-                        Sector Seed
-                      </label>
-                      <div className="flex gap-1">
-                        <input
-                          type="text"
-                          value={sectorRecipe.seed}
-                          onChange={(e) =>
-                            setSectorRecipe((prev) => ({ ...prev, seed: e.target.value }))
-                          }
-                          className="min-w-0 flex-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2.5 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSectorRecipe((prev) => ({ ...prev, seed: generateRandomSeed() }))
-                          }
-                          title="Reroll Seed"
-                          className="flex shrink-0 items-center justify-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 text-[var(--ww-accent)] hover:bg-[var(--ww-surface-elevated)] cursor-pointer"
-                        >
-                          <Dices className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-[11px] font-medium text-[var(--ww-text-muted)]">
-                        Orientation
-                      </label>
-                      <div className="grid grid-cols-3 gap-1">
-                        {TERRAIN_ORIENTATIONS.map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => handleOrientationChange(opt.id)}
-                            className={`rounded-lg border px-1 py-1.5 text-[10px] font-medium transition-colors cursor-pointer ${
-                              sectorRecipe.orientation === opt.id
-                                ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
-                                : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
-                            }`}
-                          >
-                            {opt.label.slice(0, 4)}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-3">
-                    {SECTOR_SLIDER_DEFS.map(({ key, label, low, high }) => (
-                      <div key={key}>
-                        <div className="mb-0.5 flex items-center justify-between text-[11px]">
-                          <span className="font-medium text-[var(--ww-text)]">{label}</span>
-                          <span className="text-[var(--ww-text-muted)]">
-                            {sectorRecipe.sliders[key]}
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          value={sectorRecipe.sliders[key]}
-                          onChange={(e) =>
-                            setSectorRecipe((prev) => ({
-                              ...prev,
-                              sliders: { ...prev.sliders, [key]: Number(e.target.value) },
-                            }))
-                          }
-                          className="w-full accent-[var(--ww-accent)]"
-                        />
-                        <div className="flex justify-between text-[10px] text-[var(--ww-text-muted)]">
-                          <span>{low}</span>
-                          <span>{high}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <span className="block text-[11px] font-medium text-[var(--ww-text-muted)]">
-                      Sector Style (Offline)
-                    </span>
-                    <div className="grid grid-cols-1 gap-1.5">
-                      {SECTOR_STYLES.map((style) => {
-                        const active = sectorRecipe.style === style.id;
-                        return (
-                          <button
-                            key={style.id}
-                            type="button"
-                            onClick={() =>
-                              setSectorRecipe((prev) => ({
-                                ...prev,
-                                style: style.id as SectorStyleId,
-                              }))
-                            }
-                            className={`flex items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
-                              active
-                                ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)]/12 text-[var(--ww-text)]'
-                                : 'border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
-                            }`}
-                          >
-                            <div className="flex shrink-0 overflow-hidden rounded-md border border-black/15">
-                              {style.swatch.map((hex) => (
-                                <span
-                                  key={hex}
-                                  className="h-5 w-2.5"
-                                  style={{ backgroundColor: hex }}
-                                />
-                              ))}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate text-xs font-medium text-[var(--ww-text)]">
-                                {style.label}
-                              </div>
-                              <div className="truncate text-[10px] text-[var(--ww-text-muted)]">
-                                {style.description}
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
                 </>
               ) : (
                 <>

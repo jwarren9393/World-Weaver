@@ -48,7 +48,6 @@ export interface AllMapsViewProps {
 const BADGE_ICON: Record<MapTypeBadgeKind, React.ComponentType<{ className?: string }>> = {
   terrain: Mountain,
   city: Building2,
-  sector: Sparkles,
   uploaded: ImageIcon,
   blank: MapIcon,
 };
@@ -57,7 +56,6 @@ const FILTER_TABS: ReadonlyArray<{ id: MapHubFilterKind; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'terrain', label: 'Terrain' },
   { id: 'city', label: 'City' },
-  { id: 'sector', label: 'Sector' },
   { id: 'uploaded', label: 'Uploaded' },
 ];
 
@@ -158,11 +156,6 @@ export function AllMapsView({
     [maps, recipesByMapId, pinCountsByMapId, vectorPlaceCountsByMapId],
   );
 
-  const visibleFilterTabs = useMemo(() => {
-    const hasSector = entries.some((e) => e.typeBadge.kind === 'sector');
-    return hasSector ? FILTER_TABS : FILTER_TABS.filter((t) => t.id !== 'sector');
-  }, [entries]);
-
   const filteredEntries = useMemo(
     () => entries.filter((e) => matchesMapHubFilter(e, filter, query)),
     [entries, filter, query],
@@ -251,7 +244,7 @@ export function AllMapsView({
       {maps.length > 1 && (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-1">
-            {visibleFilterTabs.map((tab) => {
+            {FILTER_TABS.map((tab) => {
               const active = filter === tab.id;
               return (
                 <button

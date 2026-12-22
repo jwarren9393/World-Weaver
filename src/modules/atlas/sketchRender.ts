@@ -13,8 +13,7 @@ export type MapStylePresetId =
   | 'medieval-political'
   | 'modern-roadmap'
   | 'realistic-terrain'
-  | 'post-apocalyptic'
-  | 'tactical-scifi';
+  | 'post-apocalyptic';
 
 export interface MapStylePreset {
   id: MapStylePresetId;
@@ -75,12 +74,6 @@ export const MAP_STYLE_PRESETS: readonly MapStylePreset[] = [
     label: 'Post-Apocalyptic Survey',
     prompt:
       'weathered post-apocalyptic survey map, faded muted ink on stained paper, scarred wasteland zones, ruined districts, hazard contours, flat top-down cartography',
-  },
-  {
-    id: 'tactical-scifi',
-    label: 'Tactical Blueprint / Sci-Fi',
-    prompt:
-      'clean tactical sci-fi cartographic blueprint, crisp vector contour lines, slate and cyan contour grid, flat top-down orbital survey map',
   },
 ];
 

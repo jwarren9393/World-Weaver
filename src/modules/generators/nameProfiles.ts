@@ -5,9 +5,9 @@ import {
   trainMarkovModel,
   type MarkovModel,
 } from './markov';
-import { pickOne, randInt } from './prng';
+import { pickOne } from './prng';
 
-export type NameProfileGroup = 'fantasy' | 'modern' | 'scifi';
+export type NameProfileGroup = 'fantasy' | 'modern';
 
 export type NameProfileId =
   // Fantasy / Historical (8)
@@ -24,12 +24,7 @@ export type NameProfileId =
   | 'vintage-en'
   | 'continental-eu'
   | 'corporate-clean'
-  | 'street-gritty'
-  // Sci-Fi / Space (4)
-  | 'orbital-callsign'
-  | 'megacorp-tech'
-  | 'colony-frontier'
-  | 'alien-sibilant';
+  | 'street-gritty';
 
 export interface NameProfileMeta {
   id: NameProfileId;
@@ -172,39 +167,6 @@ export const NAME_PROFILE_LIST: readonly NameProfileMeta[] = [
     settingPack: 'modern',
     corpusGroup: 'modern',
   },
-  // Sci-Fi / Space
-  {
-    id: 'orbital-callsign',
-    label: 'Orbital Callsign',
-    shortLabel: 'Callsign',
-    description: 'Pilot handles, numbered relays, flight wings, and sleek hulls.',
-    settingPack: 'scifi',
-    corpusGroup: 'scifi',
-  },
-  {
-    id: 'megacorp-tech',
-    label: 'Megacorp Tech',
-    shortLabel: 'Megacorp',
-    description: 'Sleek synthetic roots, arcologies, charters, and tech hardware.',
-    settingPack: 'scifi',
-    corpusGroup: 'scifi',
-  },
-  {
-    id: 'colony-frontier',
-    label: 'Colony Frontier',
-    shortLabel: 'Frontier',
-    description: 'Rough-edged pioneers, rimward basins, mining crews, and cutters.',
-    settingPack: 'scifi',
-    corpusGroup: 'scifi',
-  },
-  {
-    id: 'alien-sibilant',
-    label: 'Alien Sibilant',
-    shortLabel: 'Sibilant',
-    description: 'Flowing s/sh/ss/x phonotactics for non-human houses and spires.',
-    settingPack: 'scifi',
-    corpusGroup: 'scifi',
-  },
 ];
 
 export const NAME_PROFILE_IDS: readonly NameProfileId[] = NAME_PROFILE_LIST.map((p) => p.id);
@@ -229,8 +191,6 @@ export function getDefaultProfileIdForPack(packId: SettingPackId | string | null
       return 'nordic-harsh';
     case 'modern':
       return 'contemporary-en';
-    case 'scifi':
-      return 'orbital-callsign';
     case 'neutral':
     default:
       return 'contemporary-en';
@@ -454,46 +414,6 @@ async function importCorpusGroup(
 
       return enriched;
     }
-    case 'scifi': {
-      const [mod, corporaNames] = await Promise.all([
-        import('./data/scifi.json'),
-        loadCorporaNamesPack(),
-      ]);
-      const base = mod.default as Record<string, RawProfileCorpus>;
-      const enriched: Record<string, RawProfileCorpus> = { ...base };
-
-      if (corporaNames) {
-        const frontier = base['colony-frontier'];
-        if (frontier) {
-          enriched['colony-frontier'] = {
-            ...frontier,
-            placePrefixes: mergeUniqueNames(frontier.placePrefixes, corporaNames.minorPlanets),
-          };
-        }
-        const orbital = base['orbital-callsign'];
-        if (orbital) {
-          enriched['orbital-callsign'] = {
-            ...orbital,
-            placePrefixes: mergeUniqueNames(
-              orbital.placePrefixes,
-              corporaNames.minorPlanets.slice(0, 100),
-            ),
-            vesselNouns: mergeUniqueNames(orbital.vesselNouns, corporaNames.launchVehicles),
-          };
-        }
-        const megacorp = base['megacorp-tech'];
-        if (megacorp) {
-          enriched['megacorp-tech'] = {
-            ...megacorp,
-            vesselNouns: mergeUniqueNames(megacorp.vesselNouns, [
-              ...corporaNames.surveillanceProjects,
-              ...corporaNames.launchVehicles.slice(0, 40),
-            ]),
-          };
-        }
-      }
-      return enriched;
-    }
   }
 }
 
@@ -566,10 +486,6 @@ export function generateNameFromCompiledProfile(
   switch (category) {
     case 'person': {
       const first = generateFromMarkovModel(givenModel, rng, { temperature });
-      if (profileId === 'orbital-callsign' && rng() < 0.55) {
-        const last = generateFromMarkovModel(familyModel, rng, { temperature });
-        return `"${first}" ${last}`;
-      }
       const last = generateFromMarkovModel(familyModel, rng, { temperature });
       const honorifics = getCachedCorporaNamesPack()?.englishHonorifics;
       if (
@@ -598,9 +514,6 @@ export function generateNameFromCompiledProfile(
         const suf = pickOne(raw.placeSuffixes, rng);
         return joinPlaceParts(root, suf.startsWith(' ') ? suf : suf.toLowerCase());
       }
-      if (profileId === 'orbital-callsign') {
-        return `${pickOne(raw.placePrefixes, rng)} ${root}-${randInt(2, 99, rng)}`;
-      }
       return `${root} ${pickOne(raw.placeSuffixes, rng)}`;
     }
     case 'faction': {
@@ -612,9 +525,6 @@ export function generateNameFromCompiledProfile(
     case 'vesselOrItem': {
       const root = generateFromMarkovModel(givenModel, rng, { temperature });
       const noun = pickOne(raw.vesselNouns, rng);
-      if (profileId === 'orbital-callsign' || profileId === 'megacorp-tech') {
-        return `${root}-${randInt(1, 9, rng)} ${noun}`;
-      }
       if (rng() < 0.5) {
         return `The ${pickOne(raw.factionAdjs, rng)} ${noun}`;
       }

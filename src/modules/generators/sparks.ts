@@ -460,115 +460,6 @@ const MODERN_GRAMMAR: GrammarTable = {
   ],
 };
 
-const SCIFI_GRAMMAR: GrammarTable = {
-  charRole: [
-    'rimward salvage pilot',
-    'orbital traffic controller',
-    'black-market cryo-medic',
-    'disgraced jump-gate surveyor',
-    'hydroponics chief',
-    'charter compliance auditor',
-    'retired relay technician',
-  ],
-  charTrait: [
-    'who keeps a hand-drawn star chart off the network',
-    'whose ship transponder still broadcasts a dead hull-code',
-    'who refuses to enter a stasis pod',
-    'who can diagnose a failing reactor by the hull hum',
-    'who trades in unindexed telemetry',
-  ],
-  charEntanglement: [
-    'pulled an unregistered beacon out of a restricted debris field',
-    'owes three months of docking fees to a syndicate boss',
-    'recognizes the voice on an anonymous distress loop',
-    'smuggled a quarantined seed vault past customs',
-    'knows which charter corp quietly disabled the outer relay',
-  ],
-  characterHook: [
-    '#charRole.a.capitalize# #charTrait# #charEntanglement#.',
-    'Docking security flags #charRole.a# #charTrait# after word leaks they #charEntanglement#.',
-    'On the outer ring, #charRole.a# quietly admits they #charEntanglement#.',
-    'A frantic burst transmission comes from #charRole.a# #charTrait#.',
-    'Before vanishing off-sensor, #charRole.a# #charTrait# #charEntanglement#.',
-  ],
-  locPlace: [
-    'spin-gravity refueling ring',
-    'decommissioned listening relay',
-    'sub-surface ice-mining habitat',
-    'crowded free-port docking bay',
-    'amber-lit salvage yard in high orbit',
-    'quarantined botanical dome',
-  ],
-  locAtmosphere: [
-    'humming with recycled air and flickering status strips',
-    'smelling of ozone, machine oil, and damp moss',
-    'packed with stranded freighter crews waiting on jump clearance',
-    'bathed in cold blue light from a nearby gas giant',
-  ],
-  locProblem: [
-    'the outer airlock logs show a docking that never appeared on radar',
-    'coolant rationing has split the upper decks against the maintenance crew',
-    'a ghost signal keeps overriding local comms every six hours',
-    'two rival charters just declared competing salvage rights over the same hulk',
-  ],
-  locationHook: [
-    '#locPlace.a.capitalize#, #locAtmosphere#, where #locProblem#.',
-    'Freighter crews detour around the #locPlace# ever since #locProblem#.',
-    'Customs locked down the #locPlace#, #locAtmosphere#, after #locProblem#.',
-    'Salvagers swear the #locPlace# hides a black-box cache because #locProblem#.',
-    'Emergency beacons pulse from the #locPlace#, #locAtmosphere#, where #locProblem#.',
-  ],
-  confActorA: [
-    'the Rimward Salvage Collective',
-    'the Orbital Transit Authority',
-    'Helios Charter',
-    'the Free Relay Coalition',
-    'Station Nine’s dock union',
-  ],
-  confActorB: [
-    'an outer-system mining syndicate',
-    'the sector customs fleet',
-    'a rival courier guild',
-    'the habitat council',
-    'an independent surveyor crew',
-  ],
-  confSpark: [
-    'a jump-gate toll doubled without notice',
-    'a sealed cargo pod drifted out of the exclusion zone',
-    'the main comms relay went dark for forty minutes',
-    'a defected navigator sold a shortcut through the debris belt',
-    'a customs frigate impounded a medical supply runner',
-  ],
-  conflictHook: [
-    'Sector channels light up between #confActorA# and #confActorB# after #confSpark#.',
-    'Tension spikes across the lanes as #confSpark#, forcing #confActorA# to answer #confActorB#.',
-    'An undeclared blockade forms once #confSpark#, pitting #confActorA# against #confActorB#.',
-    'Encrypted dispatches blame #confActorA# for how #confSpark#, provoking #confActorB#.',
-    'Trade lanes freeze overnight after #confSpark# catches #confActorA# and #confActorB# unprepared.',
-  ],
-  artItem: [
-    'scorched flight-recorder core',
-    'encrypted jump-lane cipher',
-    'unregistered cryo-pod manifest',
-    'cracked orbital survey beacon',
-    'forged diplomatic hull-tag',
-    'pre-collapse nav-shard',
-  ],
-  artCatch: [
-    'plots a stable route through a charted hazard, but the coordinates are forty years out of date',
-    'proves a lost colony ship arrived intact, yet someone scrubbed the docking logs',
-    'unlocks a dormant orbital cache, though activating it broadcasts a sector-wide ping',
-    'contains an uncorrupted passenger list where one name shouldn’t exist',
-  ],
-  artifactOrLead: [
-    '#artItem.a.capitalize# that #artCatch#.',
-    'Recovered from a drifting hulk: #artItem.a# that #artCatch#.',
-    'A broker on the lower ring offers #artItem.a#, insisting it #artCatch#.',
-    'Both #confActorA# and #confActorB# dispatched interceptors for #artItem.a# that #artCatch#.',
-    'Found welded inside a coolant panel: #artItem.a# that #artCatch#.',
-  ],
-};
-
 const NEUTRAL_GRAMMAR: GrammarTable = {
   charRole: [
     'quiet archivist',
@@ -710,7 +601,6 @@ const GRAMMAR_BY_PACK: Readonly<Record<SettingPackId, GrammarTable>> = {
   neutral: NEUTRAL_GRAMMAR,
   fantasy: FANTASY_GRAMMAR,
   modern: MODERN_GRAMMAR,
-  scifi: SCIFI_GRAMMAR,
 };
 
 function categoryToEntityType(
@@ -804,7 +694,7 @@ function resolveEnrichedGrammar(packId: SettingPackId): GrammarTable {
         extraProblems.push(`tracks suggesting a ${mon} is prowling the outskirts`);
       }
     }
-    if (packId === 'modern' || packId === 'scifi') {
+    if (packId === 'modern') {
       for (const chem of world.toxicChemicals.slice(0, 20)) {
         extraProblems.push(`traces of ${chem} trigger a quiet containment sweep`);
       }

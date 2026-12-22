@@ -1,11 +1,10 @@
 import { dbClient } from '../../core/db';
 import { createMulberry32, createSimplexNoise2D, hashSeedString } from './proceduralNoise';
 import type { CityRecipe, CityStyleId, CityTemplateId } from './proceduralCity';
-import type { SectorRecipe, SectorStyleId, SectorTemplateId } from './proceduralSector';
 
-export type MapGeneratorKind = 'terrain' | 'city' | 'sector';
+export type MapGeneratorKind = 'terrain' | 'city';
 
-export type ProceduralMapRecipe = TerrainRecipe | CityRecipe | SectorRecipe;
+export type ProceduralMapRecipe = TerrainRecipe | CityRecipe;
 
 export type TerrainTemplateId =
   | 'island'
@@ -1832,7 +1831,6 @@ export function getRecipeGeneratorKind(
 ): MapGeneratorKind {
   if (!recipe) return 'terrain';
   if (recipe.generatorKind === 'city') return 'city';
-  if (recipe.generatorKind === 'sector') return 'sector';
   return 'terrain';
 }
 
@@ -1876,21 +1874,8 @@ export function parseProceduralMapRecipe(raw: string): ProceduralMapRecipe | nul
     }
 
     if (kind === 'sector') {
-      return {
-        version: 1,
-        generatorKind: 'sector',
-        seed: parsed['seed'],
-        template: parsed['template'] as SectorTemplateId,
-        orientation: parsed['orientation'] as TerrainOrientationId,
-        style: parsed['style'] as SectorStyleId,
-        sliders: {
-          starCount: clamp(Number(sliders['starCount'] ?? 48), 0, 100),
-          laneConnectivity: clamp(Number(sliders['laneConnectivity'] ?? 36), 0, 100),
-          nebulaIntensity: clamp(Number(sliders['nebulaIntensity'] ?? 55), 0, 100),
-          sectorGrid: clamp(Number(sliders['sectorGrid'] ?? 48), 0, 100),
-          hazards: clamp(Number(sliders['hazards'] ?? 42), 0, 100),
-        },
-      };
+      // Legacy Star Sector recipes were removed in v0.10.4; degrade gracefully.
+      return null;
     }
 
     // Legacy v0.8.x recipes omit generatorKind -> default to 'terrain'

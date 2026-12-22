@@ -72,7 +72,7 @@ describe('Offline SSA & 2010 Census Seed Packs', () => {
 
   it('wires seed packs into contemporary-en, vintage-en, corporate-clean, and street-gritty deterministically', async () => {
     expect(isNameProfileId('vintage-en')).toBe(true);
-    expect(NAME_PROFILE_IDS.length).toBe(17);
+    expect(NAME_PROFILE_IDS.length).toBe(13);
 
     const contemporary = await loadNameProfileCorpus('contemporary-en');
     const vintage = await loadNameProfileCorpus('vintage-en');
@@ -172,20 +172,16 @@ describe('Offline CC0 Corpora Seed Packs', () => {
 
     const nordic = await loadNameProfileCorpus('nordic-harsh');
     const med = await loadNameProfileCorpus('mediterranean');
-    const frontier = await loadNameProfileCorpus('colony-frontier');
-    const orbital = await loadNameProfileCorpus('orbital-callsign');
 
     expect(nordic.raw.placePrefixes).toContain('Oslo');
     expect(med.raw.family).toContain('Aguilar');
-    expect(frontier.raw.placePrefixes).toContain('Ceres');
-    expect(orbital.raw.vesselNouns).toContain('Ariane 1');
 
     const spark = generateSpark('fantasy', 'artifactOrLead', 'corpora-spark-check');
     expect(spark.body.length).toBeGreaterThan(10);
     expect(spark.body).not.toMatch(/#[^#]+#/);
 
     const pair = rollOraclePair({
-      packId: 'scifi',
+      packId: 'modern',
       kind: 'descriptorFocus',
       seed: 'corpora-pair-check',
     }).result;

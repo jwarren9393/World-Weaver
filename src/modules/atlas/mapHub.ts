@@ -1,14 +1,14 @@
 import { getRecipeGeneratorKind, type ProceduralMapRecipe } from './proceduralTerrain';
 import type { MapRecord } from './types';
 
-export type MapTypeBadgeKind = 'terrain' | 'city' | 'sector' | 'uploaded' | 'blank';
+export type MapTypeBadgeKind = 'terrain' | 'city' | 'uploaded' | 'blank';
 
 export interface MapTypeBadgeInfo {
   kind: MapTypeBadgeKind;
   label: string;
 }
 
-export type MapHubFilterKind = 'all' | 'terrain' | 'city' | 'sector' | 'uploaded';
+export type MapHubFilterKind = 'all' | 'terrain' | 'city' | 'uploaded';
 
 export interface MapHubCounts {
   pins: number;
@@ -33,7 +33,6 @@ export function deriveMapType(
   if (recipe) {
     const genKind = getRecipeGeneratorKind(recipe);
     if (genKind === 'city') return { kind: 'city', label: 'City' };
-    if (genKind === 'sector') return { kind: 'sector', label: 'Sector' };
     return { kind: 'terrain', label: 'Terrain' };
   }
   if (map.baseMediaId) {

@@ -203,10 +203,6 @@ function formatDateLabel(order: number, packId: SettingPackId): string {
     const year = order >= 1000 ? order : 2025 + order;
     return String(year);
   }
-  if (packId === 'scifi') {
-    const year = order >= 1000 ? order : 2310 + order;
-    return `CY ${year}`;
-  }
   if (packId === 'fantasy') {
     return `Year ${order}`;
   }
@@ -471,108 +467,6 @@ const CHAIN_BLUEPRINTS: Readonly<Record<SettingPackId, readonly CausalChainBluep
           deltaAtoB: -6,
           deltaBtoA: -10,
           relLabel: 'Uneasy Colleague',
-          relCategory: 'org',
-          offsetMin: 1,
-          offsetMax: 3,
-        },
-      ],
-    },
-  ],
-  scifi: [
-    {
-      id: 'lane-blockade-accord',
-      steps: [
-        {
-          track: 'politics',
-          title: 'Transit Lane Dispute at {place}',
-          summary: '{a} contests docking tolls enforced by {b} around {place}.',
-          body: 'Automated beacons flagged overlapping charter claims, delaying freight convoys across the outer ring.',
-          deltaAtoB: -18,
-          deltaBtoA: -20,
-          relLabel: 'Charter Rival',
-          relCategory: 'diplomacy',
-          offsetMin: 1,
-          offsetMax: 3,
-        },
-        {
-          track: 'war',
-          title: 'Blockade of {place}',
-          summary: 'Escort wings under {a} lock down jump corridors used by {b}.',
-          body: 'Comms went tight-beam only for forty-eight hours after warning shots disabled an unmanned tug.',
-          deltaAtoB: -28,
-          deltaBtoA: -36,
-          relLabel: 'Hostile Fleet',
-          relCategory: 'diplomacy',
-          offsetMin: 1,
-          offsetMax: 4,
-        },
-        {
-          track: 'politics',
-          title: 'Relay Accord',
-          summary: '{a} and {b} sign shared telemetry quotas to reopen {place}.',
-          body: 'Insurance guilds forced a truce, installing neutral observers who trust neither signatory.',
-          deltaAtoB: 12,
-          deltaBtoA: 8,
-          relLabel: 'Fragile Accord',
-          relCategory: 'diplomacy',
-          offsetMin: 2,
-          offsetMax: 5,
-        },
-      ],
-    },
-    {
-      id: 'sabotage-mutiny',
-      steps: [
-        {
-          track: 'main',
-          title: 'Sensor Sabotage Near {place}',
-          summary: 'Corrupted logs tied to {b} nearly blind patrol craft supporting {a}.',
-          body: 'Engineers traced the override key to a retired clearance cipher, igniting paranoia throughout the command deck.',
-          deltaAtoB: -24,
-          deltaBtoA: -14,
-          relLabel: 'Distrusted',
-          relCategory: 'org',
-          offsetMin: 1,
-          offsetMax: 3,
-        },
-        {
-          track: 'war',
-          title: 'Command Split & Data Dump',
-          summary: '{a} breaks encrypted channels with {b} and publishes raw flight logs.',
-          body: 'Crews refused orders across two relays as the breach turned into an open fracture.',
-          deltaAtoB: -16,
-          deltaBtoA: -48,
-          relLabel: 'Breached Trust',
-          relCategory: 'diplomacy',
-          offsetMin: 1,
-          offsetMax: 4,
-        },
-      ],
-    },
-    {
-      id: 'station-succession',
-      requiresDeceasedSubject: true,
-      steps: [
-        {
-          track: 'politics',
-          title: 'Command Crisis After {deceased}',
-          summary: 'After {deceased} is lost, {a} and {b} contest emergency authority.',
-          body: 'Automated succession protocols locked out both claimants until the charter council convened.',
-          deltaAtoB: -22,
-          deltaBtoA: -24,
-          relLabel: 'Command Rival',
-          relCategory: 'org',
-          offsetMin: 1,
-          offsetMax: 3,
-        },
-        {
-          track: 'culture',
-          title: 'Beacon Vigil for {deceased}',
-          summary: 'Crews dim running lights to honor {deceased} as {a} assumes interim command.',
-          body: 'The silence was brief; {b} lodged a formal objection within the hour.',
-          deltaAtoB: -8,
-          deltaBtoA: -12,
-          relLabel: 'Contested Authority',
           relCategory: 'org',
           offsetMin: 1,
           offsetMax: 3,
@@ -1105,7 +999,7 @@ export function simulateHistory(input: HistorySimInput): HistorySimResult {
         if (packId === 'fantasy' && worldPack.monsters.length > 0 && rng() < 0.25) {
           notes.push(`Witnesses also claimed a ${pickOne(worldPack.monsters, rng)} stalked the border.`);
         } else if (
-          (packId === 'modern' || packId === 'scifi') &&
+          packId === 'modern' &&
           worldPack.toxicChemicals.length > 0 &&
           rng() < 0.25
         ) {

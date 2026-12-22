@@ -69,7 +69,6 @@ import {
   type ProceduralMapRecipe,
 } from '../src/modules/atlas/proceduralTerrain';
 import { createDefaultCityRecipe } from '../src/modules/atlas/proceduralCity';
-import { createDefaultSectorRecipe } from '../src/modules/atlas/proceduralSector';
 
 const WORLD_ID = 'world-1';
 const BRANCH_ID = 'branch-canon';
@@ -215,11 +214,9 @@ describe('atlas repository (SQLite)', () => {
 
     const terrainRecipe = createDefaultTerrainRecipe({ seed: 'seed-t' });
     const cityRecipe = createDefaultCityRecipe({ seed: 'seed-c' });
-    const sectorRecipe = createDefaultSectorRecipe({ seed: 'seed-s' });
 
     expect(deriveMapType(continent, terrainRecipe)).toEqual({ kind: 'terrain', label: 'Terrain' });
     expect(deriveMapType(city, cityRecipe)).toEqual({ kind: 'city', label: 'City' });
-    expect(deriveMapType(continent, sectorRecipe)).toEqual({ kind: 'sector', label: 'Sector' });
     expect(deriveMapType(uploaded, null)).toEqual({ kind: 'uploaded', label: 'Uploaded' });
     expect(deriveMapType(continent, null)).toEqual({ kind: 'blank', label: 'Blank' });
 

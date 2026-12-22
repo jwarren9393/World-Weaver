@@ -34,13 +34,7 @@ export type StampKind =
   | 'airport'
   | 'park'
   | 'industrial'
-  | 'hospital'
-  | 'spaceport'
-  | 'orbital-station'
-  | 'beacon'
-  | 'anomaly'
-  | 'outpost'
-  | 'sector-ring';
+  | 'hospital';
 
 export type StampSize = 's' | 'm' | 'l';
 
@@ -92,12 +86,6 @@ const VALID_STAMP_KINDS = new Set<string>([
   'park',
   'industrial',
   'hospital',
-  'spaceport',
-  'orbital-station',
-  'beacon',
-  'anomaly',
-  'outpost',
-  'sector-ring',
 ]);
 
 export function overlayMetaKvKey(mapId: string): string {

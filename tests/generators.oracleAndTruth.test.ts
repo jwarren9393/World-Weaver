@@ -133,7 +133,7 @@ describe('Shuffle-Bag Oracle & Competing Truth Generator', () => {
       expect(spark.injectedEntities?.length ?? 0).toBeGreaterThan(0);
 
       // Sparse world fallback (only 1 character, missing faction/location/item)
-      const sparseSpark = generateSpark('scifi', 'artifactOrLead', 'sparse-1', {
+      const sparseSpark = generateSpark('modern', 'artifactOrLead', 'sparse-1', {
         bindToCanon: true,
         canonEntities: [
           { id: 'c1', name: 'Kestrel Seven', entityType: 'character', summary: '', aliases: [] },
@@ -230,8 +230,8 @@ describe('Shuffle-Bag Oracle & Competing Truth Generator', () => {
       }
 
       // Deterministic check
-      const a = rollOraclePair({ packId: 'scifi', kind: 'actionTheme', seed: 'relay-77' }).result;
-      const b = rollOraclePair({ packId: 'scifi', kind: 'actionTheme', seed: 'relay-77' }).result;
+      const a = rollOraclePair({ packId: 'modern', kind: 'actionTheme', seed: 'relay-77' }).result;
+      const b = rollOraclePair({ packId: 'modern', kind: 'actionTheme', seed: 'relay-77' }).result;
       expect(a.pairText).toBe(b.pairText);
     });
   });
@@ -254,7 +254,7 @@ describe('Shuffle-Bag Oracle & Competing Truth Generator', () => {
 
       const eventProposals = generateCompetingTruthProposals({
         subject: { id: 'ev-9', name: 'Treaty of Ash', kind: 'event' },
-        packId: 'scifi',
+        packId: 'modern',
         holders: SAMPLE_CANON_ENTITIES,
         count: 4,
         seed: 'truth-2',

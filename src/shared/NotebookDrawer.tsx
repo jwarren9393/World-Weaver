@@ -531,16 +531,10 @@ export function NotebookDrawer({
                     ))}
                   </optgroup>
                 )}
-                {(['fantasy', 'modern', 'scifi'] as const).map((group) => (
+                {(['fantasy', 'modern'] as const).map((group) => (
                   <optgroup
                     key={group}
-                    label={
-                      group === 'fantasy'
-                        ? 'Fantasy / Historical'
-                        : group === 'modern'
-                          ? 'Modern / Urban'
-                          : 'Sci-Fi / Space'
-                    }
+                    label={group === 'fantasy' ? 'Fantasy / Historical' : 'Modern / Urban'}
                   >
                     {sortedProfiles
                       .filter((p) => p.corpusGroup === group)

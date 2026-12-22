@@ -1,15 +1,14 @@
-export type SettingPackId = 'neutral' | 'fantasy' | 'modern' | 'scifi';
+export type SettingPackId = 'neutral' | 'fantasy' | 'modern';
 
 export const SETTING_PACK_IDS: readonly SettingPackId[] = [
   'neutral',
   'fantasy',
   'modern',
-  'scifi',
 ];
 
 export type SettingPackSkinId = 'parchment' | 'slate' | 'ink';
 
-export type SettingPackMapGeneratorKind = 'terrain' | 'city' | 'sector';
+export type SettingPackMapGeneratorKind = 'terrain' | 'city';
 
 export type SettingPackTerrainStyleId =
   | 'parchment-ink'
@@ -27,8 +26,7 @@ export type SettingPackAiMapPresetId =
   | 'medieval-political'
   | 'modern-roadmap'
   | 'realistic-terrain'
-  | 'post-apocalyptic'
-  | 'tactical-scifi';
+  | 'post-apocalyptic';
 
 export interface SettingPackLabelPresetNames {
   water: string;
@@ -92,7 +90,6 @@ export const SETTING_PACKS: Readonly<Record<SettingPackId, SettingPackConfig>> =
       'port',
       'building',
       'transit',
-      'outpost',
       'compass-rose',
       'danger',
     ],
@@ -190,46 +187,6 @@ export const SETTING_PACKS: Readonly<Record<SettingPackId, SettingPackConfig>> =
       wandPrompt: 'e.g. Outline a tense late-night meeting in an empty commuter station.',
     },
   },
-  scifi: {
-    id: 'scifi',
-    label: 'Sci-Fi / Space',
-    shortLabel: 'Sci-Fi',
-    description: 'Tactical blueprint maps, orbital and outpost stamps, and sector terminology.',
-    recommendedSkin: 'slate',
-    defaultMapGenerator: 'sector',
-    defaultTerrainStyle: 'tactical-blueprint',
-    defaultAiMapPresetId: 'tactical-scifi',
-    labelPresetNames: {
-      water: 'Sector / Void',
-      region: 'System / Zone',
-      place: 'Station / Outpost',
-    },
-    priorityStampIds: [
-      'spaceport',
-      'orbital-station',
-      'beacon',
-      'anomaly',
-      'outpost',
-      'sector-ring',
-      'danger',
-      'industrial',
-      'building',
-      'transit',
-      'compass-rose',
-    ],
-    examples: {
-      worldName: 'e.g. The Kepler Drift',
-      genreTone: 'e.g. Hard sci-fi frontier, quiet tension',
-      artStylePrompt:
-        'e.g. Clean technical concept art, deep slate and cyan lighting, orbital megastructures, crisp architectural plating',
-      wikiEntryName: 'e.g. Commander Reyes, Relay K-4',
-      wikiTags: 'e.g. orbital, syndicate, rimward',
-      mapTitle: 'e.g. Vela Sector Chart',
-      eraName: 'e.g. First Gate Era',
-      sessionTitle: 'e.g. Signal Lost at Station Nine',
-      wandPrompt: 'e.g. Draft a sensor log describing an unexplained beacon pulse on the edge of the sector.',
-    },
-  },
 };
 
 export const SETTING_PACK_LIST: readonly SettingPackConfig[] = SETTING_PACK_IDS.map(
@@ -237,9 +194,7 @@ export const SETTING_PACK_LIST: readonly SettingPackConfig[] = SETTING_PACK_IDS.
 );
 
 export function isSettingPackId(raw: unknown): raw is SettingPackId {
-  return (
-    raw === 'neutral' || raw === 'fantasy' || raw === 'modern' || raw === 'scifi'
-  );
+  return raw === 'neutral' || raw === 'fantasy' || raw === 'modern';
 }
 
 export function normalizeSettingPackId(raw: unknown): SettingPackId {

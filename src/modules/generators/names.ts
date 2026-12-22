@@ -307,119 +307,6 @@ function generateModernName(category: NameCategory, rng: () => number): string {
 }
 
 // ---------------------------------------------------------------------------
-// SCI-FI: Callsigns, relay codes, orbital colonies, charters, vessels
-// ---------------------------------------------------------------------------
-
-const SCIFI_FIRST = [
-  'Kira', 'Soren', 'Tarin', 'Jex', 'Vesper', 'Reyes', 'Nyx', 'Dax',
-  'Lyra', 'Cassian', 'Maren', 'Orin', 'Zara', 'Kael', 'Cora', 'Vane',
-  'Ilya', 'Sable', 'Ronan', 'Ariadne', 'Talia', 'Bram', 'Nadia', 'Quill',
-] as const;
-
-const SCIFI_LAST = [
-  'Vance', 'Takahashi', 'Orlov', 'Solis', 'Reyes', 'Korr', 'Mercer', 'Chen',
-  'Voss', 'Al-Mansoor', 'Kovac', 'Sato', 'Harrow', 'Lind', 'Tarek', 'Novak',
-  'Stratos', 'Mori', 'Calder', 'Okafor', 'Dorn', 'Vega', 'Kestrel', 'Hale',
-] as const;
-
-const SCIFI_CALLSIGNS = [
-  'Spark', 'Vector', 'Drift', 'Echo', 'Glitch', 'Cinder', 'Pulse', 'Zero',
-  'Static', 'Comet', 'Relay', 'Kestrel', 'Nova', 'Ghost', 'Beacon', 'Flux',
-] as const;
-
-const SCIFI_PLACE_NAMES = [
-  'Kepler', 'Vesper', 'Helios', 'Vela', 'Cygnus', 'Aegis', 'Cinder', 'Lyra',
-  'Borealis', 'Janus', 'Kestrel', 'Nadir', 'Orion', 'Perseus', 'Rift', 'Sable',
-  'Tarsis', 'Valkyrie', 'Zenith', 'Kovacs', 'Meridian', 'Solstice',
-] as const;
-
-const SCIFI_PLACE_KINDS = [
-  'Station', 'Anchorage', 'Relay', 'Outpost', 'Gate', 'Drift', 'Colony',
-  'Orbital', 'Dock', 'Array', 'Citadel', 'Spindle', 'Port', 'Ring',
-] as const;
-
-const SCIFI_FACTION_PREFIX = [
-  'Helios', 'Rimward', 'Aegis', 'Vesper', 'Free Relay', 'Kepler', 'Orbital',
-  'Cygnus', 'Meridian', 'Solaris', 'Deep-Void', 'Ironclad', 'Frontier', 'Vela',
-] as const;
-
-const SCIFI_FACTION_KIND = [
-  'Charter', 'Salvage Collective', 'Directorate', 'Mining Syndicate', 'Coalition',
-  'Logistics', 'Navigators Guild', 'Free Fleet', 'Accord', 'Consortium', 'Cartel',
-] as const;
-
-const SCIFI_SHIP_PREFIX = ['ISV', 'RSV', 'CSS', 'MV', 'USV', 'FSV'] as const;
-
-const SCIFI_VESSEL_ADJS = [
-  'Quiet', 'Rust', 'Long', 'Pale', 'Drift', 'Red', 'Amber', 'Hollow',
-  'Far', 'Glass', 'Cold', 'Last', 'Star', 'Deep', 'Silver', 'Iron',
-] as const;
-
-const SCIFI_VESSEL_NOUNS = [
-  'Horizon', 'Runner', 'Meridian', 'Lantern', 'Kestrel', 'Vanguard', 'Vector',
-  'Beacon', 'Nomad', 'Spindle', 'Cinder', 'Compass', 'Drifter', 'Courier',
-] as const;
-
-const SCIFI_TECH_ITEMS = [
-  'Nav-Core', 'Cryo-Vault', 'Beacon Key', 'Jump-Chip', 'Blackbox', 'Transponder',
-  'Data-Shard', 'Relay Cipher', 'Hull-Tag', 'Sensor Array',
-] as const;
-
-const GREEK_CODES = ['Alpha', 'Beta', 'Delta', 'Kappa', 'Sigma', 'Theta', 'Omega', 'Vega'] as const;
-
-function generateScifiName(category: NameCategory, rng: () => number): string {
-  switch (category) {
-    case 'person': {
-      const roll = rng();
-      const first = pickOne(SCIFI_FIRST, rng);
-      const last = pickOne(SCIFI_LAST, rng);
-      if (roll < 0.35) {
-        return `${first} "${pickOne(SCIFI_CALLSIGNS, rng)}" ${last}`;
-      }
-      if (roll < 0.55) {
-        const rank = pickOne(['Cmdr.', 'Dr.', 'Capt.', 'Tech', 'Pilot', 'Envoy'] as const, rng);
-        return `${rank} ${first} ${last}`;
-      }
-      return `${first} ${last}`;
-    }
-    case 'place': {
-      const roll = rng();
-      const planets = getCachedCorporaNamesPack()?.minorPlanets;
-      const root =
-        planets && planets.length > 0 && rng() < 0.45
-          ? pickOne(planets, rng)
-          : pickOne(SCIFI_PLACE_NAMES, rng);
-      if (roll < 0.45) {
-        return `${root}-${randInt(2, 19, rng)} ${pickOne(SCIFI_PLACE_KINDS, rng)}`;
-      }
-      if (roll < 0.75) {
-        const letter = String.fromCharCode(65 + randInt(0, 25, rng));
-        return `${pickOne(['Relay', 'Sector', 'Outpost', 'Gate'] as const, rng)} ${letter}-${randInt(1, 99, rng)}`;
-      }
-      return `${pickOne(SCIFI_PLACE_KINDS, rng)} ${root}`;
-    }
-    case 'faction': {
-      const roll = rng();
-      if (roll < 0.75) {
-        return `${pickOne(SCIFI_FACTION_PREFIX, rng)} ${pickOne(SCIFI_FACTION_KIND, rng)}`;
-      }
-      return `${pickOne(SCIFI_PLACE_NAMES, rng)}-${randInt(2, 9, rng)} ${pickOne(SCIFI_FACTION_KIND, rng)}`;
-    }
-    case 'vesselOrItem': {
-      const roll = rng();
-      const vehicles = getCachedCorporaNamesPack()?.launchVehicles;
-      if (vehicles && vehicles.length > 0 && roll < 0.25) {
-        return `${pickOne(SCIFI_SHIP_PREFIX, rng)} ${pickOne(vehicles, rng)}`;
-      }
-      if (roll < 0.6) {
-        return `${pickOne(SCIFI_SHIP_PREFIX, rng)} ${pickOne(SCIFI_VESSEL_ADJS, rng)} ${pickOne(SCIFI_VESSEL_NOUNS, rng)}`;
-      }
-      return `${pickOne(SCIFI_TECH_ITEMS, rng)} ${pickOne(GREEK_CODES, rng)}-${randInt(1, 14, rng)}`;
-    }
-  }
-}
-
-// ---------------------------------------------------------------------------
 // NEUTRAL: Timeless, grounded names for any genre or crossover setting
 // ---------------------------------------------------------------------------
 
@@ -512,8 +399,6 @@ function generateNameWithRng(
       return generateFantasyName(category, rng);
     case 'modern':
       return generateModernName(category, rng);
-    case 'scifi':
-      return generateScifiName(category, rng);
     case 'neutral':
     default:
       return generateNeutralName(category, rng);

@@ -1537,7 +1537,7 @@ export function AtlasPage(): React.JSX.Element {
             title={
               activeMapTerrainRecipe
                 ? 'Edit Procedural Map (reopens saved generator, seed & sliders)'
-                : 'Open Offline Procedural Map Studio (Terrain, City Grid & Star Sector)'
+                : 'Open Offline Procedural Map Studio (Terrain & City Grid)'
             }
           >
             <Mountain className="h-3.5 w-3.5 text-[var(--ww-accent)]" />
@@ -1545,9 +1545,7 @@ export function AtlasPage(): React.JSX.Element {
               {activeMapTerrainRecipe
                 ? getRecipeGeneratorKind(activeMapTerrainRecipe) === 'city'
                   ? 'Edit City'
-                  : getRecipeGeneratorKind(activeMapTerrainRecipe) === 'sector'
-                    ? 'Edit Sector'
-                    : 'Edit Terrain'
+                  : 'Edit Terrain'
                 : 'Studio'}
             </span>
           </Button>
@@ -2372,7 +2370,7 @@ export function AtlasPage(): React.JSX.Element {
           {tool === 'stamp' && (
             <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur-sm">
               <div className="flex items-center gap-0.5">
-                {(['all', 'fantasy', 'modern', 'scifi'] as const).map((cat) => (
+                {(['all', 'fantasy', 'modern'] as const).map((cat) => (
                   <button
                     key={cat}
                     type="button"
@@ -2387,9 +2385,7 @@ export function AtlasPage(): React.JSX.Element {
                       ? 'All'
                       : cat === 'fantasy'
                         ? 'Fantasy'
-                        : cat === 'modern'
-                          ? 'Modern'
-                          : 'Sci-Fi'}
+                        : 'Modern'}
                   </button>
                 ))}
               </div>

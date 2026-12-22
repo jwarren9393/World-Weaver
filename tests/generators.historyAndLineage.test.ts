@@ -188,11 +188,11 @@ describe('historySim — causal history simulator', () => {
       entities: [],
       events: [],
       relationships: [],
-      packId: 'scifi',
+      packId: 'modern',
       startOrder: 0,
       stepYears: 50,
       intensity: 'standard',
-      seed: 'starter-scifi-1',
+      seed: 'starter-modern-1',
       seedStarterCastIfEmpty: true,
     });
 
@@ -263,13 +263,13 @@ describe('lineageGen — bloodline & org hierarchy generator', () => {
       generations: 3,
       size: 7,
       dramaLevel: 'realistic',
-      packId: 'scifi',
+      packId: 'modern',
       anchorEntity: {
         id: 'fac-1',
         name: 'Helios Directorate',
         entityType: 'faction',
       },
-      seed: 'org-scifi-88',
+      seed: 'org-modern-88',
     });
 
     expect(res.houseOrOrgName).toBe('Helios Directorate');

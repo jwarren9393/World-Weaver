@@ -74,12 +74,6 @@ const ORG_TITLES: Readonly<Record<SettingPackId, readonly (readonly string[])[]>
     ['Lead', 'Fixer', 'Counsel'],
     ['Analyst', 'Associate', 'Coordinator'],
   ],
-  scifi: [
-    ['Admiral', 'Director', 'Prime'],
-    ['Sector Chief', 'Station Head', 'Executive'],
-    ['Commander', 'Pilot', 'Handler'],
-    ['Specialist', 'Tech', 'Courier'],
-  ],
   neutral: [
     ['Leader', 'Head', 'Chair'],
     ['Deputy', 'Marshal', 'Steward'],

@@ -192,54 +192,10 @@ const MODERN_PAIRS: OraclePairDeck = {
   ],
 };
 
-const SCIFI_PAIRS: OraclePairDeck = {
-  actions: [
-    'Abort', 'Airlock', 'Beam', 'Blockade', 'Board', 'Breach', 'Broadcast', 'Burn',
-    'Bypass', 'Calibrate', 'Capture', 'Claim', 'Cloak', 'Clone', 'Compile', 'Contain',
-    'Corrupt', 'Decrypt', 'Deorbit', 'Deploy', 'Dock', 'Drift', 'Dump', 'Encrypt',
-    'Evacuate', 'Extract', 'Fabricate', 'Flush', 'Force', 'Hack', 'Hail', 'Harvest',
-    'Impound', 'Inject', 'Intercept', 'Isolate', 'Jam', 'Jettison', 'Jump', 'Lock',
-    'Mask', 'Mine', 'Mutate', 'Navigate', 'Override', 'Patch', 'Ping', 'Purge',
-    'Quarantine', 'Reboot', 'Reclaim', 'Redirect', 'Relay', 'Rendezvous', 'Reroute', 'Salvage',
-    'Scan', 'Scrub', 'Scuttle', 'Seal', 'Sever', 'Signal', 'Spoof', 'Transmit',
-  ],
-  themes: [
-    'Aether', 'Allocation', 'Anomaly', 'Autonomy', 'Beacon', 'Biomass', 'Blacklist', 'Breach',
-    'Bounty', 'Cargo', 'Charter', 'Cipher', 'Clearance', 'Colony', 'Contagion', 'Coolant',
-    'Coordinates', 'Corridor', 'Crew', 'Cryo', 'Cycle', 'Data', 'Debris', 'Drift',
-    'Ecology', 'Emission', 'Encryption', 'Entropy', 'Exclusion', 'Faction', 'Fuel', 'Gravity',
-    'Habitat', 'Harvest', 'Hazard', 'Horizon', 'Hull', 'Immunity', 'Impulse', 'Jump-lane',
-    'Latency', 'License', 'Life-support', 'Manifest', 'Memory', 'Mutation', 'Orbit', 'Outpost',
-    'Override', 'Payload', 'Protocol', 'Proxy', 'Quarantine', 'Quota', 'Radiation', 'Ration',
-    'Relay', 'Salvage', 'Sector', 'Signal', 'Stasis', 'Telemetry', 'Transit', 'Uplink',
-  ],
-  descriptors: [
-    'Abandoned', 'Adrift', 'Amber', 'Analog', 'Anchored', 'Automated', 'Blackout', 'Bleed-off',
-    'Broken', 'Cached', 'Cold', 'Corrupted', 'Damaged', 'Dark', 'Decommissioned', 'Deep-space',
-    'Degraded', 'Depleted', 'Derelict', 'Docked', 'Dormant', 'Encrypted', 'Expended', 'Failed',
-    'Forged', 'Fractured', 'Ghost', 'High-orbit', 'Hostile', 'Hot', 'Impounded', 'Inbound',
-    'Infected', 'Isolated', 'Jammed', 'Lagging', 'Leaking', 'Locked', 'Low-power', 'Offline',
-    'Orbital', 'Outbound', 'Outer', 'Overheated', 'Partial', 'Pre-collapse', 'Pressurized', 'Primary',
-    'Quarantined', 'Radiation-lit', 'Rationed', 'Recursive', 'Restricted', 'Rimward', 'Rogue', 'Salvaged',
-    'Scrambled', 'Sealed', 'Secondary', 'Silent', 'Stalled', 'Static', 'Sub-surface', 'Unregistered',
-  ],
-  focuses: [
-    'Airlock', 'Antenna', 'Array', 'Barge', 'Battery', 'Bay', 'Beacon', 'Bridge',
-    'Bulkhead', 'Cache', 'Capsule', 'Chart', 'Cipher', 'Colony', 'Comm-sat', 'Conduit',
-    'Console', 'Core', 'Cradle', 'Crate', 'Cryo-pod', 'Deck', 'Dome', 'Drone',
-    'Emitter', 'Engine', 'Freighter', 'Frigate', 'Gate', 'Generator', 'Habitat', 'Hangar',
-    'Hull', 'Hydroponics', 'Injector', 'Interface', 'Keel', 'Lab', 'Lift', 'Lock',
-    'Log', 'Manifest', 'Module', 'Nav-shard', 'Node', 'Pod', 'Port', 'Probe',
-    'Pump', 'Reactor', 'Recorder', 'Relay', 'Ring', 'Rover', 'Scanner', 'Scrubber',
-    'Sensor', 'Shroud', 'Shuttle', 'Silo', 'Station', 'Suite', 'Transponder', 'Valve',
-  ],
-};
-
 export const ORACLE_PAIR_DECKS: Readonly<Record<SettingPackId, OraclePairDeck>> = {
   neutral: NEUTRAL_PAIRS,
   fantasy: FANTASY_PAIRS,
   modern: MODERN_PAIRS,
-  scifi: SCIFI_PAIRS,
 };
 
 function titleWord(word: string): string {

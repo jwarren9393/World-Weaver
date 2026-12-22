@@ -180,56 +180,6 @@ const TRUTH_TEMPLATES: Readonly<Record<SettingPackId, readonly TruthTemplate[]>>
       ],
     },
   ],
-  scifi: [
-    {
-      kind: 'objective',
-      confidence: 'fact',
-      summaryTemplates: [
-        'Raw telemetry confirms {subject} occurred during a forty-minute comms blackout.',
-        'Flight-recorder hashes prove {subject} was logged manually, not by autopilot.',
-      ],
-      bodyTemplates: [
-        'Independent relay timestamps verify {subject}, contradicting the compressed summary sent down-well.',
-        'The engineering logs show {subject} followed an authorized override key whose holder remains masked.',
-      ],
-    },
-    {
-      kind: 'faction',
-      confidence: 'propaganda',
-      summaryTemplates: [
-        '{holder} broadcasts {subject} as a textbook containment win for sector safety.',
-        '{holder} accuses rival lanes of triggering {subject} through reckless negligence.',
-      ],
-      bodyTemplates: [
-        'Official bulletins from {holder} smooth over the missing frames of {subject} to keep freight insurance intact.',
-        '{holder} cites {subject} as justification for stricter docking tolls across the ring.',
-      ],
-    },
-    {
-      kind: 'region',
-      confidence: 'rumor',
-      summaryTemplates: [
-        'Dock crews whisper {subject} was engineered to force an emergency charter buyout.',
-        'Outer-belt pilots claim the ghost beacon tied to {subject} is still pinging.',
-      ],
-      bodyTemplates: [
-        'Between shifts, crews swap patched audio clips of {subject} that vanish from station networks by morning.',
-        'Everyone on the lower decks suspects {subject} cost more than the bulletin admits.',
-      ],
-    },
-    {
-      kind: 'character',
-      confidence: 'secret',
-      summaryTemplates: [
-        '{holder} pulled an unindexed log off-sensor that rewrites {subject}.',
-        '{holder} quietly realizes {subject} used a hull-code retired years ago.',
-      ],
-      bodyTemplates: [
-        'Transmitting what {holder} knows about {subject} would flag their transponder across the whole sector.',
-        '{holder} holds the data air-gapped until a trustworthy courier arrives.',
-      ],
-    },
-  ],
 };
 
 function pickHolderForKind(
@@ -261,19 +211,13 @@ function pickHolderForKind(
 function defaultHolderLabel(kind: PerspectiveKind, packId: SettingPackId): string {
   switch (kind) {
     case 'faction':
-      return packId === 'scifi'
-        ? 'The Charter Council'
-        : packId === 'modern'
-          ? 'City Hall'
-          : packId === 'fantasy'
-            ? 'The High Guild'
-            : 'The Ruling Council';
+      return packId === 'modern'
+        ? 'City Hall'
+        : packId === 'fantasy'
+          ? 'The High Guild'
+          : 'The Ruling Council';
     case 'region':
-      return packId === 'scifi'
-        ? 'Outer-Ring Crews'
-        : packId === 'modern'
-          ? 'Local Residents'
-          : 'Border Folk';
+      return packId === 'modern' ? 'Local Residents' : 'Border Folk';
     case 'character':
       return 'An unnamed witness';
     case 'objective':

@@ -219,7 +219,7 @@ describe('Atlas Map Generation (From Scratch + Sketch-to-Map) & non-destructive 
       .run('branch-canon', 'world-1', now);
   });
 
-  it('exposes all 10 genre-diverse top-down map style presets', () => {
+  it('exposes all 9 genre-diverse top-down map style presets', () => {
     const expectedIds: MapStylePresetId[] = [
       'world-default',
       'tolkien-parchment',
@@ -230,7 +230,6 @@ describe('Atlas Map Generation (From Scratch + Sketch-to-Map) & non-destructive 
       'modern-roadmap',
       'realistic-terrain',
       'post-apocalyptic',
-      'tactical-scifi',
     ];
 
     const ids = MAP_STYLE_PRESETS.map((p) => p.id);
