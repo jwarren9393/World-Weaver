@@ -418,6 +418,64 @@ function stitchSegmentsIntoPolylines(
   return polylines.slice(0, maxCount).map((p) => p.points);
 }
 
+function buildConvexHull(points: readonly VectorPoint[]): VectorPoint[] {
+  if (points.length < 3) return [];
+  const sorted = [...points].sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]));
+  const cross = (o: VectorPoint, a: VectorPoint, b: VectorPoint): number =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+
+  const lower: VectorPoint[] = [];
+  for (const p of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0) {
+      lower.pop();
+    }
+    lower.push(p);
+  }
+  const upper: VectorPoint[] = [];
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const p = sorted[i]!;
+    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0) {
+      upper.pop();
+    }
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  return [...lower, ...upper];
+}
+
+function simplifyAndPadHull(hull: readonly VectorPoint[], pad = 0.012, maxVertices = 14): VectorPoint[] {
+  if (hull.length < 3) return [];
+  // Compute centroid for subtle outward padding
+  let cx = 0;
+  let cy = 0;
+  for (const [x, y] of hull) {
+    cx += x;
+    cy += y;
+  }
+  cx /= hull.length;
+  cy /= hull.length;
+
+  let working: VectorPoint[] = hull.map(([x, y]) => {
+    const dx = x - cx;
+    const dy = y - cy;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-5) return [round4(clamp01(x)), round4(clamp01(y))];
+    return [round4(clamp01(x + (dx / len) * pad)), round4(clamp01(y + (dy / len) * pad))];
+  });
+
+  // Gently thin overly dense hulls while keeping crisp neighborhood silhouette
+  if (working.length > maxVertices) {
+    const step = working.length / maxVertices;
+    const thinned: VectorPoint[] = [];
+    for (let i = 0; i < maxVertices; i++) {
+      thinned.push(working[Math.floor(i * step)]!);
+    }
+    working = thinned;
+  }
+  return working;
+}
+
 /**
  * Generates an interactive, deterministic, resolution-independent `MapVectorData`
  * directly from a `CityLayout` and `CityRecipe`.
@@ -431,18 +489,70 @@ export function generateCityVectorData(
   const names = makeCityNamePicker(rng, options?.profileId);
   const hasWater = layout.waterPolygons.length > 0 || layout.riverPaths.length > 0;
 
+  // Cluster dry city blocks around their nearest 2D district seed center so
+  // neighborhood regions hug actual land & blocks instead of flat stripes across water.
+  const blockPtsByDistrict: VectorPoint[][] = layout.districts.map(() => []);
+  for (const block of layout.blocks) {
+    if (block.polygon.length === 0) continue;
+    let bx = 0;
+    let by = 0;
+    for (const pt of block.polygon) {
+      bx += pt.x;
+      by += pt.y;
+    }
+    bx /= block.polygon.length;
+    by /= block.polygon.length;
+
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < layout.districts.length; i++) {
+      const dist = layout.districts[i]!;
+      const d = Math.hypot(dist.cx - bx, dist.cy - by);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx >= 0) {
+      const bucket = blockPtsByDistrict[bestIdx]!;
+      for (const pt of block.polygon) {
+        bucket.push([clamp01(pt.x), clamp01(pt.y)]);
+      }
+    }
+  }
+
   // 1. Districts / Neighborhoods (`regions`, kind: 'district')
   const regions: VectorRegion[] = [];
   for (let i = 0; i < layout.districts.length; i++) {
     const dist = layout.districts[i]!;
-    const poly: VectorPoint[] = dist.polygon.map((p) => [round4(clamp01(p.x)), round4(clamp01(p.y))]);
+    const blockPts = blockPtsByDistrict[i] ?? [];
+    const hull = blockPts.length >= 3 ? simplifyAndPadHull(buildConvexHull(blockPts)) : [];
+    const poly: VectorPoint[] =
+      hull.length >= 3
+        ? hull
+        : dist.polygon.map((p) => [round4(clamp01(p.x)), round4(clamp01(p.y))]);
+
+    // Re-center label neatly inside the clustered neighborhood polygon
+    let centerX = round4(clamp01(dist.cx));
+    let centerY = round4(clamp01(dist.cy));
+    if (poly.length >= 3) {
+      let sx = 0;
+      let sy = 0;
+      for (const [px, py] of poly) {
+        sx += px;
+        sy += py;
+      }
+      centerX = round4(clamp01(sx / poly.length));
+      centerY = round4(clamp01(sy / poly.length));
+    }
+
     const tier: VectorTier = dist.isCore || i < 3 ? 1 : 2;
     regions.push({
       id: `vreg-dist-${i + 1}`,
       name: names.pickDistrictName(dist.isCore, hasWater, i),
       kind: 'district',
-      centerX: round4(clamp01(dist.cx)),
-      centerY: round4(clamp01(dist.cy)),
+      centerX,
+      centerY,
       ...(poly.length >= 3 ? { polygon: poly } : {}),
       color: DEFAULT_DISTRICT_COLORS[i % DEFAULT_DISTRICT_COLORS.length],
       tier,
@@ -477,7 +587,7 @@ export function generateCityVectorData(
       name,
       kind: 'arterial',
       points: pts,
-      width: 3.1,
+      width: 3.6,
       tier: 2,
     });
   }
@@ -511,7 +621,7 @@ export function generateCityVectorData(
       name: /\bbridge\b/i.test(bridgeName) ? bridgeName : `${bridgeName} Bridge`,
       kind: 'bridge',
       points: pts,
-      width: isHw ? 5.2 : 3.1,
+      width: isHw ? 5.2 : 3.6,
       tier: isHw ? 1 : 2,
     });
   }

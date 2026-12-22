@@ -978,13 +978,6 @@ export function generateCityLayout(recipe: CityRecipe): CityLayout {
   };
   addDistrictSeamBoulevards();
 
-  // Optional diagonal boulevard in North American high-regularity mode for character
-  if (regularity >= 0.72 && rng() < 0.65) {
-    const dStart: CityPoint = { x: rng() * 0.35, y: 0.02 };
-    const dEnd: CityPoint = { x: 0.65 + rng() * 0.35, y: 0.98 };
-    splitSegmentByWater(dStart, dEnd, 'arterial', water, roads, bridgeCandidates);
-  }
-
   // Generate oriented street lattices inside each district's Voronoi cell
   const baseBlockStep = 0.082 - density * 0.036; // ~0.046..0.082
 

@@ -131,12 +131,12 @@ function getCityVectorPalette(styleHint?: VectorStyleHint): CityVectorPalette {
       return {
         streetCasing: '#12151b',
         streetFill: '#404a5e',
-        arterialCasing: '#0f1218',
-        arterialFill: '#7c8ba3',
+        arterialCasing: '#151a24',
+        arterialFill: '#8b9ab2',
         highwayCasing: '#291e0f',
         highwayFill: '#e0a243',
-        bridgeDeck: '#56637a',
-        bridgeAbutment: '#96a5be',
+        bridgeDeck: '#4a556a',
+        bridgeAbutment: '#75849c',
         labelFill: '#e2e8f0',
         labelHalo: '#0f172a',
         districtFill: '#cbd5e1',
@@ -145,12 +145,12 @@ function getCityVectorPalette(styleHint?: VectorStyleHint): CityVectorPalette {
       return {
         streetCasing: '#071221',
         streetFill: 'rgba(56, 189, 248, 0.42)',
-        arterialCasing: '#081526',
-        arterialFill: 'rgba(125, 211, 252, 0.78)',
+        arterialCasing: '#0a1d33',
+        arterialFill: 'rgba(125, 211, 252, 0.85)',
         highwayCasing: '#0c2740',
         highwayFill: '#38bdf8',
-        bridgeDeck: '#7dd3fc',
-        bridgeAbutment: '#bae6fd',
+        bridgeDeck: 'rgba(56, 189, 248, 0.55)',
+        bridgeAbutment: '#7dd3fc',
         labelFill: '#e0f2fe',
         labelHalo: '#08182b',
         districtFill: '#bae6fd',
@@ -160,12 +160,12 @@ function getCityVectorPalette(styleHint?: VectorStyleHint): CityVectorPalette {
       return {
         streetCasing: '#cfc7b9',
         streetFill: '#ffffff',
-        arterialCasing: '#c2b8a6',
+        arterialCasing: '#b9ae9b',
         arterialFill: '#fffdf7',
         highwayCasing: '#b6893b',
         highwayFill: '#f4c668',
-        bridgeDeck: '#e9e2d6',
-        bridgeAbutment: '#7d7569',
+        bridgeDeck: '#e2dacb',
+        bridgeAbutment: '#a89f90',
         labelFill: '#3c2e22',
         labelHalo: '#f8f3e8',
         districtFill: '#3c291b',
@@ -469,8 +469,8 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                   : feat.kind === 'highway'
                     ? 10.5
                     : feat.kind === 'arterial'
-                      ? 8.8
-                      : 7.4;
+                      ? 9.8
+                      : 8.8;
               const minForText = feat.name.length * baseFont * 0.72 + 28;
               const minLen = Math.max(
                 minForText,
@@ -598,7 +598,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                     d={d}
                     fill="none"
                     stroke={cityPalette.arterialCasing}
-                    strokeWidth={w + 1.4 * invScaleStroke}
+                    strokeWidth={w + 1.8 * invScaleStroke}
                     strokeLinecap="round"
                   />
                   <path
@@ -767,7 +767,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               if (len < 1) return null;
               const ux = dx / len;
               const uy = dy / len;
-              const overlap = 5 * invScaleStroke;
+              const overlap = 4 * invScaleStroke;
               const ox0 = x0 - ux * overlap;
               const oy0 = y0 - uy * overlap;
               const ox1 = x1 + ux * overlap;
@@ -775,10 +775,10 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
               const isHw = feat.width >= 4.2;
               const roadW = Math.max(1.8, feat.width) * invScaleStroke;
-              const deckW = roadW + 2.0 * invScaleStroke;
-              const railW = deckW + 2.2 * invScaleStroke;
-              const abutLen = railW * 0.62;
-              const abutThick = 2.0 * invScaleStroke;
+              const deckW = roadW + 1.2 * invScaleStroke;
+              const railW = deckW + 1.1 * invScaleStroke;
+              const abutLen = railW * 0.48;
+              const abutThick = 1.1 * invScaleStroke;
 
               return (
                 <g key={feat.id} style={{ opacity: visible ? 1 : 0, transition: 'opacity 200ms ease' }}>
@@ -806,7 +806,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                     x2={ox1}
                     y2={oy1}
                     stroke={isHw ? cityPalette.highwayFill : cityPalette.arterialFill}
-                    strokeWidth={roadW * 0.88}
+                    strokeWidth={roadW}
                     strokeLinecap="butt"
                   />
                   <rect
@@ -856,8 +856,8 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                   : feat.kind === 'highway'
                     ? 10.5
                     : feat.kind === 'arterial'
-                      ? 8.8
-                      : 7.4;
+                      ? 9.8
+                      : 8.8;
               const minForText = feat.name.length * baseFont * 0.72 + 28;
               const minLen = Math.max(
                 minForText,
@@ -903,8 +903,10 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                 feat.kind === 'highway'
                   ? 10.5 * invScaleStroke
                   : feat.kind === 'arterial'
-                    ? 8.8 * invScaleStroke
-                    : 7.4 * invScaleStroke;
+                    ? 9.8 * invScaleStroke
+                    : 8.8 * invScaleStroke;
+              const haloWidth =
+                (feat.kind === 'highway' ? 2.0 : 1.4) * invScaleStroke;
               return (
                 <text
                   key={`lbl-${feat.id}`}
@@ -912,9 +914,10 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                   fontWeight={feat.kind === 'highway' ? 700 : 500}
                   fill={cityPalette.labelFill}
                   stroke={cityPalette.labelHalo}
-                  strokeWidth={2.4 * invScaleStroke}
-                  strokeOpacity={0.9}
+                  strokeWidth={haloWidth}
+                  strokeOpacity={0.78}
                   strokeLinejoin="round"
+                  letterSpacing="0.02em"
                   style={{
                     fontFamily: 'system-ui, -apple-system, sans-serif',
                     paintOrder: 'stroke fill',

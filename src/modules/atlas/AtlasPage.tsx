@@ -244,6 +244,7 @@ export function AtlasPage(): React.JSX.Element {
   const [studioTargetMap, setStudioTargetMap] = useState<MapRecord | null>(null);
   const [confirmClearCanvas, setConfirmClearCanvas] = useState(false);
   const [clearingCanvas, setClearingCanvas] = useState(false);
+  const [blankHintDismissedMapId, setBlankHintDismissedMapId] = useState<string | null>(null);
   const [quickWorldName, setQuickWorldName] = useState('');
   const [creatingWorld, setCreatingWorld] = useState(false);
   const [worldCreateError, setWorldCreateError] = useState<string | null>(null);
@@ -2100,6 +2101,40 @@ export function AtlasPage(): React.JSX.Element {
             }}
           />
         )}
+
+        {/* Empty Blank Canvas Hint Banner (dismissible per map) */}
+        {!activeMap.baseMediaId &&
+          !vectorData &&
+          pins.length === 0 &&
+          strokes.length === 0 &&
+          !placingVectorPlace &&
+          !connectingRoadFromId &&
+          blankHintDismissedMapId !== activeMap.id && (
+            <div className="pointer-events-auto absolute top-3 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-full border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)]/95 px-3.5 py-1.5 text-xs text-[var(--ww-text-muted)] shadow-lg backdrop-blur-sm">
+              <span>Blank canvas — draw using the dock below, or open Studio to generate terrain/city.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setStudioTargetMap(activeMap);
+                  setTerrainStudioInitialRecipe(activeMapTerrainRecipe);
+                  setTerrainStudioDefaults({});
+                  setTerrainStudioOpen(true);
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--ww-accent)]/40 bg-[var(--ww-accent)]/12 px-2.5 py-0.5 text-[11px] font-medium text-[var(--ww-accent)] hover:bg-[var(--ww-accent)]/20 cursor-pointer"
+              >
+                <Mountain className="h-3 w-3" />
+                <span>Open Studio</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBlankHintDismissedMapId(activeMap.id)}
+                aria-label="Dismiss blank canvas hint"
+                className="rounded-full p-0.5 text-[var(--ww-text-muted)] hover:text-[var(--ww-text)] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
 
         {/* Active Vector Placement / Connect Road Hint Pill */}
         {(placingVectorPlace || connectingRoadFromId) && (

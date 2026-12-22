@@ -6,9 +6,9 @@ export const ZOOM_TIERS: readonly ZoomTier[] = ['always', 'world', 'region', 'lo
 
 export const ZOOM_TIER_LABELS: Readonly<Record<ZoomTier, string>> = {
   always: 'Always',
-  world: 'World',
-  region: 'Region',
-  local: 'Local',
+  world: 'Overview',
+  region: 'Mid Zoom',
+  local: 'Close Zoom',
 };
 
 export const ZOOM_TIER_THRESHOLDS = {
