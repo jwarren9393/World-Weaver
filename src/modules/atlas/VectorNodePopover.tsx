@@ -43,7 +43,7 @@ export interface VectorNodePopoverProps {
   onCancelConnectRoad?: () => void;
   onRemoveRoad?: (roadId: string) => Promise<void>;
   onLinkEntity: (entityId: string | null) => Promise<void>;
-  onPromoteToWiki: () => Promise<void>;
+  onPromoteToWiki: (overrides?: { name?: string; summary?: string }) => Promise<void>;
   onOpenEntity: (entityId: string) => void;
   onDropIn: () => void;
   onDelete: () => Promise<void>;
@@ -191,8 +191,13 @@ export function VectorNodePopover({
   const handlePromote = async () => {
     setPromoting(true);
     try {
+      await commitNameIfChanged();
       await commitSummaryIfChanged();
-      await onPromoteToWiki();
+      const trimmedName = nameDraft.trim();
+      await onPromoteToWiki({
+        ...(trimmedName ? { name: trimmedName } : {}),
+        summary: summaryDraft.trim(),
+      });
     } finally {
       setPromoting(false);
     }

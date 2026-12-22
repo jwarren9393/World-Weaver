@@ -47,7 +47,7 @@ export function formatMapScale(scaleValue: number, scaleUnits: string): string {
     safeVal >= 100
       ? Math.round(safeVal).toLocaleString('en-US')
       : Number(safeVal.toFixed(1)).toString();
-  const unit = scaleUnits.trim() || 'km';
+  const unit = scaleUnits.trim() || 'mi';
   return `${formatted} ${unit}`;
 }
 

@@ -234,8 +234,9 @@ export function setStrokeMeta(
   meta: MapOverlayMetadata,
   strokeId: string,
   patch: StrokeOverlayMeta,
+  overridesStrokeId?: string | null,
 ): MapOverlayMetadata {
-  const prev = meta.strokes[strokeId] ?? {};
+  const prev = getStrokeMeta(meta, strokeId, overridesStrokeId) ?? {};
   const nextEntry = sanitizeStrokeMeta({ ...prev, ...patch });
   const nextStrokes = { ...meta.strokes };
   if (nextEntry) {
@@ -257,6 +258,18 @@ export function removeStrokeMeta(meta: MapOverlayMetadata, strokeId: string): Ma
   const nextStrokes = { ...meta.strokes };
   delete nextStrokes[strokeId];
   return { ...meta, strokes: nextStrokes };
+}
+
+/**
+ * Only clear shared `overlayMeta` entries when deleting a row owned by the active branch.
+ * Deleting an inherited ancestor row writes a CoW tombstone on the active branch and must
+ * preserve the ancestor row's metadata for Main Canon / sibling branches.
+ */
+export function isOverlayRowOwnedByBranch(
+  row: { branchId: string } | undefined,
+  activeBranchId: string | undefined,
+): boolean {
+  return Boolean(row && activeBranchId && row.branchId === activeBranchId);
 }
 
 /**

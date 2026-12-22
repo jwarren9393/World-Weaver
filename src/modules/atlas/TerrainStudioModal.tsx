@@ -452,6 +452,7 @@ export function TerrainStudioModal({
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         if (undoStackRef.current.length > 0) {
           e.preventDefault();
+          e.stopImmediatePropagation();
           const prev = undoStackRef.current.pop();
           if (prev) {
             sculptMaskRef.current = prev;
@@ -1192,7 +1193,11 @@ export function TerrainStudioModal({
               }
             : generatorKind === 'city'
               ? getDefaultScaleForCityTemplate(cityRecipe.template)
-              : {}),
+              : generatorKind === 'terrain'
+                ? activeMap
+                  ? { scaleValue: activeMap.scaleValue, scaleUnits: activeMap.scaleUnits }
+                  : getDefaultScaleForTemplate(recipe.template)
+                : {}),
         });
         setChildDraftDirty(false);
         setConfirmBackToParent(false);

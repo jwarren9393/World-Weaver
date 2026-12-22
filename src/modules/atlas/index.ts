@@ -55,6 +55,7 @@ export {
   formatEntitySummary,
   getPinMeta,
   getStrokeMeta,
+  isOverlayRowOwnedByBranch,
   isZoomTierVisible,
   loadMapOverlayMeta,
   overlayMetaKvKey,
@@ -90,6 +91,7 @@ export type { LabelPresetDef, StampCategory, StampDef } from './stamps';
 export {
   addVectorNode,
   addVectorRegion,
+  appendCappedVectorUndoEntry,
   computePolygonArea,
   computePolygonCentroid,
   computeRelativeZoom,

@@ -46,7 +46,7 @@ function mapMapRow(row: SqlRow): MapRecord {
     baseMediaId: typeof row['base_media_id'] === 'string' ? row['base_media_id'] : null,
     width: Number(row['width'] ?? DEFAULT_MAP_WIDTH),
     height: Number(row['height'] ?? DEFAULT_MAP_HEIGHT),
-    scaleUnits: String(row['scale_units'] ?? 'km'),
+    scaleUnits: String(row['scale_units'] ?? 'mi'),
     scaleValue: Number(row['scale_value'] ?? 1),
   };
 }
@@ -145,7 +145,7 @@ export async function createMap(input: CreateMapInput): Promise<MapRecord> {
     typeof input.height === 'number' && input.height > 0
       ? Math.round(input.height)
       : DEFAULT_MAP_HEIGHT;
-  const scaleUnits = input.scaleUnits?.trim() || 'km';
+  const scaleUnits = input.scaleUnits?.trim() || 'mi';
   const scaleValue =
     typeof input.scaleValue === 'number' && input.scaleValue > 0 ? input.scaleValue : 100;
 

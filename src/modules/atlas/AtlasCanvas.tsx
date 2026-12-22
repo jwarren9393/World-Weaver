@@ -926,6 +926,17 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (draftPointsRef.current.length === 0) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName.toLowerCase();
+      if (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        Boolean(target?.isContentEditable) ||
+        Boolean(document.querySelector('[role="dialog"]'))
+      ) {
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         clearDraft();
@@ -1299,33 +1310,6 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     }
 
     // Committed stroke corner drag (Browse / select mode)
-    if (isErasingRef.current) {
-      isErasingRef.current = false;
-      erasedInSwipeRef.current.clear();
-      return;
-    }
-
-    if (firstPointerDraftRevertRef.current?.pointerId === e.pointerId) {
-      firstPointerDraftRevertRef.current = null;
-    }
-
-    if (pendingPinRef.current && pendingPinRef.current.pointerId === e.pointerId) {
-      const pending = pendingPinRef.current;
-      pendingPinRef.current = null;
-      if (Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY) <= 12) {
-        if (placingVectorPlace && tool === 'select') {
-          onPlaceVectorNode?.(pending.xNorm, pending.yNorm);
-        } else if (tool === 'stamp') {
-          onPlaceStamp?.(pending.xNorm, pending.yNorm);
-        } else if (tool === 'label') {
-          onPlaceLabel?.(pending.xNorm, pending.yNorm);
-        } else {
-          onPlacePin(pending.xNorm, pending.yNorm);
-        }
-      }
-      return;
-    }
-
     if (vectorVertexDragRef.current && vectorVertexDragRef.current.pointerId === e.pointerId) {
       const drag = vectorVertexDragRef.current;
       if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) <= 4) {

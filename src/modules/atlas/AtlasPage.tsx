@@ -43,6 +43,7 @@ import {
   createEmptyOverlayMeta,
   getPinMeta,
   getStrokeMeta,
+  isOverlayRowOwnedByBranch,
   loadMapOverlayMeta,
   removePinMeta,
   removeStrokeMeta,
@@ -93,6 +94,7 @@ import type { SelectedVectorTarget } from './VectorOverlayLayer';
 import {
   addVectorNode,
   addVectorRegion,
+  appendCappedVectorUndoEntry,
   connectVectorNodesWithRoad,
   createEmptyMapVectorData,
   createVectorHistoryState,
@@ -183,6 +185,10 @@ export function AtlasPage(): React.JSX.Element {
   // Phase B: Zoom tiers, Stamps, Labels
   const [showAllZoomTiers, setShowAllZoomTiers] = useState(false);
   const [vectorData, setVectorData] = useState<MapVectorData | null>(null);
+  const vectorDataRef = useRef<MapVectorData | null>(vectorData);
+  useEffect(() => {
+    vectorDataRef.current = vectorData;
+  }, [vectorData]);
   const [vectorVisibility, setVectorVisibility] = useState<VectorLayerVisibility>(() => ({
     ...DEFAULT_VECTOR_LAYER_VISIBILITY,
   }));
@@ -250,6 +256,10 @@ export function AtlasPage(): React.JSX.Element {
   const [worldCreateError, setWorldCreateError] = useState<string | null>(null);
 
   const requestedMapId = searchParams.get('map');
+  const requestedMapIdRef = useRef<string | null>(requestedMapId);
+  useEffect(() => {
+    requestedMapIdRef.current = requestedMapId;
+  }, [requestedMapId]);
   const requestedPinId = searchParams.get('pin');
   const requestedEraId = searchParams.get('era');
   const requestedDateRaw = searchParams.get('date');
@@ -289,8 +299,8 @@ export function AtlasPage(): React.JSX.Element {
     setEras(worldEras);
     setEntities(worldEntities);
 
-    setActiveMapId(resolveInitialAtlasMapId(requestedMapId, worldMaps));
-  }, [activeWorld, activeBranch, requestedMapId]);
+    setActiveMapId(resolveInitialAtlasMapId(requestedMapIdRef.current, worldMaps));
+  }, [activeWorld, activeBranch]);
 
   useEffect(() => {
     void loadWorldMaps();
@@ -300,6 +310,12 @@ export function AtlasPage(): React.JSX.Element {
     () => maps.find((m) => m.id === activeMapId) ?? null,
     [maps, activeMapId],
   );
+  const activeMapRef = useRef<MapRecord | null>(activeMap);
+  useEffect(() => {
+    activeMapRef.current = activeMap;
+  }, [activeMap]);
+  const activeMapIdValue = activeMap?.id ?? null;
+  const activeBranchIdValue = activeBranch?.id ?? null;
 
   // Sync ?map= URL parameter when activeMapId changes
   const selectMap = useCallback(
@@ -346,12 +362,13 @@ export function AtlasPage(): React.JSX.Element {
 
   // Load layers, pins, strokes, base media asset, and optional procedural terrain recipe for the active map
   useEffect(() => {
-    if (!activeMap || !activeBranch) {
+    if (!activeMapIdValue || !activeBranchIdValue) {
       setLayers([]);
       setPins([]);
       setStrokes([]);
       setBaseMediaOpfsPath(null);
       setActiveMapTerrainRecipe(null);
+      vectorDataRef.current = null;
       setVectorData(null);
       setSelectedVectorTarget(null);
       const empty = createEmptyOverlayMeta();
@@ -363,15 +380,16 @@ export function AtlasPage(): React.JSX.Element {
     let cancelled = false;
     setSelectedStrokeId(null);
     setUndoHistory([]);
+    const currentBaseMediaId = activeMapRef.current?.baseMediaId ?? null;
 
     void Promise.all([
-      listMapLayers(activeMap.id),
-      listMapPins(activeMap.id, activeBranch.id),
-      listMapStrokes(activeMap.id, activeBranch.id),
-      activeMap.baseMediaId ? getMediaAsset(activeMap.baseMediaId) : Promise.resolve(null),
-      loadProceduralMapRecipe(activeMap.id),
-      loadMapOverlayMeta(activeMap.id),
-      loadMapVectorData(activeMap.id),
+      listMapLayers(activeMapIdValue),
+      listMapPins(activeMapIdValue, activeBranchIdValue),
+      listMapStrokes(activeMapIdValue, activeBranchIdValue),
+      currentBaseMediaId ? getMediaAsset(currentBaseMediaId) : Promise.resolve(null),
+      loadProceduralMapRecipe(activeMapIdValue),
+      loadMapOverlayMeta(activeMapIdValue),
+      loadMapVectorData(activeMapIdValue),
     ]).then(([mapLayers, mapPins, mapStrokes, media, savedRecipe, savedMeta, savedVector]) => {
       if (cancelled) return;
       setLayers(mapLayers);
@@ -379,6 +397,7 @@ export function AtlasPage(): React.JSX.Element {
       setStrokes(mapStrokes);
       setBaseMediaOpfsPath(media?.opfsPath ?? null);
       setActiveMapTerrainRecipe(savedRecipe);
+      vectorDataRef.current = savedVector;
       setVectorData(savedVector);
       setSelectedVectorTarget(null);
       setEditingVectorRegionId(null);
@@ -405,7 +424,7 @@ export function AtlasPage(): React.JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [activeMap, activeBranch, requestedPinId]);
+  }, [activeMapIdValue, activeBranchIdValue, requestedPinId]);
 
   const activeEra = useMemo(
     () => eras.find((e) => e.id === activeEraId) ?? null,
@@ -496,6 +515,15 @@ export function AtlasPage(): React.JSX.Element {
   useEffect(() => {
     if (!placingVectorPlace && !connectingRoadFromId) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        !activeMap ||
+        mapModalOpen ||
+        terrainStudioOpen ||
+        renderSketchOpen ||
+        Boolean(document.querySelector('[role="dialog"]'))
+      ) {
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         setPlacingVectorPlace(false);
@@ -504,7 +532,14 @@ export function AtlasPage(): React.JSX.Element {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [placingVectorPlace, connectingRoadFromId]);
+  }, [
+    placingVectorPlace,
+    connectingRoadFromId,
+    activeMap,
+    mapModalOpen,
+    terrainStudioOpen,
+    renderSketchOpen,
+  ]);
 
   // Clear Edit Shape handles whenever selection moves off that region or leaving Browse mode
   useEffect(() => {
@@ -522,25 +557,29 @@ export function AtlasPage(): React.JSX.Element {
     async (next: MapVectorData, recordUndo?: { toastMessage?: string }) => {
       if (!activeMap) return;
       if (recordUndo) {
-        const snapshot = vectorData ?? createEmptyMapVectorData(next.generatorKind);
+        const snapshot = vectorDataRef.current ?? createEmptyMapVectorData(next.generatorKind);
         setVectorHistory((prev) => pushVectorHistory(prev, snapshot));
-        setUndoHistory((prev) => [
-          ...prev,
-          { kind: 'vector', id: `vec-${Date.now().toString(36)}` },
-        ]);
+        setUndoHistory((prev) =>
+          appendCappedVectorUndoEntry(prev, {
+            kind: 'vector',
+            id: `vec-${Date.now().toString(36)}`,
+          }),
+        );
         if (recordUndo.toastMessage) {
           showVectorToast(recordUndo.toastMessage);
         }
       }
+      vectorDataRef.current = next;
       setVectorData(next);
       await saveMapVectorData(activeMap.id, next);
     },
-    [activeMap, vectorData, showVectorToast],
+    [activeMap, showVectorToast],
   );
 
   const handleUndoVector = useCallback(async () => {
-    if (!activeMap || !vectorData || vectorHistory.past.length === 0) return;
-    const { next, history } = stepVectorUndo(vectorHistory, vectorData);
+    const current = vectorDataRef.current;
+    if (!activeMap || !current || vectorHistory.past.length === 0) return;
+    const { next, history } = stepVectorUndo(vectorHistory, current);
     if (!next) return;
     setVectorHistory(history);
     setUndoHistory((prev) => {
@@ -556,24 +595,29 @@ export function AtlasPage(): React.JSX.Element {
     }
     setSelectedVectorTarget(null);
     setConnectingRoadFromId(null);
+    vectorDataRef.current = next;
     setVectorData(next);
     await saveMapVectorData(activeMap.id, next);
-  }, [activeMap, vectorData, vectorHistory]);
+  }, [activeMap, vectorHistory]);
 
   const handleRedoVector = useCallback(async () => {
-    if (!activeMap || !vectorData || vectorHistory.future.length === 0) return;
-    const { next, history } = stepVectorRedo(vectorHistory, vectorData);
+    const current = vectorDataRef.current;
+    if (!activeMap || !current || vectorHistory.future.length === 0) return;
+    const { next, history } = stepVectorRedo(vectorHistory, current);
     if (!next) return;
     setVectorHistory(history);
-    setUndoHistory((prev) => [
-      ...prev,
-      { kind: 'vector', id: `vec-redo-${Date.now().toString(36)}` },
-    ]);
+    setUndoHistory((prev) =>
+      appendCappedVectorUndoEntry(prev, {
+        kind: 'vector',
+        id: `vec-redo-${Date.now().toString(36)}`,
+      }),
+    );
     setSelectedVectorTarget(null);
     setConnectingRoadFromId(null);
+    vectorDataRef.current = next;
     setVectorData(next);
     await saveMapVectorData(activeMap.id, next);
-  }, [activeMap, vectorData, vectorHistory]);
+  }, [activeMap, vectorHistory]);
 
   const selectedVectorNode = useMemo(
     () =>
@@ -611,12 +655,13 @@ export function AtlasPage(): React.JSX.Element {
 
   const handleSelectVectorTarget = useCallback(
     async (target: SelectedVectorTarget | null) => {
-      if (connectingRoadFromId && target?.kind === 'node' && vectorData) {
+      const current = vectorDataRef.current;
+      if (connectingRoadFromId && target?.kind === 'node' && current) {
         if (target.id !== connectingRoadFromId) {
-          const fromNode = vectorData.nodes.find((n) => n.id === connectingRoadFromId);
-          const toNode = vectorData.nodes.find((n) => n.id === target.id);
+          const fromNode = current.nodes.find((n) => n.id === connectingRoadFromId);
+          const toNode = current.nodes.find((n) => n.id === target.id);
           const { data: next, feature } = connectVectorNodesWithRoad(
-            vectorData,
+            current,
             connectingRoadFromId,
             target.id,
           );
@@ -640,14 +685,15 @@ export function AtlasPage(): React.JSX.Element {
       }
       setSelectedVectorTarget(target);
     },
-    [connectingRoadFromId, vectorData, persistVectorData, showVectorToast],
+    [connectingRoadFromId, persistVectorData, showVectorToast],
   );
 
   const handlePlaceVectorNode = useCallback(
     async (xNorm: number, yNorm: number) => {
-      if (!vectorData) return;
+      const current = vectorDataRef.current;
+      if (!current) return;
       // Assign nearest realm region if one exists
-      const realmCandidates = vectorData.regions.filter(
+      const realmCandidates = current.regions.filter(
         (r) => r.kind === 'realm' || r.kind === 'province',
       );
       let nearestRegionId: string | null = null;
@@ -659,7 +705,7 @@ export function AtlasPage(): React.JSX.Element {
           nearestRegionId = reg.id;
         }
       }
-      const { data: next, node } = addVectorNode(vectorData, {
+      const { data: next, node } = addVectorNode(current, {
         name: 'New Place',
         kind: 'town',
         x: xNorm,
@@ -673,145 +719,164 @@ export function AtlasPage(): React.JSX.Element {
       setSelectedVectorTarget({ kind: 'node', id: node.id });
       await persistVectorData(next, { toastMessage: `Added ${node.name}` });
     },
-    [vectorData, persistVectorData],
+    [persistVectorData],
   );
 
   const handleRenameVectorTarget = useCallback(
     async (nextName: string) => {
-      if (!vectorData || !selectedVectorTarget) return;
+      const current = vectorDataRef.current;
+      if (!current || !selectedVectorTarget) return;
       const next =
         selectedVectorTarget.kind === 'node'
-          ? updateVectorNode(vectorData, selectedVectorTarget.id, { name: nextName })
-          : updateVectorRegion(vectorData, selectedVectorTarget.id, { name: nextName });
+          ? updateVectorNode(current, selectedVectorTarget.id, { name: nextName })
+          : updateVectorRegion(current, selectedVectorTarget.id, { name: nextName });
       await persistVectorData(next, {});
     },
-    [vectorData, selectedVectorTarget, persistVectorData],
+    [selectedVectorTarget, persistVectorData],
   );
 
   const handleUpdateVectorTargetSummary = useCallback(
     async (nextSummary: string) => {
-      if (!vectorData || !selectedVectorTarget) return;
+      const current = vectorDataRef.current;
+      if (!current || !selectedVectorTarget) return;
       const next =
         selectedVectorTarget.kind === 'node'
-          ? updateVectorNode(vectorData, selectedVectorTarget.id, { summary: nextSummary })
-          : updateVectorRegion(vectorData, selectedVectorTarget.id, { summary: nextSummary });
+          ? updateVectorNode(current, selectedVectorTarget.id, { summary: nextSummary })
+          : updateVectorRegion(current, selectedVectorTarget.id, { summary: nextSummary });
       await persistVectorData(next, {});
     },
-    [vectorData, selectedVectorTarget, persistVectorData],
+    [selectedVectorTarget, persistVectorData],
   );
 
   const handleUpdateVectorNodeMeta = useCallback(
     async (patch: Partial<Pick<VectorNode, 'kind' | 'tier' | 'regionId'>>) => {
-      if (!vectorData || selectedVectorTarget?.kind !== 'node') return;
-      const next = updateVectorNode(vectorData, selectedVectorTarget.id, patch);
+      const current = vectorDataRef.current;
+      if (!current || selectedVectorTarget?.kind !== 'node') return;
+      const next = updateVectorNode(current, selectedVectorTarget.id, patch);
       await persistVectorData(next, {});
     },
-    [vectorData, selectedVectorTarget, persistVectorData],
+    [selectedVectorTarget, persistVectorData],
   );
 
   const handleUpdateVectorRegionMeta = useCallback(
     async (patch: Partial<Pick<VectorRegion, 'color' | 'tier'>>) => {
-      if (!vectorData || selectedVectorTarget?.kind !== 'region') return;
-      const next = updateVectorRegion(vectorData, selectedVectorTarget.id, patch);
+      const current = vectorDataRef.current;
+      if (!current || selectedVectorTarget?.kind !== 'region') return;
+      const next = updateVectorRegion(current, selectedVectorTarget.id, patch);
       await persistVectorData(next, {});
     },
-    [vectorData, selectedVectorTarget, persistVectorData],
+    [selectedVectorTarget, persistVectorData],
   );
 
   const handleUpdateVectorRegionPolygon = useCallback(
     async (regionId: string, points: VectorPoint[]) => {
-      if (!vectorData) return;
-      const next = updateVectorRegion(vectorData, regionId, { polygon: points });
+      const current = vectorDataRef.current;
+      if (!current) return;
+      const next = updateVectorRegion(current, regionId, { polygon: points });
       await persistVectorData(next, { toastMessage: 'Reshaped region' });
     },
-    [vectorData, persistVectorData],
+    [persistVectorData],
   );
 
   const handleRemoveVectorRoad = useCallback(
     async (roadId: string) => {
-      if (!vectorData) return;
-      const road = vectorData.features.find((f) => f.id === roadId);
-      const next = removeVectorFeature(vectorData, roadId);
+      const current = vectorDataRef.current;
+      if (!current) return;
+      const road = current.features.find((f) => f.id === roadId);
+      const next = removeVectorFeature(current, roadId);
       await persistVectorData(next, {
         toastMessage: `Removed ${road?.name ?? 'road'}`,
       });
     },
-    [vectorData, persistVectorData],
+    [persistVectorData],
   );
 
   const handleLinkVectorTargetEntity = useCallback(
     async (entityId: string | null) => {
-      if (!vectorData || !selectedVectorTarget) return;
+      const current = vectorDataRef.current;
+      if (!current || !selectedVectorTarget) return;
       const next =
         selectedVectorTarget.kind === 'node'
-          ? updateVectorNode(vectorData, selectedVectorTarget.id, { entityId })
-          : updateVectorRegion(vectorData, selectedVectorTarget.id, { entityId });
+          ? updateVectorNode(current, selectedVectorTarget.id, { entityId })
+          : updateVectorRegion(current, selectedVectorTarget.id, { entityId });
       await persistVectorData(next);
     },
-    [vectorData, selectedVectorTarget, persistVectorData],
+    [selectedVectorTarget, persistVectorData],
   );
 
-  const handlePromoteVectorTargetToWiki = useCallback(async () => {
-    if (!activeWorld || !activeBranch || !vectorData || !selectedVectorTarget) return;
-    const item = selectedVectorNode ?? selectedVectorRegion;
-    if (!item) return;
-    const kindNote = selectedVectorNode
-      ? `${selectedVectorNode.kind}${selectedVectorNodeRegionName ? ` in ${selectedVectorNodeRegionName}` : ''}`
-      : selectedVectorRegion?.kind ?? 'location';
-    const userNote = item.summary?.trim();
-    const summaryText = userNote
-      ? userNote
-      : `${item.name} — ${kindNote} on ${activeMap?.title ?? 'the map'}.`;
-    const created = await createEntity({
-      worldId: activeWorld.id,
-      branchId: activeBranch.id,
-      entityType: 'location',
-      name: item.name,
-      summary: summaryText,
-      body: userNote ? `*Map context:* ${kindNote} on ${activeMap?.title ?? 'the map'}.` : '',
-      status: 'draft',
-      tags: ['atlas', kindNote.split(' ')[0] ?? 'location'],
-    });
-    setEntities((prev) => [...prev, created]);
-    await handleLinkVectorTargetEntity(created.id);
-  }, [
-    activeWorld,
-    activeBranch,
-    activeMap?.title,
-    vectorData,
-    selectedVectorTarget,
-    selectedVectorNode,
-    selectedVectorRegion,
-    selectedVectorNodeRegionName,
-    handleLinkVectorTargetEntity,
-  ]);
+  const handlePromoteVectorTargetToWiki = useCallback(
+    async (overrides?: { name?: string; summary?: string }) => {
+      const current = vectorDataRef.current;
+      if (!activeWorld || !activeBranch || !current || !selectedVectorTarget) return;
+      const item =
+        selectedVectorTarget.kind === 'node'
+          ? current.nodes.find((n) => n.id === selectedVectorTarget.id) ?? null
+          : current.regions.find((r) => r.id === selectedVectorTarget.id) ?? null;
+      if (!item) return;
+      const nodeItem =
+        selectedVectorTarget.kind === 'node'
+          ? (item as VectorNode)
+          : null;
+      const regionItem =
+        selectedVectorTarget.kind === 'region'
+          ? (item as VectorRegion)
+          : null;
+      const regionName = nodeItem?.regionId
+        ? current.regions.find((r) => r.id === nodeItem.regionId)?.name ?? null
+        : null;
+      const kindNote = nodeItem
+        ? `${nodeItem.kind}${regionName ? ` in ${regionName}` : ''}`
+        : regionItem?.kind ?? 'location';
+      const finalName = overrides?.name?.trim() || item.name;
+      const userNote = (
+        overrides?.summary !== undefined ? overrides.summary : item.summary
+      )?.trim();
+      const summaryText = userNote
+        ? userNote
+        : `${finalName} — ${kindNote} on ${activeMap?.title ?? 'the map'}.`;
+      const created = await createEntity({
+        worldId: activeWorld.id,
+        branchId: activeBranch.id,
+        entityType: 'location',
+        name: finalName,
+        summary: summaryText,
+        body: userNote ? `*Map context:* ${kindNote} on ${activeMap?.title ?? 'the map'}.` : '',
+        status: 'draft',
+        tags: ['atlas', kindNote.split(' ')[0] ?? 'location'],
+      });
+      setEntities((prev) => [...prev, created]);
+      await handleLinkVectorTargetEntity(created.id);
+    },
+    [
+      activeWorld,
+      activeBranch,
+      activeMap?.title,
+      selectedVectorTarget,
+      handleLinkVectorTargetEntity,
+    ],
+  );
 
   const handleDeleteVectorTarget = useCallback(async () => {
-    if (!vectorData || !selectedVectorTarget) return;
+    const current = vectorDataRef.current;
+    if (!current || !selectedVectorTarget) return;
     const label =
       selectedVectorTarget.kind === 'feature'
-        ? selectedVectorFeature?.name ?? 'road'
-        : (selectedVectorNode ?? selectedVectorRegion)?.name ??
-          (selectedVectorTarget.kind === 'node' ? 'place' : 'region');
+        ? current.features.find((f) => f.id === selectedVectorTarget.id)?.name ?? 'road'
+        : selectedVectorTarget.kind === 'node'
+          ? current.nodes.find((n) => n.id === selectedVectorTarget.id)?.name ?? 'place'
+          : current.regions.find((r) => r.id === selectedVectorTarget.id)?.name ?? 'region';
     const next =
       selectedVectorTarget.kind === 'node'
-        ? removeVectorNode(vectorData, selectedVectorTarget.id)
+        ? removeVectorNode(current, selectedVectorTarget.id)
         : selectedVectorTarget.kind === 'feature'
-          ? removeVectorFeature(vectorData, selectedVectorTarget.id)
-          : removeVectorRegion(vectorData, selectedVectorTarget.id);
+          ? removeVectorFeature(current, selectedVectorTarget.id)
+          : removeVectorRegion(current, selectedVectorTarget.id);
     setSelectedVectorTarget(null);
     setConnectingRoadFromId(null);
     await persistVectorData(next, {
       toastMessage: `Removed ${label}`,
     });
-  }, [
-    vectorData,
-    selectedVectorTarget,
-    selectedVectorNode,
-    selectedVectorRegion,
-    selectedVectorFeature,
-    persistVectorData,
-  ]);
+  }, [selectedVectorTarget, persistVectorData]);
 
   const persistOverlayMeta = useCallback(
     async (next: MapOverlayMetadata) => {
@@ -825,10 +890,16 @@ export function AtlasPage(): React.JSX.Element {
 
   const handleUpdateStrokeMeta = useCallback(
     async (strokeId: string, patch: StrokeOverlayMeta) => {
-      const next = setStrokeMeta(overlayMetaRef.current, strokeId, patch);
+      const target = strokes.find((s) => s.id === strokeId);
+      const next = setStrokeMeta(
+        overlayMetaRef.current,
+        strokeId,
+        patch,
+        target?.overridesStrokeId,
+      );
       await persistOverlayMeta(next);
     },
-    [persistOverlayMeta],
+    [persistOverlayMeta, strokes],
   );
 
   const handleUpdateStrokeColor = useCallback(
@@ -915,11 +986,13 @@ export function AtlasPage(): React.JSX.Element {
 
       // Dock Region tool saves directly into unified MapVectorData regions
       if (strokeTool === 'polygon') {
-        const base = vectorData ?? createEmptyMapVectorData(
-          activeMapTerrainRecipe && getRecipeGeneratorKind(activeMapTerrainRecipe) === 'city'
-            ? 'city'
-            : 'terrain',
-        );
+        const base =
+          vectorDataRef.current ??
+          createEmptyMapVectorData(
+            activeMapTerrainRecipe && getRecipeGeneratorKind(activeMapTerrainRecipe) === 'city'
+              ? 'city'
+              : 'terrain',
+          );
         const { data: next, region } = addVectorRegion(base, {
           name: 'New Region',
           polygon: points.map((p) => [p.x, p.y] as VectorPoint),
@@ -957,7 +1030,6 @@ export function AtlasPage(): React.JSX.Element {
       activeMap,
       activeBranch,
       activeMapTerrainRecipe,
-      vectorData,
       persistVectorData,
       ensureLayerForTool,
       strokeColor,
@@ -967,15 +1039,19 @@ export function AtlasPage(): React.JSX.Element {
 
   const handleEraseStroke = useCallback(
     async (strokeId: string) => {
+      const target = strokes.find((s) => s.id === strokeId);
       await deleteMapStroke(strokeId, activeBranch?.id);
       setStrokes((prev) => prev.filter((s) => s.id !== strokeId));
       setUndoHistory((prev) => prev.filter((u) => !(u.kind === 'stroke' && u.id === strokeId)));
       if (selectedStrokeId === strokeId) setSelectedStrokeId(null);
-      if (strokeId in overlayMetaRef.current.strokes) {
+      if (
+        isOverlayRowOwnedByBranch(target, activeBranch?.id) &&
+        strokeId in overlayMetaRef.current.strokes
+      ) {
         await persistOverlayMeta(removeStrokeMeta(overlayMetaRef.current, strokeId));
       }
     },
-    [activeBranch?.id, persistOverlayMeta, selectedStrokeId],
+    [activeBranch?.id, persistOverlayMeta, selectedStrokeId, strokes],
   );
 
   const handlePlaceStamp = useCallback(
@@ -1095,7 +1171,7 @@ export function AtlasPage(): React.JSX.Element {
   const isMultiPointToolActive =
     tool === 'polyline' || (tool === 'polygon' && regionMode === 'corners') || tool === 'ruler';
   const isDraftingPoints = isMultiPointToolActive && draftVertexCount > 0;
-  const canUndo = isDraftingPoints || undoHistory.length > 0;
+  const canUndo = isDraftingPoints || undoHistory.length > 0 || vectorHistory.past.length > 0;
   const canRedo = vectorHistory.future.length > 0;
 
   const handleUndo = useCallback(async () => {
@@ -1104,31 +1180,64 @@ export function AtlasPage(): React.JSX.Element {
       return;
     }
     const last = undoHistory[undoHistory.length - 1];
-    if (!last) return;
-    setUndoHistory((prev) => prev.slice(0, -1));
+    if (!last) {
+      if (vectorHistory.past.length > 0) {
+        await handleUndoVector();
+      }
+      return;
+    }
     if (last.kind === 'vector') {
       await handleUndoVector();
       return;
     }
+    setUndoHistory((prev) => prev.slice(0, -1));
     if (last.kind === 'pin') {
+      const targetPin = pins.find((p) => p.id === last.id);
       await deleteMapPin(last.id, activeBranch?.id);
       setPins((prev) => prev.filter((p) => p.id !== last.id));
       if (selectedPinId === last.id) setSelectedPinId(null);
-      if (last.id in overlayMetaRef.current.pins) {
+      if (
+        isOverlayRowOwnedByBranch(targetPin, activeBranch?.id) &&
+        last.id in overlayMetaRef.current.pins
+      ) {
         await persistOverlayMeta(removePinMeta(overlayMetaRef.current, last.id));
       }
       return;
     }
+    const targetStroke = strokes.find((s) => s.id === last.id);
     await deleteMapStroke(last.id, activeBranch?.id);
     setStrokes((prev) => prev.filter((s) => s.id !== last.id));
     if (selectedStrokeId === last.id) setSelectedStrokeId(null);
-    if (last.id in overlayMetaRef.current.strokes) {
+    if (
+      isOverlayRowOwnedByBranch(targetStroke, activeBranch?.id) &&
+      last.id in overlayMetaRef.current.strokes
+    ) {
       await persistOverlayMeta(removeStrokeMeta(overlayMetaRef.current, last.id));
     }
-  }, [isDraftingPoints, undoHistory, handleUndoVector, activeBranch?.id, persistOverlayMeta, selectedPinId, selectedStrokeId]);
+  }, [
+    isDraftingPoints,
+    undoHistory,
+    vectorHistory.past.length,
+    handleUndoVector,
+    activeBranch?.id,
+    persistOverlayMeta,
+    selectedPinId,
+    selectedStrokeId,
+    pins,
+    strokes,
+  ]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        !activeMap ||
+        mapModalOpen ||
+        terrainStudioOpen ||
+        renderSketchOpen ||
+        Boolean(document.querySelector('[role="dialog"]'))
+      ) {
+        return;
+      }
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName.toLowerCase();
       const isEditable =
@@ -1180,6 +1289,10 @@ export function AtlasPage(): React.JSX.Element {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    activeMap,
+    mapModalOpen,
+    terrainStudioOpen,
+    renderSketchOpen,
     canUndo,
     canRedo,
     handleUndo,
@@ -1204,11 +1317,15 @@ export function AtlasPage(): React.JSX.Element {
   };
 
   const handleDeletePin = async (pinId: string) => {
+    const targetPin = pins.find((p) => p.id === pinId);
     await deleteMapPin(pinId, activeBranch?.id);
     setPins((prev) => prev.filter((p) => p.id !== pinId));
     setUndoHistory((prev) => prev.filter((u) => !(u.kind === 'pin' && u.id === pinId)));
     if (selectedPinId === pinId) setSelectedPinId(null);
-    if (pinId in overlayMetaRef.current.pins) {
+    if (
+      isOverlayRowOwnedByBranch(targetPin, activeBranch?.id) &&
+      pinId in overlayMetaRef.current.pins
+    ) {
       await persistOverlayMeta(removePinMeta(overlayMetaRef.current, pinId));
     }
   };
@@ -1243,11 +1360,15 @@ export function AtlasPage(): React.JSX.Element {
   };
 
   const handleDeleteStrokeById = async (id: string) => {
+    const targetStroke = strokes.find((s) => s.id === id);
     await deleteMapStroke(id, activeBranch?.id);
     setStrokes((prev) => prev.filter((s) => s.id !== id));
     setUndoHistory((prev) => prev.filter((u) => !(u.kind === 'stroke' && u.id === id)));
     if (selectedStrokeId === id) setSelectedStrokeId(null);
-    if (id in overlayMetaRef.current.strokes) {
+    if (
+      isOverlayRowOwnedByBranch(targetStroke, activeBranch?.id) &&
+      id in overlayMetaRef.current.strokes
+    ) {
       await persistOverlayMeta(removeStrokeMeta(overlayMetaRef.current, id));
     }
   };
@@ -1270,10 +1391,15 @@ export function AtlasPage(): React.JSX.Element {
     setNewLayerName('');
   };
 
-  const handleCreateMap = async (input: CreateMapInput): Promise<MapRecord> => {
+  const handleCreateMap = async (
+    input: CreateMapInput,
+    options?: { select?: boolean },
+  ): Promise<MapRecord> => {
     const created = await createMap(input);
     setMaps((prev) => [...prev, created].sort((a, b) => a.title.localeCompare(b.title)));
-    selectMap(created.id);
+    if (options?.select !== false) {
+      selectMap(created.id);
+    }
     return created;
   };
 
@@ -1308,6 +1434,8 @@ export function AtlasPage(): React.JSX.Element {
       setStrokes([]);
       setBaseMediaOpfsPath(null);
       setActiveMapTerrainRecipe(null);
+      vectorDataRef.current = null;
+      setVectorData(null);
       setVectorData(null);
       setSelectedVectorTarget(null);
       setSelectedPinId(null);
@@ -1466,32 +1594,32 @@ export function AtlasPage(): React.JSX.Element {
             setStudioTargetMap(null);
           }}
           onCreateNewMap={async (mediaId, title, width, height, recipe, meta) => {
-            const created = await handleCreateMap({
-              worldId: activeWorld.id,
-              title,
-              parentMapId: meta?.parentMapId ?? null,
-              baseMediaId: mediaId,
-              width,
-              height,
-              ...(meta?.scaleValue ? { scaleValue: meta.scaleValue } : {}),
-              ...(meta?.scaleUnits ? { scaleUnits: meta.scaleUnits } : {}),
-            });
+            const created = await handleCreateMap(
+              {
+                worldId: activeWorld.id,
+                title,
+                parentMapId: meta?.parentMapId ?? null,
+                baseMediaId: mediaId,
+                width,
+                height,
+                ...(meta?.scaleValue ? { scaleValue: meta.scaleValue } : {}),
+                ...(meta?.scaleUnits ? { scaleUnits: meta.scaleUnits } : {}),
+              },
+              { select: false },
+            );
             await saveProceduralMapRecipe(created.id, recipe);
             if (meta?.vectorData) {
               await saveMapVectorData(created.id, meta.vectorData);
+              vectorDataRef.current = meta.vectorData;
               setVectorData(meta.vectorData);
             }
             setActiveMapTerrainRecipe(recipe);
+            selectMap(created.id);
             setStudioTargetMap(null);
           }}
           onApplyAsBaseImage={
             studioTargetMap
               ? async (mediaId, width, height, recipe, nextVectorData) => {
-                  await handleUpdateMap(studioTargetMap.id, {
-                    baseMediaId: mediaId,
-                    width,
-                    height,
-                  });
                   await saveProceduralMapRecipe(studioTargetMap.id, recipe);
                   if (nextVectorData !== undefined) {
                     if (nextVectorData) {
@@ -1500,6 +1628,11 @@ export function AtlasPage(): React.JSX.Element {
                       await deleteMapVectorData(studioTargetMap.id);
                     }
                   }
+                  await handleUpdateMap(studioTargetMap.id, {
+                    baseMediaId: mediaId,
+                    width,
+                    height,
+                  });
                   selectMap(studioTargetMap.id);
                   setStudioTargetMap(null);
                 }
@@ -2924,19 +3057,23 @@ export function AtlasPage(): React.JSX.Element {
         onClose={() => setTerrainStudioOpen(false)}
         onCreateNewMap={async (mediaId, title, width, height, recipe, meta) => {
           const parentId = meta?.parentMapId ?? activeMap.parentMapId;
-          const created = await handleCreateMap({
-            worldId: activeWorld.id,
-            title,
-            parentMapId: parentId,
-            baseMediaId: mediaId,
-            width,
-            height,
-            scaleValue: meta?.scaleValue ?? activeMap.scaleValue,
-            scaleUnits: meta?.scaleUnits ?? activeMap.scaleUnits,
-          });
+          const created = await handleCreateMap(
+            {
+              worldId: activeWorld.id,
+              title,
+              parentMapId: parentId,
+              baseMediaId: mediaId,
+              width,
+              height,
+              scaleValue: meta?.scaleValue ?? activeMap.scaleValue,
+              scaleUnits: meta?.scaleUnits ?? activeMap.scaleUnits,
+            },
+            { select: false },
+          );
           await saveProceduralMapRecipe(created.id, recipe);
           if (meta?.vectorData) {
             await saveMapVectorData(created.id, meta.vectorData);
+            vectorDataRef.current = meta.vectorData;
             setVectorData(meta.vectorData);
           }
           setActiveMapTerrainRecipe(recipe);
@@ -2961,21 +3098,24 @@ export function AtlasPage(): React.JSX.Element {
               });
             }
           }
+          selectMap(created.id);
         }}
         onApplyAsBaseImage={async (mediaId, width, height, recipe, nextVectorData) => {
-          await handleUpdateMap(activeMap.id, { baseMediaId: mediaId, width, height });
           await saveProceduralMapRecipe(activeMap.id, recipe);
           if (nextVectorData !== undefined) {
             if (nextVectorData) {
               await saveMapVectorData(activeMap.id, nextVectorData);
+              vectorDataRef.current = nextVectorData;
               setVectorData(nextVectorData);
             } else {
               await deleteMapVectorData(activeMap.id);
+              vectorDataRef.current = null;
               setVectorData(null);
               setSelectedVectorTarget(null);
             }
           }
           setActiveMapTerrainRecipe(recipe);
+          await handleUpdateMap(activeMap.id, { baseMediaId: mediaId, width, height });
         }}
       />
 

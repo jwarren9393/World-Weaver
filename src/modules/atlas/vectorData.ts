@@ -760,6 +760,33 @@ export function removeVectorRegion(
 
 export const VECTOR_HISTORY_LIMIT = 20;
 
+/**
+ * Append a vector entry to the unified Atlas undo history while capping total
+ * `'vector'` entries at `limit` (dropping the oldest vector entries first so
+ * pin/stroke entries stay intact in order).
+ */
+export function appendCappedVectorUndoEntry<T extends { kind: string }>(
+  entries: readonly T[],
+  entry: T,
+  limit = VECTOR_HISTORY_LIMIT,
+): T[] {
+  const safeLimit = Math.max(1, Math.floor(limit));
+  const next = [...entries, entry];
+  let vectorCount = 0;
+  for (const item of next) {
+    if (item.kind === 'vector') vectorCount += 1;
+  }
+  if (vectorCount <= safeLimit) return next;
+  let toDrop = vectorCount - safeLimit;
+  return next.filter((item) => {
+    if (toDrop > 0 && item.kind === 'vector') {
+      toDrop -= 1;
+      return false;
+    }
+    return true;
+  });
+}
+
 export interface VectorHistoryState {
   past: MapVectorData[];
   future: MapVectorData[];
