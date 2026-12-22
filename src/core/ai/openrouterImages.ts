@@ -43,7 +43,9 @@ function parseSupportedParameters(raw: unknown): {
   }
 
   const map = raw as Record<string, unknown>;
-  const supportedParameters = Object.keys(map);
+  const supportedParameters = Object.entries(map)
+    .filter(([, v]) => v !== false && v !== null && v !== undefined)
+    .map(([k]) => k);
   const inputRefDesc = map['input_references'];
   let maxInputReferences: number | undefined;
   if (inputRefDesc && typeof inputRefDesc === 'object') {
@@ -51,8 +53,8 @@ function parseSupportedParameters(raw: unknown): {
     if (typeof maxVal === 'number' && Number.isFinite(maxVal)) {
       maxInputReferences = maxVal;
     }
-  } else if (typeof inputRefDesc === 'boolean' && inputRefDesc) {
-    maxInputReferences = 1;
+  } else if (typeof inputRefDesc === 'boolean') {
+    maxInputReferences = inputRefDesc ? 1 : 0;
   }
 
   return {
@@ -165,8 +167,9 @@ export function normalizeOpenRouterImageModels(payload: unknown): NanoGptImageMo
 
 export function buildOpenRouterImageHeaders(apiKey: string, includeJson = false): Record<string, string> {
   const headers: Record<string, string> = {};
-  if (apiKey.trim()) {
-    headers['Authorization'] = `Bearer ${apiKey.trim()}`;
+  const cleanKey = apiKey.replace(/[^\x21-\x7E]/g, '');
+  if (cleanKey) {
+    headers['Authorization'] = `Bearer ${cleanKey}`;
   }
   if (includeJson) {
     headers['Content-Type'] = 'application/json';
@@ -273,7 +276,7 @@ export function decodeBase64ImageToBlob(
   mimeTypeHint?: string,
 ): GeneratedImageResult {
   const prefixMatch = DATA_IMAGE_BASE64_RE.exec(b64Input);
-  const mimeType = prefixMatch?.[1]?.toLowerCase() ?? mimeTypeHint?.trim() ?? 'image/png';
+  const mimeType = prefixMatch?.[1]?.toLowerCase() || mimeTypeHint?.trim() || 'image/png';
   const cleanB64 = b64Input.replace(/^data:[^;]+;base64,/i, '');
   const binary = atob(cleanB64);
   const bytes = new Uint8Array(binary.length);

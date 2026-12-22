@@ -131,6 +131,65 @@ export default {
   },
 };
 
+async function readBoundedBytes(request, maxBytes) {
+  const declared = Number(request.headers.get('Content-Length') || 0);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    return { tooLarge: true, bytes: null };
+  }
+  if (!request.body) {
+    return { tooLarge: false, bytes: new Uint8Array(0) };
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { tooLarge: true, bytes: null };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // ignore
+    }
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { tooLarge: false, bytes: out };
+}
+
+const MAX_FULL_JSON_PARSE_BYTES = 8 * 1024 * 1024;
+
+function isValidJsonEnvelope(bytes) {
+  if (bytes.byteLength <= MAX_FULL_JSON_PARSE_BYTES) {
+    try {
+      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  // Avoid OOMing Workers' 128 MB isolate with full AST JSON.parse on very large payloads.
+  let start = 0;
+  let end = bytes.byteLength - 1;
+  while (start <= end && bytes[start] <= 0x20) start += 1;
+  while (end >= start && bytes[end] <= 0x20) end -= 1;
+  if (start >= end) return false;
+  return bytes[start] === 0x7b && bytes[end] === 0x7d; // '{' ... '}'
+}
+
 async function putLedger(request, env, key, cors) {
   const ifMatch = request.headers.get('If-Match');
   const ifNoneMatch = request.headers.get('If-None-Match');
@@ -143,15 +202,11 @@ async function putLedger(request, env, key, cors) {
     return json({ error: 'Content-Type must be application/json.' }, 415, cors);
   }
 
-  const declared = Number(request.headers.get('Content-Length') || 0);
-  if (declared > MAX_LEDGER_BYTES) return json({ error: 'Too large.' }, 413, cors);
-  const bytes = await request.arrayBuffer();
-  if (bytes.byteLength > MAX_LEDGER_BYTES) return json({ error: 'Too large.' }, 413, cors);
-  if (bytes.byteLength === 0) return json({ error: 'Empty upload.' }, 400, cors);
+  const { tooLarge, bytes } = await readBoundedBytes(request, MAX_LEDGER_BYTES);
+  if (tooLarge) return json({ error: 'Too large.' }, 413, cors);
+  if (!bytes || bytes.byteLength === 0) return json({ error: 'Empty upload.' }, 400, cors);
 
-  try {
-    JSON.parse(new TextDecoder().decode(bytes));
-  } catch {
+  if (!isValidJsonEnvelope(bytes)) {
     return json({ error: 'The upload is not valid JSON.' }, 400, cors);
   }
 
@@ -184,12 +239,9 @@ async function listMedia(env, cors) {
 }
 
 async function putMedia(request, env, key, cors) {
-  const declared = Number(request.headers.get('Content-Length') || 0);
-  if (declared > MAX_MEDIA_BYTES) return json({ error: 'Media file too large.' }, 413, cors);
-
-  const bytes = await request.arrayBuffer();
-  if (bytes.byteLength > MAX_MEDIA_BYTES) return json({ error: 'Media file too large.' }, 413, cors);
-  if (bytes.byteLength === 0) return json({ error: 'Empty media upload.' }, 400, cors);
+  const { tooLarge, bytes } = await readBoundedBytes(request, MAX_MEDIA_BYTES);
+  if (tooLarge) return json({ error: 'Media file too large.' }, 413, cors);
+  if (!bytes || bytes.byteLength === 0) return json({ error: 'Empty media upload.' }, 400, cors);
 
   const expectedHashMatch = /^media\/([0-9a-f]{64})\.[a-z0-9]+$/.exec(key);
   if (!expectedHashMatch) {
@@ -239,9 +291,7 @@ function corsHeaders(request, env) {
     'X-Content-Type-Options': 'nosniff',
     Vary: 'Origin',
   };
-  if (allowed.length === 0) {
-    headers['Access-Control-Allow-Origin'] = '*';
-  } else if (origin && allowed.includes(origin)) {
+  if (allowed.length > 0 && origin && allowed.includes(origin)) {
     headers['Access-Control-Allow-Origin'] = origin;
   }
   return headers;

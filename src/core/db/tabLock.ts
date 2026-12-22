@@ -69,6 +69,7 @@ export async function acquireTabLock(
 
   return new Promise<TabLockResult>((resolveOuter, rejectOuter) => {
     let settled = false;
+    let acquiredThisLock = false;
     let releaseHold: (() => void) | null = null;
     const holdPromise = new Promise<void>((resolveHold) => {
       releaseHold = resolveHold;
@@ -109,6 +110,7 @@ export async function acquireTabLock(
           return;
         }
 
+        acquiredThisLock = true;
         if (!settled) {
           settled = true;
           resolveOuter({
@@ -120,9 +122,10 @@ export async function acquireTabLock(
           });
         }
 
-        try {
-          await holdPromise;
-        } finally {
+        await holdPromise;
+      })
+      .finally(() => {
+        if (acquiredThisLock) {
           try {
             channel?.postMessage({ type: 'lock-released' });
             channel?.close();

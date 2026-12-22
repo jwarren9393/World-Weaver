@@ -206,11 +206,12 @@ export async function deleteWorld(worldId: string): Promise<void> {
     `SELECT DISTINCT m.id AS media_id, m.thumb_media_id AS thumb_id,
        COALESCE(
          (SELECT e.world_id FROM entities e WHERE e.avatar_media_id = m.id AND e.world_id != ? LIMIT 1),
-         (SELECT mp.world_id FROM maps mp WHERE mp.base_media_id = m.id AND mp.world_id != ? LIMIT 1)
+         (SELECT mp.world_id FROM maps mp WHERE mp.base_media_id = m.id AND mp.world_id != ? LIMIT 1),
+         (SELECT m2.world_id FROM media_assets m2 WHERE m2.thumb_media_id = m.id AND m2.world_id != ? LIMIT 1)
        ) AS target_world_id
      FROM media_assets m
      WHERE m.world_id = ?`,
-    [worldId, worldId, worldId],
+    [worldId, worldId, worldId, worldId],
   );
 
   const statements: BatchStatement[] = [];

@@ -116,7 +116,16 @@ export async function importCardFile(file: Blob): Promise<CardImportResult> {
 }
 
 export function buildCardV2FromEntity(source: CardExportSource): CharacterCardV2 {
-  const description = [source.summary, source.body].filter(Boolean).join('\n\n');
+  const summary = source.summary.trim();
+  const body = source.body.trim();
+  const summaryTrimmed = summary.endsWith('…') ? summary.slice(0, -1).trimEnd() : summary;
+  const description = !summary
+    ? body
+    : !body
+      ? summary
+      : body.startsWith(summary) || (summaryTrimmed.length >= 20 && body.startsWith(summaryTrimmed))
+        ? body
+        : `${summary}\n\n${body}`;
   const tags = [...source.tags];
   if (source.entityType === 'persona' && !tags.some((t) => t.toLowerCase() === 'persona')) {
     tags.push('persona');

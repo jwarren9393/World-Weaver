@@ -36,6 +36,12 @@ export function applyMigrations(runner: MigrationRunner): number {
 
   let currentVersion = runner.queryCurrentVersion();
 
+  if (currentVersion > SCHEMA_VERSION) {
+    throw new Error(
+      `Database schema version (${currentVersion}) is newer than this app supports (${SCHEMA_VERSION}). Update or reload World Weaver before opening this database.`,
+    );
+  }
+
   for (const migration of MIGRATIONS) {
     if (migration.version <= currentVersion) {
       continue;

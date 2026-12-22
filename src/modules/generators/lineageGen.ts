@@ -434,10 +434,33 @@ export function generateLineageTree(input: LineageGenInput): LineageGenResult {
               ? 'half'
               : 'adopted';
 
-      const fullName =
+      let fullName =
         bloodlineFlag === 'bio' || bloodlineFlag === 'adopted'
           ? `${given} ${houseSurname}`
           : rawName;
+      if (usedNames.has(fullName.toLowerCase())) {
+        let disambiguated = '';
+        for (let attempt = 0; attempt < 16; attempt++) {
+          const altRaw = rollName(packId, 'person', rng, nameOpts, usedNames);
+          const altGiven = extractGivenName(altRaw);
+          const candidate =
+            bloodlineFlag === 'bio' || bloodlineFlag === 'adopted'
+              ? `${altGiven} ${houseSurname}`
+              : altRaw;
+          if (!usedNames.has(candidate.toLowerCase())) {
+            disambiguated = candidate;
+            break;
+          }
+        }
+        if (!disambiguated) {
+          let numeral = 2;
+          while (usedNames.has(`${fullName} ${numeral}`.toLowerCase())) {
+            numeral += 1;
+          }
+          disambiguated = `${fullName} ${numeral}`;
+        }
+        fullName = disambiguated;
+      }
       usedNames.add(fullName.toLowerCase());
 
       // Strict temporal sanity: child MUST be born strictly after parent

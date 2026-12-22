@@ -159,6 +159,7 @@ export function PlayPage(): React.JSX.Element {
   const [editingMsgText, setEditingMsgText] = useState('');
   const [rewritingMsgId, setRewritingMsgId] = useState<string | null>(null);
   const [rewritePrompt, setRewritePrompt] = useState('');
+  const [confirmDeleteSessionId, setConfirmDeleteSessionId] = useState<string | null>(null);
 
   const [proposalSheetOpen, setProposalSheetOpen] = useState(false);
   const [proposalItems, setProposalItems] = useState<ProposalItem[]>([]);
@@ -861,14 +862,38 @@ export function PlayPage(): React.JSX.Element {
                         </div>
                       )}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteSession(sess.id)}
-                      aria-label={`Delete ${sess.title}`}
-                      className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 rounded p-1 text-[var(--ww-text-muted)] hover:text-[var(--ww-danger)] cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {confirmDeleteSessionId === sess.id ? (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDeleteSessionId(null);
+                            void handleDeleteSession(sess.id);
+                          }}
+                          aria-label={`Confirm delete ${sess.title}`}
+                          className="rounded bg-[var(--ww-danger)] px-1.5 py-0.5 text-[10px] font-medium text-white cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteSessionId(null)}
+                          aria-label={`Cancel delete ${sess.title}`}
+                          className="rounded px-1 py-0.5 text-[10px] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteSessionId(sess.id)}
+                        aria-label={`Delete ${sess.title}`}
+                        className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 rounded p-1 text-[var(--ww-text-muted)] hover:text-[var(--ww-danger)] cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 );
               })
@@ -1167,7 +1192,7 @@ export function PlayPage(): React.JSX.Element {
                       )}
 
                       {/* Subtle Message Actions */}
-                      <div className="mt-2 flex flex-wrap items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                      <div className="mt-2 flex flex-wrap items-center gap-1 opacity-80 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100">
                         {!isUser && (
                           <>
                             <button

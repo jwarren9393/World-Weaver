@@ -221,6 +221,8 @@ export function AtlasPage(): React.JSX.Element {
   const [layersOpen, setLayersOpen] = useState(false);
   const [newLayerName, setNewLayerName] = useState('');
   const [newLayerKind, setNewLayerKind] = useState<MapLayerKind>('annotations');
+  const [confirmDeleteLayerId, setConfirmDeleteLayerId] = useState<string | null>(null);
+  const [layerError, setLayerError] = useState<string | null>(null);
 
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
   const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
@@ -2054,81 +2056,113 @@ export function AtlasPage(): React.JSX.Element {
                         )}
 
                         {layers.length > 1 && (
-                          <button
-                            type="button"
-                            title="Delete Layer"
-                            onClick={() => {
-                              void deleteMapLayer(layer.id, activeBranch.id)
-                                .then(async () => {
-                                  const removedPinIds = new Set(
-                                    pins
-                                      .filter(
-                                        (p) =>
-                                          p.layerId === layer.id &&
-                                          isOverlayRowOwnedByBranch(p, activeBranch.id),
-                                      )
-                                      .map((p) => p.id),
-                                  );
-                                  const removedStrokeIds = new Set(
-                                    strokes
-                                      .filter(
-                                        (s) =>
-                                          s.layerId === layer.id &&
-                                          isOverlayRowOwnedByBranch(s, activeBranch.id),
-                                      )
-                                      .map((s) => s.id),
-                                  );
-                                  let nextMeta = overlayMetaRef.current;
-                                  let changed = false;
-                                  for (const id of removedPinIds) {
-                                    if (id in nextMeta.pins) {
-                                      nextMeta = removePinMeta(nextMeta, id);
-                                      changed = true;
-                                    }
-                                  }
-                                  for (const id of removedStrokeIds) {
-                                    if (id in nextMeta.strokes) {
-                                      nextMeta = removeStrokeMeta(nextMeta, id);
-                                      changed = true;
-                                    }
-                                  }
-                                  if (changed && activeMap) {
-                                    await persistOverlayMeta(nextMeta, activeMap.id);
-                                  }
-                                  setLayers((prev) => prev.filter((l) => l.id !== layer.id));
-                                  setPins((prev) => prev.filter((p) => p.layerId !== layer.id));
-                                  setStrokes((prev) => prev.filter((s) => s.layerId !== layer.id));
-                                  setUndoHistory((prev) =>
-                                    prev.filter(
-                                      (u) =>
-                                        !(u.kind === 'pin' && removedPinIds.has(u.id)) &&
-                                        !(u.kind === 'stroke' && removedStrokeIds.has(u.id)),
-                                    ),
-                                  );
-                                  if (selectedPinId && removedPinIds.has(selectedPinId)) {
-                                    setSelectedPinId(null);
-                                  }
-                                  if (selectedStrokeId && removedStrokeIds.has(selectedStrokeId)) {
-                                    setSelectedStrokeId(null);
-                                  }
-                                })
-                                .catch((err) => {
-                                  window.alert(
-                                    err instanceof Error
-                                      ? err.message
-                                      : 'Could not delete this layer.',
-                                  );
-                                });
-                            }}
-                            className="rounded p-0.5 text-[var(--ww-text-muted)] hover:text-[var(--ww-danger)] cursor-pointer"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
+                          confirmDeleteLayerId === layer.id ? (
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                aria-label={`Confirm delete layer ${layer.name}`}
+                                onClick={() => {
+                                  setConfirmDeleteLayerId(null);
+                                  setLayerError(null);
+                                  void deleteMapLayer(layer.id, activeBranch.id)
+                                    .then(async () => {
+                                      const removedPinIds = new Set(
+                                        pins
+                                          .filter(
+                                            (p) =>
+                                              p.layerId === layer.id &&
+                                              isOverlayRowOwnedByBranch(p, activeBranch.id),
+                                          )
+                                          .map((p) => p.id),
+                                      );
+                                      const removedStrokeIds = new Set(
+                                        strokes
+                                          .filter(
+                                            (s) =>
+                                              s.layerId === layer.id &&
+                                              isOverlayRowOwnedByBranch(s, activeBranch.id),
+                                          )
+                                          .map((s) => s.id),
+                                      );
+                                      let nextMeta = overlayMetaRef.current;
+                                      let changed = false;
+                                      for (const id of removedPinIds) {
+                                        if (id in nextMeta.pins) {
+                                          nextMeta = removePinMeta(nextMeta, id);
+                                          changed = true;
+                                        }
+                                      }
+                                      for (const id of removedStrokeIds) {
+                                        if (id in nextMeta.strokes) {
+                                          nextMeta = removeStrokeMeta(nextMeta, id);
+                                          changed = true;
+                                        }
+                                      }
+                                      if (changed && activeMap) {
+                                        await persistOverlayMeta(nextMeta, activeMap.id);
+                                      }
+                                      setLayers((prev) => prev.filter((l) => l.id !== layer.id));
+                                      setPins((prev) => prev.filter((p) => p.layerId !== layer.id));
+                                      setStrokes((prev) => prev.filter((s) => s.layerId !== layer.id));
+                                      setUndoHistory((prev) =>
+                                        prev.filter(
+                                          (u) =>
+                                            !(u.kind === 'pin' && removedPinIds.has(u.id)) &&
+                                            !(u.kind === 'stroke' && removedStrokeIds.has(u.id)),
+                                        ),
+                                      );
+                                      if (selectedPinId && removedPinIds.has(selectedPinId)) {
+                                        setSelectedPinId(null);
+                                      }
+                                      if (selectedStrokeId && removedStrokeIds.has(selectedStrokeId)) {
+                                        setSelectedStrokeId(null);
+                                      }
+                                    })
+                                    .catch((err) => {
+                                      setLayerError(
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Could not delete this layer.',
+                                      );
+                                    });
+                                }}
+                                className="rounded bg-[var(--ww-danger)] px-1.5 py-0.5 text-[10px] font-medium text-white cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Cancel delete layer ${layer.name}`}
+                                onClick={() => setConfirmDeleteLayerId(null)}
+                                className="rounded px-1 py-0.5 text-[10px] text-[var(--ww-text-muted)] hover:text-[var(--ww-text)] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              title="Delete Layer"
+                              aria-label={`Delete layer ${layer.name}`}
+                              onClick={() => {
+                                setLayerError(null);
+                                setConfirmDeleteLayerId(layer.id);
+                              }}
+                              className="rounded p-0.5 text-[var(--ww-text-muted)] hover:text-[var(--ww-danger)] cursor-pointer"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )
                         )}
                       </div>
                     );
                   })}
                 </div>
+                {layerError && (
+                  <p role="alert" className="mt-2 rounded-lg border border-[var(--ww-danger)]/30 bg-[var(--ww-danger)]/10 px-2 py-1 text-[11px] text-[var(--ww-danger)]">
+                    {layerError}
+                  </p>
+                )}
 
                 <form onSubmit={(e) => void handleAddLayer(e)} className="mt-2.5 flex gap-1 border-t border-[var(--ww-border)] pt-2.5">
                   <input

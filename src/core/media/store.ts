@@ -110,8 +110,6 @@ export class OpfsMediaStore {
     let thumbnail: ThumbnailResult | null = null;
     const shouldThumb = options.generateThumbnail !== false && isImageMime(mimeType);
     if (shouldThumb) {
-      const thumbFileName = mediaFileNameFor(id, ext, true);
-      const thumbOpfsPath = mediaPathFor(id, ext, true);
       const generated = await this.thumbnailer(blob, {
         maxDimension: options.thumbnailMaxDimension,
         quality: options.thumbnailQuality,
@@ -120,23 +118,29 @@ export class OpfsMediaStore {
       if (generated) {
         const thumbBytes = await generated.blob.arrayBuffer();
         const thumbId = await sha256Hex(thumbBytes);
-        const thumbHandle = await dir.getFileHandle(thumbFileName, { create: true });
-        const thumbWritable = await thumbHandle.createWritable();
-        try {
-          await thumbWritable.write(new Uint8Array(thumbBytes));
-          await thumbWritable.close();
-        } catch (err) {
+        const thumbMimeType = generated.blob.type || 'image/webp';
+        const thumbExt = extensionForMime(thumbMimeType);
+        const thumbFileName = `${thumbId}_thumb.${thumbExt}`;
+        const thumbOpfsPath = `/media/${thumbFileName}`;
+        if (!(await this.exists(thumbOpfsPath))) {
+          const thumbHandle = await dir.getFileHandle(thumbFileName, { create: true });
+          const thumbWritable = await thumbHandle.createWritable();
           try {
-            await thumbWritable.abort?.();
-          } catch {
-            // ignore abort failure
+            await thumbWritable.write(new Uint8Array(thumbBytes));
+            await thumbWritable.close();
+          } catch (err) {
+            try {
+              await thumbWritable.abort?.();
+            } catch {
+              // ignore abort failure
+            }
+            throw err;
           }
-          throw err;
         }
         thumbnail = {
           id: thumbId,
           kind: 'thumb',
-          mimeType: 'image/webp',
+          mimeType: thumbMimeType,
           byteSize: thumbBytes.byteLength,
           width: generated.width,
           height: generated.height,

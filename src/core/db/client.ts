@@ -230,6 +230,15 @@ export class DbClient {
         });
       };
 
+      worker.onmessageerror = () => {
+        if (this.worker !== worker) return;
+        const message = 'Database worker message could not be deserialized.';
+        for (const [, entry] of this.pending) {
+          entry.reject(new DbClientError('WORKER_ERROR', message));
+        }
+        this.pending.clear();
+      };
+
       const res = await this.sendRequest({ id: this.nextId(), type: 'init' });
       if (gen !== this.initGeneration) {
         this.terminateWorker();
@@ -282,7 +291,17 @@ export class DbClient {
     }
     return new Promise<DbWorkerResponse>((resolve, reject) => {
       this.pending.set(req.id, { resolve, reject });
-      this.worker?.postMessage(req);
+      try {
+        this.worker?.postMessage(req);
+      } catch (err) {
+        this.pending.delete(req.id);
+        reject(
+          new DbClientError(
+            'WORKER_ERROR',
+            err instanceof Error ? err.message : String(err),
+          ),
+        );
+      }
     });
   }
 

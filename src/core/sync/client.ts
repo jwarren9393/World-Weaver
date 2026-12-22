@@ -35,6 +35,7 @@ export interface SyncClientDeps {
 
 interface MediaAssetRow {
   id: string;
+  kind: string;
   mime_type: string;
   opfs_path: string;
   r2_synced: number;
@@ -50,11 +51,19 @@ export function mediaFileNameForAsset(id: string, mimeType: string): string | nu
   return `${id}.${ext}`;
 }
 
-async function readErrorMessage(response: Response): Promise<string> {
+function redactSyncSecrets(text: string, token?: string): string {
+  let clean = text.replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]');
+  if (token && token.length >= 4) {
+    clean = clean.split(token).join('[REDACTED]');
+  }
+  return clean;
+}
+
+async function readErrorMessage(response: Response, token?: string): Promise<string> {
   try {
     const data = (await response.json()) as { error?: unknown };
     if (typeof data?.error === 'string' && data.error.trim()) {
-      return data.error.trim();
+      return redactSyncSecrets(data.error.trim(), token);
     }
   } catch {
     // ignore non-JSON error bodies
@@ -120,7 +129,7 @@ export class SyncClient {
       throw new SyncError('UNAUTHORIZED', 'Sync token was rejected by the Worker.');
     }
     if (!res.ok) {
-      throw new SyncError('SERVER_ERROR', await readErrorMessage(res));
+      throw new SyncError('SERVER_ERROR', await readErrorMessage(res, token));
     }
     const body = (await res.json()) as {
       ok?: boolean;
@@ -157,10 +166,11 @@ export class SyncClient {
       options.onProgress?.({ phase: 'media', message: 'Checking cloud media library…' });
 
       const rawAssetRows = await this.db.query(
-        'SELECT id, mime_type, opfs_path, r2_synced FROM media_assets;',
+        'SELECT id, kind, mime_type, opfs_path, r2_synced FROM media_assets;',
       );
       const assetRows: MediaAssetRow[] = rawAssetRows.map((row) => ({
         id: String(row['id'] ?? ''),
+        kind: String(row['kind'] ?? ''),
         mime_type: String(row['mime_type'] ?? 'application/octet-stream'),
         opfs_path: String(row['opfs_path'] ?? ''),
         r2_synced: Number(row['r2_synced'] ?? 0),
@@ -171,7 +181,7 @@ export class SyncClient {
         throw new SyncError('UNAUTHORIZED', 'Sync token was rejected by the Worker.');
       }
       if (!listRes.ok) {
-        throw new SyncError('SERVER_ERROR', await readErrorMessage(listRes));
+        throw new SyncError('SERVER_ERROR', await readErrorMessage(listRes, token));
       }
       const listData = (await listRes.json()) as { keys?: unknown };
       const remoteKeys = new Set<string>(
@@ -182,6 +192,7 @@ export class SyncClient {
 
       let uploadedMedia = 0;
       let skippedMedia = 0;
+      let missingLocalMedia = 0;
       const syncedIds = new Set<string>();
       const seenAssetIds = new Set<string>();
 
@@ -192,7 +203,7 @@ export class SyncClient {
 
         const fileName = mediaFileNameForAsset(asset.id, asset.mime_type);
         if (!fileName) {
-          skippedMedia += 1;
+          missingLocalMedia += 1;
           continue;
         }
         const remoteKey = `media/${fileName}`;
@@ -204,7 +215,7 @@ export class SyncClient {
 
         const blob = await this.media.get(asset.opfs_path);
         if (!blob) {
-          skippedMedia += 1;
+          missingLocalMedia += 1;
           continue;
         }
 
@@ -233,7 +244,7 @@ export class SyncClient {
           else skippedMedia += 1;
           syncedIds.add(asset.id);
         } else {
-          throw new SyncError('SERVER_ERROR', await readErrorMessage(putMediaRes));
+          throw new SyncError('SERVER_ERROR', await readErrorMessage(putMediaRes, token));
         }
       }
 
@@ -288,7 +299,7 @@ export class SyncClient {
         return { status: 'conflict', message };
       }
       if (!putRes.ok) {
-        throw new SyncError('SERVER_ERROR', await readErrorMessage(putRes));
+        throw new SyncError('SERVER_ERROR', await readErrorMessage(putRes, token));
       }
 
       const etag = putRes.headers.get('ETag') ?? '';
@@ -308,10 +319,11 @@ export class SyncClient {
         etag,
         uploadedMedia,
         skippedMedia,
+        missingLocalMedia,
         exportedAt: ledger.exportedAt,
       };
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = redactSyncSecrets(err instanceof Error ? err.message : String(err), token);
       this.saveSettingsFn({
         ...this.getSettingsFn(),
         lastStatus: 'error',
@@ -364,6 +376,7 @@ export class SyncClient {
       const rawAssetRows = ledger.tables.media_assets ?? [];
       const assetRows: MediaAssetRow[] = rawAssetRows.map((row) => ({
         id: String(row['id'] ?? ''),
+        kind: String(row['kind'] ?? ''),
         mime_type: String(row['mime_type'] ?? 'application/octet-stream'),
         opfs_path: String(row['opfs_path'] ?? ''),
         r2_synced: Number(row['r2_synced'] ?? 0),
@@ -385,7 +398,8 @@ export class SyncClient {
         }
 
         const expectedPath = `/media/${fileName}`;
-        const isValidThumbPath = /^\/media\/[0-9a-f]{64}_thumb\.webp$/.test(asset.opfs_path);
+        const isValidThumbPath =
+          asset.kind === 'thumb' && /^\/media\/[0-9a-f]{64}_thumb\.[a-z0-9]{1,8}$/.test(asset.opfs_path);
         if (asset.opfs_path !== expectedPath && !isValidThumbPath) {
           throw new SyncError(
             'INVALID_SNAPSHOT',
@@ -419,7 +433,7 @@ export class SyncClient {
           throw new SyncError('UNAUTHORIZED', 'Sync token was rejected by the Worker.');
         }
         if (!mediaRes.ok) {
-          throw new SyncError('SERVER_ERROR', await readErrorMessage(mediaRes));
+          throw new SyncError('SERVER_ERROR', await readErrorMessage(mediaRes, token));
         }
 
         const buffer = await mediaRes.arrayBuffer();

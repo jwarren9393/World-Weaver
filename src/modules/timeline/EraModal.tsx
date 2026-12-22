@@ -30,9 +30,11 @@ export function EraModal({
   const [color, setColor] = useState<string>(ERA_COLORS[0]);
   const [summary, setSummary] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     if (!open) return;
+    setConfirmDelete(false);
     if (editing) {
       setName(editing.name);
       setStartOrder(editing.startOrder);
@@ -181,16 +183,40 @@ export function EraModal({
 
           <footer className="flex items-center justify-between border-t border-[var(--ww-border)] pt-3">
             {editing && onDelete ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  void onDelete(editing.id).then(() => onClose());
-                }}
-              >
-                <Trash2 className="h-3.5 w-3.5 text-[var(--ww-danger)]" />
-              </Button>
+              confirmDelete ? (
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="danger"
+                    aria-label={`Confirm delete era ${editing.name}`}
+                    onClick={() => {
+                      void onDelete(editing.id).then(() => onClose());
+                    }}
+                  >
+                    Confirm Delete
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-label="Cancel delete era"
+                    onClick={() => setConfirmDelete(false)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Delete era ${editing.name}`}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  <Trash2 className="h-3.5 w-3.5 text-[var(--ww-danger)]" />
+                </Button>
+              )
             ) : (
               <span />
             )}

@@ -54,9 +54,11 @@ export function EventModal({
   const [body, setBody] = useState('');
   const [participantIds, setParticipantIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     if (!open) return;
+    setConfirmDelete(false);
     if (editing) {
       setTitle(editing.title);
       setDateLabel(editing.dateLabel);
@@ -315,16 +317,40 @@ export function EventModal({
 
           <footer className="flex items-center justify-between border-t border-[var(--ww-border)] pt-3">
             {editing && onDelete ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  void onDelete(editing.id).then(() => onClose());
-                }}
-              >
-                <Trash2 className="h-3.5 w-3.5 text-[var(--ww-danger)]" />
-              </Button>
+              confirmDelete ? (
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="danger"
+                    aria-label={`Confirm delete event ${editing.title}`}
+                    onClick={() => {
+                      void onDelete(editing.id).then(() => onClose());
+                    }}
+                  >
+                    Confirm Delete
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-label="Cancel delete event"
+                    onClick={() => setConfirmDelete(false)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Delete event ${editing.title}`}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  <Trash2 className="h-3.5 w-3.5 text-[var(--ww-danger)]" />
+                </Button>
+              )
             ) : (
               <span />
             )}

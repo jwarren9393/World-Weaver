@@ -96,7 +96,7 @@ describe('OPFS content-addressed media store', () => {
     expect(first.asset.height).toBe(1024);
     expect(first.asset.opfsPath).toBe(`/media/${first.asset.id}.png`);
     expect(first.thumbnail).not.toBeNull();
-    expect(first.thumbnail?.opfsPath).toBe(`/media/${first.asset.id}_thumb.webp`);
+    expect(first.thumbnail?.opfsPath).toBe(`/media/${first.thumbnail?.id}_thumb.webp`);
     expect(first.thumbnail?.mimeType).toBe('image/webp');
 
     // Second put of identical bytes should deduplicate

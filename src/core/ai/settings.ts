@@ -190,6 +190,10 @@ export function normalizeCustomBaseUrl(raw: string): string {
   }
 }
 
+export function sanitizeApiKey(raw: string): string {
+  return raw.replace(/[^\x21-\x7E]/g, '');
+}
+
 export function getProviderApiKey(
   provider: TextProviderId,
   storage: Pick<Storage, 'getItem'> | null = typeof localStorage !== 'undefined' ? localStorage : null,
@@ -197,7 +201,7 @@ export function getProviderApiKey(
   if (!storage) return '';
   const key = PROVIDER_API_KEY_STORAGE_KEYS[provider];
   try {
-    return storage.getItem(key)?.trim() ?? '';
+    return sanitizeApiKey(storage.getItem(key) ?? '');
   } catch {
     return '';
   }
@@ -212,12 +216,12 @@ export function setProviderApiKey(
 ): void {
   if (!storage) return;
   const key = PROVIDER_API_KEY_STORAGE_KEYS[provider];
-  const trimmed = apiKey.trim();
-  if (!trimmed) {
+  const sanitized = sanitizeApiKey(apiKey);
+  if (!sanitized) {
     storage.removeItem(key);
     return;
   }
-  storage.setItem(key, trimmed);
+  storage.setItem(key, sanitized);
 }
 
 export function clearProviderApiKey(
@@ -342,8 +346,19 @@ export function saveNanoGptSettings(
   return clean;
 }
 
+export function isDevProxyAvailable(): boolean {
+  if (typeof import.meta !== 'undefined' && import.meta.env?.DEV) {
+    return true;
+  }
+  if (typeof window !== 'undefined' && window.location) {
+    const host = window.location.hostname;
+    return host === 'localhost' || host === '127.0.0.1';
+  }
+  return false;
+}
+
 export function getApiOrigin(settings: Pick<NanoGptSettings, 'useDevProxy'>): string {
-  return settings.useDevProxy ? PROXY_ORIGIN : DIRECT_ORIGIN;
+  return settings.useDevProxy && isDevProxyAvailable() ? PROXY_ORIGIN : DIRECT_ORIGIN;
 }
 
 export function getChatBaseUrl(

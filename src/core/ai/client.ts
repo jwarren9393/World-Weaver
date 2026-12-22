@@ -305,21 +305,29 @@ export class NanoGptClient {
     return error instanceof Error ? error : new Error(String(error));
   }
 
-  private async readErrorMessage(res: Response): Promise<string> {
+  private redactSecrets(text: string, secret?: string): string {
+    let clean = text.replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]');
+    if (secret && secret.length >= 4) {
+      clean = clean.split(secret).join('[REDACTED]');
+    }
+    return clean;
+  }
+
+  private async readErrorMessage(res: Response, secret?: string): Promise<string> {
     try {
       const text = await res.text();
       if (!text) return `HTTP ${res.status}`;
       try {
         const parsed = JSON.parse(text) as { error?: { message?: string } | string; message?: string };
-        if (typeof parsed.error === 'string') return parsed.error;
+        if (typeof parsed.error === 'string') return this.redactSecrets(parsed.error, secret);
         if (parsed.error && typeof parsed.error === 'object' && parsed.error.message) {
-          return parsed.error.message;
+          return this.redactSecrets(parsed.error.message, secret);
         }
-        if (parsed.message) return parsed.message;
+        if (parsed.message) return this.redactSecrets(parsed.message, secret);
       } catch {
         // plain text
       }
-      return text.slice(0, 240);
+      return this.redactSecrets(text.slice(0, 240), secret);
     } catch {
       return `HTTP ${res.status}`;
     }
@@ -350,7 +358,7 @@ export class NanoGptClient {
       throw this.wrapFetchError(error, preset.label);
     }
     if (!res.ok) {
-      throw new NanoGptError(await this.readErrorMessage(res), res.status);
+      throw new NanoGptError(await this.readErrorMessage(res, apiKey), res.status);
     }
     return normalizeModels(await res.json());
   }
@@ -378,7 +386,7 @@ export class NanoGptClient {
         throw this.wrapFetchError(error, 'OpenRouter');
       }
       if (!res.ok) {
-        throw formatOpenRouterImageError(res.status, await this.readErrorMessage(res));
+        throw formatOpenRouterImageError(res.status, await this.readErrorMessage(res, apiKey));
       }
       const models = normalizeOpenRouterImageModels(await res.json());
       this.openRouterImageModelCache.clear();
@@ -390,12 +398,17 @@ export class NanoGptClient {
 
     const apiKey = this.readImageApiKey('nanogpt');
     const url = `${getApiOrigin(settings)}/api/models/image?detailed=true`;
-    const res = await this.fetchFn(url, {
-      method: 'GET',
-      headers: apiKey ? this.buildHeaders(apiKey) : undefined,
-    });
+    let res: Response;
+    try {
+      res = await this.fetchFn(url, {
+        method: 'GET',
+        headers: apiKey ? this.buildHeaders(apiKey) : undefined,
+      });
+    } catch (error) {
+      throw this.wrapFetchError(error, 'NanoGPT');
+    }
     if (!res.ok) {
-      throw new NanoGptError(await this.readErrorMessage(res), res.status);
+      throw new NanoGptError(await this.readErrorMessage(res, apiKey), res.status);
     }
     const all = normalizeImageModels(await res.json()).map((m) => ({
       ...m,
@@ -412,17 +425,22 @@ export class NanoGptClient {
     const apiKey = this.requireApiKey();
     const origin = getApiOrigin(settings);
 
-    const balanceRes = await this.fetchFn(`${origin}/api/check-balance`, {
-      method: 'POST',
-      headers: {
-        ...this.buildHeaders(apiKey, true),
-        'x-api-key': apiKey,
-      },
-      body: JSON.stringify({}),
-    });
+    let balanceRes: Response;
+    try {
+      balanceRes = await this.fetchFn(`${origin}/api/check-balance`, {
+        method: 'POST',
+        headers: {
+          ...this.buildHeaders(apiKey, true),
+          'x-api-key': apiKey,
+        },
+        body: JSON.stringify({}),
+      });
+    } catch (error) {
+      throw this.wrapFetchError(error, 'NanoGPT');
+    }
 
     if (!balanceRes.ok) {
-      throw new NanoGptError(await this.readErrorMessage(balanceRes), balanceRes.status);
+      throw new NanoGptError(await this.readErrorMessage(balanceRes, apiKey), balanceRes.status);
     }
 
     const balanceJson = (await balanceRes.json()) as Record<string, unknown>;
@@ -434,10 +452,15 @@ export class NanoGptClient {
     let subscriptionRemainingLabel: string | null = null;
 
     if (settings.billingMode === 'subscription') {
-      const subRes = await this.fetchFn(`${origin}/api/subscription/v1/usage`, {
-        method: 'GET',
-        headers: this.buildHeaders(apiKey),
-      });
+      let subRes: Response;
+      try {
+        subRes = await this.fetchFn(`${origin}/api/subscription/v1/usage`, {
+          method: 'GET',
+          headers: this.buildHeaders(apiKey),
+        });
+      } catch (error) {
+        throw this.wrapFetchError(error, 'NanoGPT');
+      }
       if (subRes.ok) {
         const subJson = (await subRes.json()) as Record<string, unknown>;
         subscriptionActive = Boolean(subJson['active'] ?? true);
@@ -503,7 +526,7 @@ export class NanoGptClient {
       });
 
       if (!res.ok) {
-        throw new NanoGptError(await this.readErrorMessage(res), res.status);
+        throw new NanoGptError(await this.readErrorMessage(res, apiKey), res.status);
       }
       if (!res.body) {
         throw new NanoGptError(
@@ -562,7 +585,7 @@ export class NanoGptClient {
     }
 
     if (!res.ok) {
-      throw new NanoGptError(await this.readErrorMessage(res), res.status);
+      throw new NanoGptError(await this.readErrorMessage(res, apiKey), res.status);
     }
 
     const json = (await res.json()) as {
@@ -604,7 +627,7 @@ export class NanoGptClient {
       }
 
       if (!res.ok) {
-        throw formatOpenRouterImageError(res.status, await this.readErrorMessage(res));
+        throw formatOpenRouterImageError(res.status, await this.readErrorMessage(res, apiKey));
       }
 
       const json = (await res.json()) as {
@@ -624,7 +647,12 @@ export class NanoGptClient {
       }
 
       if (first?.url) {
-        const imgRes = await this.fetchFn(first.url);
+        let imgRes: Response;
+        try {
+          imgRes = await this.fetchFn(first.url);
+        } catch (error) {
+          throw this.wrapFetchError(error, 'OpenRouter');
+        }
         if (!imgRes.ok) {
           throw new NanoGptError(
             `Failed to download generated image (${imgRes.status}).`,
@@ -632,7 +660,11 @@ export class NanoGptClient {
           );
         }
         const blob = await imgRes.blob();
-        const mimeType = blob.type || first.media_type || 'image/png';
+        const rawMime = blob.type;
+        const mimeType =
+          !rawMime || rawMime === 'application/octet-stream'
+            ? first.media_type || 'image/png'
+            : rawMime;
         return { blob, mimeType, revisedPrompt };
       }
 
@@ -649,25 +681,30 @@ export class NanoGptClient {
       throw new NanoGptError('No image model selected. Choose one in Settings or the generator.', null);
     }
 
-    const res = await this.fetchFn(`${origin}/api/generate-image`, {
-      method: 'POST',
-      headers: {
-        ...this.buildHeaders(apiKey, true),
-        'x-api-key': apiKey,
-      },
-      body: JSON.stringify({
-        prompt: request.prompt,
-        model,
-        size: request.size ?? '1024x1024',
-        n: request.n ?? 1,
-        response_format: 'b64_json',
-        ...(request.imageDataUrl ? { imageDataUrl: request.imageDataUrl } : {}),
-        ...(request.strength !== undefined ? { strength: request.strength } : {}),
-      }),
-    });
+    let res: Response;
+    try {
+      res = await this.fetchFn(`${origin}/api/generate-image`, {
+        method: 'POST',
+        headers: {
+          ...this.buildHeaders(apiKey, true),
+          'x-api-key': apiKey,
+        },
+        body: JSON.stringify({
+          prompt: request.prompt,
+          model,
+          size: request.size ?? '1024x1024',
+          n: request.n ?? 1,
+          response_format: 'b64_json',
+          ...(request.imageDataUrl ? { imageDataUrl: request.imageDataUrl } : {}),
+          ...(request.strength !== undefined ? { strength: request.strength } : {}),
+        }),
+      });
+    } catch (error) {
+      throw this.wrapFetchError(error, 'NanoGPT');
+    }
 
     if (!res.ok) {
-      throw new NanoGptError(await this.readErrorMessage(res), res.status);
+      throw new NanoGptError(await this.readErrorMessage(res, apiKey), res.status);
     }
 
     const json = (await res.json()) as {
@@ -686,12 +723,19 @@ export class NanoGptClient {
 
     const url = first?.url ?? json.imageDataUrl ?? json.imageUrl;
     if (url) {
-      const imgRes = await this.fetchFn(url);
+      let imgRes: Response;
+      try {
+        imgRes = await this.fetchFn(url);
+      } catch (error) {
+        throw this.wrapFetchError(error, 'NanoGPT');
+      }
       if (!imgRes.ok) {
         throw new NanoGptError(`Failed to download generated image (${imgRes.status}).`, imgRes.status);
       }
       const blob = await imgRes.blob();
-      const mimeType = blob.type || 'image/png';
+      const rawMime = blob.type;
+      const mimeType =
+        !rawMime || rawMime === 'application/octet-stream' ? 'image/png' : rawMime;
       return { blob, mimeType, revisedPrompt };
     }
 

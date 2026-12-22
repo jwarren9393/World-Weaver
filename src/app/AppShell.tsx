@@ -101,9 +101,11 @@ export function AppShell(): React.JSX.Element {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === '/') {
         e.preventDefault();
+        setSearchOpen(false);
         setNotebookOpen((prev) => !prev);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setNotebookOpen(false);
         setSearchOpen((prev) => !prev);
       }
     };

@@ -29,6 +29,7 @@ import {
   getTextBaseUrl,
   getTextProviderPreset,
   IMAGE_PROVIDER_PRESETS,
+  isDevProxyAvailable,
   isLocalCustomEndpoint,
   nanoGptClient,
   normalizeCustomBaseUrl,
@@ -140,6 +141,7 @@ export function SettingsPage(): React.JSX.Element {
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [confirmPullOpen, setConfirmPullOpen] = useState(false);
+  const [confirmForcePushOpen, setConfirmForcePushOpen] = useState(false);
   const [mediaSyncCounts, setMediaSyncCounts] = useState<{ synced: number; total: number } | null>(
     null,
   );
@@ -284,12 +286,15 @@ export function SettingsPage(): React.JSX.Element {
 
   const persistSyncInputs = (): SyncSettings => {
     const normalized = normalizeWorkerUrl(workerUrlInput);
+    const urlChanged = normalized !== syncSettings.workerUrl;
     setWorkerUrlInput(normalized);
     setSyncToken(syncTokenInput);
     setSyncPassphrase(syncPassphraseInput);
     return saveSyncSettings({
       ...syncSettings,
       workerUrl: normalized,
+      lastEtag: urlChanged ? null : syncSettings.lastEtag,
+      lastStatus: urlChanged ? 'idle' : syncSettings.lastStatus,
       lastError: null,
     });
   };
@@ -313,6 +318,7 @@ export function SettingsPage(): React.JSX.Element {
     setSyncPassphraseInput('');
     saveSyncSettings({
       ...syncSettings,
+      lastEtag: null,
       lastStatus: 'idle',
       lastError: null,
     });
@@ -346,6 +352,7 @@ export function SettingsPage(): React.JSX.Element {
     setSyncError(null);
     setSyncNotice(null);
     setConfirmPullOpen(false);
+    setConfirmForcePushOpen(false);
     try {
       const res = await syncClient.push({
         force,
@@ -354,8 +361,12 @@ export function SettingsPage(): React.JSX.Element {
       if (res.status === 'conflict') {
         setSyncError(res.message);
       } else {
+        const missingNote =
+          res.missingLocalMedia > 0
+            ? `, ${res.missingLocalMedia} missing locally (skipped)`
+            : '';
         setSyncNotice(
-          `Pushed snapshot to cloud · ${res.uploadedMedia} media uploaded, ${res.skippedMedia} already in cloud.`,
+          `Pushed snapshot to cloud · ${res.uploadedMedia} media uploaded, ${res.skippedMedia} already in cloud${missingNote}.`,
         );
         refreshMediaCounts();
       }
@@ -767,20 +778,22 @@ export function SettingsPage(): React.JSX.Element {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3.5 py-2.5">
-                <div>
-                  <span className="block text-sm font-medium">Use local dev proxy</span>
-                  <span className="block text-xs text-[var(--ww-text-muted)]">
-                    Routes via /nano-gpt during local Vite dev/preview
-                  </span>
+              {isDevProxyAvailable() && (
+                <div className="flex items-center justify-between rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface)] px-3.5 py-2.5">
+                  <div>
+                    <span className="block text-sm font-medium">Use local dev proxy</span>
+                    <span className="block text-xs text-[var(--ww-text-muted)]">
+                      Routes via /nano-gpt during local Vite dev/preview
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={aiSettings.useDevProxy}
+                    onChange={(e) => updateAiSettings({ useDevProxy: e.target.checked })}
+                    className="h-4 w-4 accent-[var(--ww-accent)]"
+                  />
                 </div>
-                <input
-                  type="checkbox"
-                  checked={aiSettings.useDevProxy}
-                  onChange={(e) => updateAiSettings({ useDevProxy: e.target.checked })}
-                  className="h-4 w-4 accent-[var(--ww-accent)]"
-                />
-              </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
@@ -1251,16 +1264,42 @@ export function SettingsPage(): React.JSX.Element {
               </span>
             </div>
             <div className="flex items-center gap-2">
-              <Button size="sm" onClick={() => void handlePullSync()} disabled={syncBusy !== null}>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setConfirmForcePushOpen(false);
+                  setConfirmPullOpen(true);
+                }}
+                disabled={syncBusy !== null}
+              >
                 Pull Latest
               </Button>
               <Button
                 size="sm"
                 variant="danger"
-                onClick={() => void handlePushSync(true)}
+                onClick={() => {
+                  setConfirmPullOpen(false);
+                  setConfirmForcePushOpen(true);
+                }}
                 disabled={syncBusy !== null}
               >
                 Overwrite Cloud
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {confirmForcePushOpen && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--ww-danger)]/40 bg-[var(--ww-danger)]/10 p-3 text-xs">
+            <span>
+              Overwrite the newer cloud snapshot in Cloudflare R2 with this device&apos;s data? This cannot be undone.
+            </span>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="danger" onClick={() => void handlePushSync(true)}>
+                Confirm Overwrite
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setConfirmForcePushOpen(false)}>
+                Cancel
               </Button>
             </div>
           </div>

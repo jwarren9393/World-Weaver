@@ -88,6 +88,14 @@ export function extractPngTextChunk(bytes: Uint8Array, keyword: string): string 
   return null;
 }
 
+function encodeLatin1(str: string): Uint8Array {
+  const bytes = new Uint8Array(str.length);
+  for (let i = 0; i < str.length; i++) {
+    bytes[i] = str.charCodeAt(i) & 0xff;
+  }
+  return bytes;
+}
+
 export function embedPngTextChunk(
   sourceBytes: Uint8Array | null,
   keyword: string,
@@ -98,8 +106,8 @@ export function embedPngTextChunk(
   const encoder = new TextEncoder();
   const decoder = new TextDecoder('latin1');
 
-  const keyBytes = encoder.encode(keyword);
-  const valBytes = encoder.encode(textValue);
+  const keyBytes = encodeLatin1(keyword);
+  const valBytes = encodeLatin1(textValue);
   const chunkData = new Uint8Array(keyBytes.length + 1 + valBytes.length);
   chunkData.set(keyBytes, 0);
   chunkData[keyBytes.length] = 0;

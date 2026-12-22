@@ -106,13 +106,96 @@ function parseManifest(raw: unknown): BackupManifest {
   };
 }
 
+const MAX_ZIP_ENTRIES = 10_000;
+const MAX_JSON_ENTRY_BYTES = 64 * 1024 * 1024; // 64 MB
+const MAX_TOTAL_DECOMPRESSED_BYTES = 1024 * 1024 * 1024; // 1 GB
+
 function safeUnzip(zipBytes: Uint8Array): Record<string, Uint8Array> {
   if (zipBytes.byteLength === 0) {
     throw new BackupError('INVALID_ZIP', 'The selected backup file is empty.');
   }
+  let entryCount = 0;
+  let declaredTotal = 0;
+  let rejectError: BackupError | null = null;
   try {
-    return unzipSync(zipBytes);
+    const entries = unzipSync(zipBytes, {
+      filter(file) {
+        if (rejectError) return false;
+        if (hasUnsafePathChars(file.name)) {
+          rejectError = new BackupError(
+            'PATH_TRAVERSAL',
+            `Backup archive contains an unsafe file path: "${file.name}". Import cancelled.`,
+          );
+          return false;
+        }
+        if (
+          file.name.startsWith('media/') &&
+          file.name !== 'media/' &&
+          !extractSafeMediaFileName(file.name)
+        ) {
+          rejectError = new BackupError(
+            'PATH_TRAVERSAL',
+            `Backup archive contains an invalid media path: "${file.name}". Import cancelled.`,
+          );
+          return false;
+        }
+        entryCount += 1;
+        if (entryCount > MAX_ZIP_ENTRIES) {
+          rejectError = new BackupError(
+            'INVALID_ZIP',
+            `Backup archive exceeds maximum allowed entry count (${MAX_ZIP_ENTRIES}).`,
+          );
+          return false;
+        }
+        const origSize = file.originalSize;
+        if (typeof origSize === 'number' && Number.isFinite(origSize) && origSize >= 0) {
+          if (
+            (file.name === 'manifest.json' || file.name === 'ledger.json') &&
+            origSize > MAX_JSON_ENTRY_BYTES
+          ) {
+            rejectError = new BackupError(
+              'INVALID_ZIP',
+              `Backup entry "${file.name}" exceeds maximum allowed size (${formatBackupBytes(MAX_JSON_ENTRY_BYTES)}).`,
+            );
+            return false;
+          }
+          declaredTotal += origSize;
+          if (declaredTotal > MAX_TOTAL_DECOMPRESSED_BYTES) {
+            rejectError = new BackupError(
+              'INVALID_ZIP',
+              `Backup archive exceeds maximum allowed decompressed size (${formatBackupBytes(MAX_TOTAL_DECOMPRESSED_BYTES)}).`,
+            );
+            return false;
+          }
+        }
+        return true;
+      },
+    });
+    if (rejectError) {
+      throw rejectError;
+    }
+    let actualTotal = 0;
+    for (const [name, data] of Object.entries(entries)) {
+      if (
+        (name === 'manifest.json' || name === 'ledger.json') &&
+        data.byteLength > MAX_JSON_ENTRY_BYTES
+      ) {
+        throw new BackupError(
+          'INVALID_ZIP',
+          `Backup entry "${name}" exceeds maximum allowed size (${formatBackupBytes(MAX_JSON_ENTRY_BYTES)}).`,
+        );
+      }
+      actualTotal += data.byteLength;
+      if (actualTotal > MAX_TOTAL_DECOMPRESSED_BYTES) {
+        throw new BackupError(
+          'INVALID_ZIP',
+          `Backup archive exceeds maximum allowed decompressed size (${formatBackupBytes(MAX_TOTAL_DECOMPRESSED_BYTES)}).`,
+        );
+      }
+    }
+    return entries;
   } catch (err) {
+    if (err instanceof BackupError) throw err;
     const detail = err instanceof Error ? err.message : String(err);
     throw new BackupError('INVALID_ZIP', `Could not read backup archive (corrupted or not a ZIP file): ${detail}`);
   }
@@ -202,8 +285,10 @@ export async function exportBackupArchive(
   };
 }
 
-export function inspectBackupArchive(zipBytes: Uint8Array): BackupInspection {
-  const entries = safeUnzip(zipBytes);
+function inspectBackupEntries(
+  zipBytes: Uint8Array,
+  entries: Record<string, Uint8Array>,
+): BackupInspection {
   const entryNames = Object.keys(entries);
 
   for (const name of entryNames) {
@@ -266,6 +351,11 @@ export function inspectBackupArchive(zipBytes: Uint8Array): BackupInspection {
   };
 }
 
+export function inspectBackupArchive(zipBytes: Uint8Array): BackupInspection {
+  const entries = safeUnzip(zipBytes);
+  return inspectBackupEntries(zipBytes, entries);
+}
+
 export interface RestoreBackupOptions {
   db?: SyncDbAdapter;
   media?: BackupMediaAdapter;
@@ -281,8 +371,8 @@ export async function restoreBackupArchive(
   const onProgress = options.onProgress;
 
   onProgress?.({ phase: 'inspecting', message: 'Validating backup archive…' });
-  const inspection = inspectBackupArchive(zipBytes);
   const entries = safeUnzip(zipBytes);
+  const inspection = inspectBackupEntries(zipBytes, entries);
 
   // Map safe media filenames to expected SHA-256 IDs from media_assets.
   const expectedHashes = new Map<string, string>();
@@ -316,6 +406,13 @@ export async function restoreBackupArchive(
       continue;
     }
 
+    // F-38: Skip undeclared media/* entries that are not referenced by media_assets.
+    const expectedHash = expectedHashes.get(fileName);
+    if (!expectedHash) {
+      skippedMedia += 1;
+      continue;
+    }
+
     onProgress?.({
       phase: 'verifying',
       message: `Verifying media ${i + 1} of ${inspection.mediaEntries.length}…`,
@@ -323,8 +420,7 @@ export async function restoreBackupArchive(
       total: inspection.mediaEntries.length,
     });
 
-    const expectedHash = expectedHashes.get(fileName);
-    if (expectedHash && (originalFileNames.has(fileName) || /^[0-9a-f]{64}$/.test(expectedHash))) {
+    if (originalFileNames.has(fileName) || /^[0-9a-f]{64}$/.test(expectedHash)) {
       const actualHash = (await sha256Hex(rawBytes)).toLowerCase();
       if (actualHash !== expectedHash) {
         throw new BackupError(
@@ -337,19 +433,41 @@ export async function restoreBackupArchive(
     verifiedMedia.push({ fileName, bytes: rawBytes });
   }
 
-  for (let i = 0; i < verifiedMedia.length; i++) {
-    const item = verifiedMedia[i]!;
-    onProgress?.({
-      phase: 'restoring',
-      message: `Restoring media ${i + 1} of ${verifiedMedia.length}…`,
-      current: i + 1,
-      total: verifiedMedia.length,
-    });
-    await media.putAtPath(`/media/${item.fileName}`, item.bytes);
-  }
+  const rollbackSnapshots: Array<{ opfsPath: string; prevBlob: Blob | null }> = [];
+  try {
+    for (let i = 0; i < verifiedMedia.length; i++) {
+      const item = verifiedMedia[i]!;
+      const opfsPath = `/media/${item.fileName}`;
+      onProgress?.({
+        phase: 'restoring',
+        message: `Restoring media ${i + 1} of ${verifiedMedia.length}…`,
+        current: i + 1,
+        total: verifiedMedia.length,
+      });
+      const prevBlob = await media.get(opfsPath);
+      rollbackSnapshots.push({ opfsPath, prevBlob });
+      await media.putAtPath(opfsPath, item.bytes);
+    }
 
-  onProgress?.({ phase: 'restoring', message: 'Restoring database and rebuilding search index…' });
-  await restoreWorldLedger(inspection.ledger, db);
+    onProgress?.({ phase: 'restoring', message: 'Restoring database and rebuilding search index…' });
+    await restoreWorldLedger(inspection.ledger, db);
+  } catch (err) {
+    for (let i = rollbackSnapshots.length - 1; i >= 0; i--) {
+      const snap = rollbackSnapshots[i]!;
+      try {
+        if (snap.prevBlob) {
+          await media.putAtPath(snap.opfsPath, snap.prevBlob);
+        } else if (media.delete) {
+          await media.delete(snap.opfsPath);
+        }
+      } catch {
+        // best-effort OPFS rollback
+      }
+    }
+    if (err instanceof BackupError) throw err;
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new BackupError('RESTORE_FAILED', `Backup restore failed and was rolled back: ${detail}`);
+  }
 
   return {
     manifest: inspection.manifest,

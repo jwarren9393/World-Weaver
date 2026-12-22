@@ -1,22 +1,56 @@
-import { NanoGptCancelledError } from './types';
+import { NanoGptCancelledError, NanoGptError } from './types';
 
 export interface SseChunkReader {
   read(): Promise<{ done: boolean; value?: Uint8Array }>;
+  cancel?(): Promise<unknown> | void;
+  releaseLock?(): void;
 }
 
-function extractDeltaContent(jsonLine: string): string {
+interface ParsedSsePayload {
+  delta: string;
+  errorMessage: string | null;
+}
+
+function parseSseJsonPayload(jsonText: string, eventName: string): ParsedSsePayload {
   try {
-    const parsed = JSON.parse(jsonLine) as {
+    const parsed = JSON.parse(jsonText) as {
+      error?: { message?: string } | string | null;
+      message?: string;
       choices?: Array<{
         delta?: { content?: string | null };
         message?: { content?: string | null };
       }>;
     };
+    if (parsed.error) {
+      const msg =
+        typeof parsed.error === 'string'
+          ? parsed.error
+          : typeof parsed.error.message === 'string' && parsed.error.message.trim()
+            ? parsed.error.message
+            : 'Stream error from AI provider.';
+      return { delta: '', errorMessage: msg };
+    }
+    if (eventName === 'error') {
+      const msg =
+        typeof parsed.message === 'string' && parsed.message.trim()
+          ? parsed.message
+          : jsonText.slice(0, 240) || 'Stream error from AI provider.';
+      return { delta: '', errorMessage: msg };
+    }
     const choice = parsed.choices?.[0];
-    if (!choice) return '';
-    return choice.delta?.content ?? choice.message?.content ?? '';
+    if (!choice) return { delta: '', errorMessage: null };
+    return {
+      delta: choice.delta?.content ?? choice.message?.content ?? '',
+      errorMessage: null,
+    };
   } catch {
-    return '';
+    if (eventName === 'error') {
+      return {
+        delta: '',
+        errorMessage: jsonText.slice(0, 240) || 'Stream error from AI provider.',
+      };
+    }
+    return { delta: '', errorMessage: null };
   }
 }
 
@@ -28,6 +62,9 @@ export async function parseSseStream(
   const decoder = new TextDecoder();
   let buffer = '';
   let fullText = '';
+  let currentEvent = '';
+  let dataLines: string[] = [];
+  let finishedCleanly = false;
 
   const checkAbort = () => {
     if (signal?.aborted) {
@@ -35,51 +72,126 @@ export async function parseSseStream(
     }
   };
 
-  while (true) {
-    checkAbort();
-    const { done, value } = await reader.read();
-    checkAbort();
+  const onAbort = () => {
+    try {
+      const maybePromise = reader.cancel?.();
+      if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === 'function') {
+        void (maybePromise as Promise<unknown>).catch(() => {
+          // ignore cancel errors on abort
+        });
+      }
+    } catch {
+      // ignore cancel errors on abort
+    }
+  };
 
-    if (value) {
-      buffer += decoder.decode(value, { stream: true });
+  if (signal) {
+    if (signal.aborted) {
+      onAbort();
+      throw new NanoGptCancelledError();
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+  }
+
+  const dispatchEvent = (): boolean => {
+    const eventName = currentEvent;
+    const lines = dataLines;
+    currentEvent = '';
+    dataLines = [];
+
+    if (lines.length === 0) return false;
+    const payload = lines.join('\n').trim();
+    if (!payload) return false;
+    if (payload === '[DONE]') {
+      return true;
     }
 
-    const lines = buffer.split(/\r?\n/);
-    buffer = lines.pop() ?? '';
+    const { delta, errorMessage } = parseSseJsonPayload(payload, eventName);
+    if (errorMessage) {
+      throw new NanoGptError(errorMessage, null);
+    }
+    if (delta) {
+      fullText += delta;
+      onDelta(delta);
+    }
+    return false;
+  };
 
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line || line.startsWith(':')) continue;
-      if (!line.startsWith('data:')) continue;
+  const processLine = (rawLine: string): boolean => {
+    if (rawLine === '') {
+      return dispatchEvent();
+    }
+    if (rawLine.startsWith(':')) {
+      return false;
+    }
+    if (rawLine.startsWith('event:')) {
+      currentEvent = rawLine.slice('event:'.length).trim().toLowerCase();
+      return false;
+    }
+    if (rawLine.startsWith('data:')) {
+      const rawData = rawLine.slice('data:'.length);
+      const normalized = rawData.startsWith(' ') ? rawData.slice(1) : rawData;
+      dataLines.push(normalized);
+      return false;
+    }
+    return false;
+  };
 
-      const payload = line.slice('data:'.length).trim();
-      if (payload === '[DONE]') {
+  try {
+    while (true) {
+      checkAbort();
+      const { done, value } = await reader.read();
+      checkAbort();
+
+      if (value) {
+        buffer += decoder.decode(value, { stream: true });
+      }
+      if (done) {
+        buffer += decoder.decode();
+      }
+
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? '';
+
+      for (const rawLine of lines) {
+        if (processLine(rawLine)) {
+          finishedCleanly = true;
+          return fullText;
+        }
+      }
+
+      if (done) {
+        break;
+      }
+    }
+
+    if (buffer) {
+      if (processLine(buffer)) {
+        finishedCleanly = true;
         return fullText;
       }
-
-      const delta = extractDeltaContent(payload);
-      if (delta) {
-        fullText += delta;
-        onDelta(delta);
+    }
+    dispatchEvent();
+    finishedCleanly = true;
+    return fullText;
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+    if (!finishedCleanly || signal?.aborted) {
+      try {
+        const maybePromise = reader.cancel?.();
+        if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === 'function') {
+          void (maybePromise as Promise<unknown>).catch(() => {
+            // ignore
+          });
+        }
+      } catch {
+        // ignore
       }
     }
-
-    if (done) {
-      break;
+    try {
+      reader.releaseLock?.();
+    } catch {
+      // ignore
     }
   }
-
-  const trailing = buffer.trim();
-  if (trailing.startsWith('data:')) {
-    const payload = trailing.slice('data:'.length).trim();
-    if (payload && payload !== '[DONE]') {
-      const delta = extractDeltaContent(payload);
-      if (delta) {
-        fullText += delta;
-        onDelta(delta);
-      }
-    }
-  }
-
-  return fullText;
 }

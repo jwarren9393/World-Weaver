@@ -619,7 +619,7 @@ function buildPlacesCitiesPack() {
   const filePath = resolveSeedPath('places', 'cities15000.txt');
   if (!fs.existsSync(filePath)) {
     console.warn(`  [warn] Missing optional GeoNames file: ${filePath}`);
-    return { global: [], english: [], european: [], other: [] };
+    return null;
   }
 
   const text = fs.readFileSync(filePath, 'utf8');
@@ -675,10 +675,9 @@ function buildPlacesCitiesPack() {
 }
 
 function buildStreetsPack() {
-  const empty = { streets: [], stems: [], types: [] };
   if (!fs.existsSync(STREETS_DIR)) {
     console.warn(`  [warn] Missing optional streets directory: ${STREETS_DIR}`);
-    return empty;
+    return null;
   }
 
   const csvFiles = fs
@@ -687,7 +686,7 @@ function buildStreetsPack() {
     .sort((a, b) => enCompare(a, b));
   if (csvFiles.length === 0) {
     console.warn(`  [warn] No CSV files found in ${STREETS_DIR}`);
-    return empty;
+    return null;
   }
 
   const fullStreets = [];
@@ -783,7 +782,7 @@ function buildTerrainFeaturesPack() {
 
   if (!fs.existsSync(TERRAIN_DIR)) {
     console.warn(`  [warn] Missing optional terrain directory: ${TERRAIN_DIR}`);
-    return buckets;
+    return null;
   }
 
   const files = fs
@@ -793,7 +792,7 @@ function buildTerrainFeaturesPack() {
 
   if (files.length === 0) {
     console.warn(`  [warn] No GNIS .txt files found in ${TERRAIN_DIR}`);
-    return buckets;
+    return null;
   }
 
   for (const filename of files) {
@@ -868,6 +867,29 @@ function main() {
   const streetsEn = buildStreetsPack();
   const terrainFeatures = buildTerrainFeaturesPack();
 
+  const allowEmpty = process.argv.includes('--allow-empty');
+  const writeOptionalPack = (filename, data, emptyFallback) => {
+    const outPath = path.join(OUT_DIR, filename);
+    if (data === null) {
+      if (fs.existsSync(outPath) && !allowEmpty) {
+        console.log(`  [skip] Keeping existing ${filename} (optional source missing; pass --allow-empty to overwrite).`);
+        return { bytes: fs.statSync(outPath).size, summary: 'preserved existing', skipped: true };
+      }
+      if (!allowEmpty) {
+        console.log(`  [skip] Skipping ${filename} (optional source missing).`);
+        return { bytes: 0, summary: 'missing source', skipped: true };
+      }
+      return {
+        summary: summarizePackCounts(emptyFallback),
+        ...writeMinifiedJson(filename, emptyFallback),
+      };
+    }
+    return {
+      summary: summarizePackCounts(data),
+      ...writeMinifiedJson(filename, data),
+    };
+  };
+
   const outputs = [
     {
       label: 'ssa-vintage-en.json',
@@ -906,18 +928,31 @@ function main() {
     },
     {
       label: 'places-cities.json',
-      summary: summarizePackCounts(placesCities),
-      ...writeMinifiedJson('places-cities.json', placesCities),
+      ...writeOptionalPack('places-cities.json', placesCities, {
+        global: [],
+        english: [],
+        european: [],
+        other: [],
+      }),
     },
     {
       label: 'streets-en.json',
-      summary: summarizePackCounts(streetsEn),
-      ...writeMinifiedJson('streets-en.json', streetsEn),
+      ...writeOptionalPack('streets-en.json', streetsEn, {
+        streets: [],
+        stems: [],
+        types: [],
+      }),
     },
     {
       label: 'terrain-features.json',
-      summary: summarizePackCounts(terrainFeatures),
-      ...writeMinifiedJson('terrain-features.json', terrainFeatures),
+      ...writeOptionalPack('terrain-features.json', terrainFeatures, {
+        streams: [],
+        lakes: [],
+        peaks: [],
+        valleys: [],
+        coast: [],
+        woods: [],
+      }),
     },
   ];
 

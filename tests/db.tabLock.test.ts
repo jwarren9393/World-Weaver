@@ -60,9 +60,10 @@ describe('multi-tab lock protection', () => {
     if (first.acquired) {
       first.release();
     }
-    // Wait a microtask for holdPromise to unwind
-    await Promise.resolve();
+    // Wait for locks.request(...) to resolve and .finally() to broadcast lock-released
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
+    expect(held).toBe(false);
     expect(notified).toBe(true);
     if (!second.acquired) {
       second.close();

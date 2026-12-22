@@ -85,6 +85,7 @@ export type PushResult =
       etag: string;
       uploadedMedia: number;
       skippedMedia: number;
+      missingLocalMedia: number;
       exportedAt: number;
     }
   | {

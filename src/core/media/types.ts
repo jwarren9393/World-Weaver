@@ -12,7 +12,7 @@ export interface MediaRecordMeta {
 
 export interface ThumbnailResult extends MediaRecordMeta {
   kind: 'thumb';
-  mimeType: 'image/webp';
+  mimeType: string;
 }
 
 export interface PutMediaOptions {

@@ -17,6 +17,7 @@ export interface BackupManifest {
 export interface BackupMediaAdapter {
   get(opfsPath: string): Promise<Blob | null>;
   putAtPath(opfsPath: string, data: Blob | Uint8Array | ArrayBuffer): Promise<void>;
+  delete?(opfsPath: string): Promise<boolean>;
   list?(): Promise<string[]>;
 }
 
