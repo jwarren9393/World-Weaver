@@ -33,8 +33,10 @@ import {
   StampGlyphPaths,
 } from './stamps';
 import {
+  findVectorRegionAtPoint,
   type MapVectorData,
   type VectorLayerVisibility,
+  type VectorPoint,
 } from './vectorData';
 import {
   VectorOverlayLayer,
@@ -71,6 +73,8 @@ export interface AtlasCanvasProps {
   vectorVisibility?: VectorLayerVisibility;
   selectedVectorTarget?: SelectedVectorTarget | null;
   onSelectVectorTarget?: (target: SelectedVectorTarget | null) => void;
+  editingVectorRegionId?: string | null;
+  onUpdateVectorRegionPolygon?: (regionId: string, points: VectorPoint[]) => void;
   placingVectorPlace?: boolean;
   onPlaceVectorNode?: (xNorm: number, yNorm: number) => void;
   connectingFromNodeId?: string | null;
@@ -303,7 +307,7 @@ const CommittedStrokesLayer = React.memo(function CommittedStrokesLayer({
                 strokeWidth={Math.max(14, stroke.strokeWidth + 10)}
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                style={{ pointerEvents: isPolygon ? 'all' : 'stroke', cursor: 'pointer' }}
                 onPointerDown={(e) => {
                   e.stopPropagation();
                 }}
@@ -516,6 +520,8 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     vectorVisibility,
     selectedVectorTarget = null,
     onSelectVectorTarget,
+    editingVectorRegionId = null,
+    onUpdateVectorRegionPolygon,
     placingVectorPlace = false,
     onPlaceVectorNode,
     connectingFromNodeId = null,
@@ -637,6 +643,22 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
   const [committedDragOverride, setCommittedDragOverride] = useState<{
     strokeId: string;
     points: StrokePoint[];
+  } | null>(null);
+
+  // Unified Vector Region hover & vertex drag state
+  const [hoveredRegionId, setHoveredRegionId] = useState<string | null>(null);
+  const vectorVertexDragRef = useRef<{
+    regionId: string;
+    vertexIndex: number;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+    points: VectorPoint[];
+  } | null>(null);
+  const [vectorRegionDragOverride, setVectorRegionDragOverride] = useState<{
+    regionId: string;
+    points: VectorPoint[];
   } | null>(null);
 
   const mapWidth = map.width > 0 ? map.width : 1600;
@@ -1299,6 +1321,23 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       return;
     }
 
+    if (vectorVertexDragRef.current && vectorVertexDragRef.current.pointerId === e.pointerId) {
+      const drag = vectorVertexDragRef.current;
+      if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) <= 4) {
+        return;
+      }
+      drag.moved = true;
+      const norm = clientToNorm(e.clientX, e.clientY);
+      if (norm) {
+        const nextPts = drag.points.map((pt, i) =>
+          i === drag.vertexIndex ? ([norm.x, norm.y] as VectorPoint) : pt,
+        );
+        drag.points = nextPts;
+        setVectorRegionDragOverride({ regionId: drag.regionId, points: nextPts });
+      }
+      return;
+    }
+
     if (committedVertexDragRef.current && committedVertexDragRef.current.pointerId === e.pointerId) {
       const drag = committedVertexDragRef.current;
       if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) <= 4) {
@@ -1398,6 +1437,30 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
         draftCursorRef.current = norm;
         scheduleDraftDraw();
       }
+      return;
+    }
+
+    // Subtle region polygon hover highlight in Browse mode (never blocks panning)
+    if (
+      tool === 'select' &&
+      !placingVectorPlace &&
+      !connectingFromNodeId &&
+      vectorData &&
+      vectorVisibility?.enabled &&
+      vectorVisibility.borders
+    ) {
+      const norm = clientToNorm(e.clientX, e.clientY);
+      if (norm) {
+        const hit = findVectorRegionAtPoint(vectorData, norm.x, norm.y, {
+          zoomScale: viewportRef.current.scale,
+          showAllTiers: showAllZoomTiers,
+          selectedRegionId: selectedVectorTarget?.kind === 'region' ? selectedVectorTarget.id : null,
+        });
+        const nextId = hit?.id ?? null;
+        setHoveredRegionId((prev) => (prev === nextId ? prev : nextId));
+      }
+    } else if (hoveredRegionId !== null) {
+      setHoveredRegionId(null);
     }
   };
 
@@ -1459,6 +1522,16 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       return;
     }
 
+    if (vectorVertexDragRef.current && vectorVertexDragRef.current.pointerId === e.pointerId) {
+      const drag = vectorVertexDragRef.current;
+      vectorVertexDragRef.current = null;
+      setVectorRegionDragOverride(null);
+      if (drag.moved) {
+        onUpdateVectorRegionPolygon?.(drag.regionId, drag.points);
+      }
+      return;
+    }
+
     if (committedVertexDragRef.current && committedVertexDragRef.current.pointerId === e.pointerId) {
       const drag = committedVertexDragRef.current;
       committedVertexDragRef.current = null;
@@ -1502,6 +1575,28 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       const wasTap = !panAnchorRef.current.moved;
       panAnchorRef.current = null;
       if (wasTap && tool === 'select') {
+        if (
+          !connectingFromNodeId &&
+          vectorData &&
+          vectorVisibility?.enabled &&
+          vectorVisibility.borders
+        ) {
+          const norm = clientToNorm(e.clientX, e.clientY);
+          if (norm) {
+            const hitRegion = findVectorRegionAtPoint(vectorData, norm.x, norm.y, {
+              zoomScale: viewportRef.current.scale,
+              showAllTiers: showAllZoomTiers,
+              selectedRegionId:
+                selectedVectorTarget?.kind === 'region' ? selectedVectorTarget.id : null,
+            });
+            if (hitRegion) {
+              onSelectPin(null);
+              onSelectStroke(null);
+              onSelectVectorTarget?.({ kind: 'region', id: hitRegion.id });
+              return;
+            }
+          }
+        }
         onSelectPin(null);
         onSelectStroke(null);
         onSelectVectorTarget?.(null);
@@ -1596,6 +1691,9 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUpOrCancel}
       onPointerCancel={handlePointerUpOrCancel}
+      onPointerLeave={() => {
+        if (hoveredRegionId !== null) setHoveredRegionId(null);
+      }}
       onDoubleClick={handleDoubleClick}
       onContextMenu={handleContextMenu}
       style={{ touchAction: 'none' }}
@@ -1642,6 +1740,9 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
             interactive={tool === 'select' && !placingVectorPlace}
             entitiesById={entitiesById}
             selectedTarget={selectedVectorTarget}
+            hoveredRegionId={tool === 'select' && !placingVectorPlace ? hoveredRegionId : null}
+            editingRegionId={tool === 'select' ? editingVectorRegionId : null}
+            regionPolygonOverride={vectorRegionDragOverride}
             connectingFromNodeId={connectingFromNodeId}
             onSelectTarget={(target) => {
               if (target) {
@@ -1649,6 +1750,28 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
                 onSelectStroke(null);
               }
               onSelectVectorTarget?.(target);
+            }}
+            onStartRegionVertexDrag={(regionId, vertexIndex, e) => {
+              const targetRegion = vectorData.regions.find((r) => r.id === regionId);
+              if (!targetRegion?.polygon || targetRegion.polygon.length < 3) return;
+              try {
+                containerRef.current?.setPointerCapture(e.pointerId);
+              } catch {
+                // Ignore
+              }
+              vectorVertexDragRef.current = {
+                regionId,
+                vertexIndex,
+                pointerId: e.pointerId,
+                startX: e.clientX,
+                startY: e.clientY,
+                moved: false,
+                points: targetRegion.polygon.map((p) => [p[0], p[1]] as VectorPoint),
+              };
+              setVectorRegionDragOverride({
+                regionId,
+                points: targetRegion.polygon.map((p) => [p[0], p[1]] as VectorPoint),
+              });
             }}
           />
         )}

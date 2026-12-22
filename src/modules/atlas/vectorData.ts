@@ -549,10 +549,159 @@ export function removeVectorNode(
   };
 }
 
+export const REGION_COLOR_PALETTE: readonly string[] = [
+  '#9c3d3d', // crimson wax
+  '#2d5a7b', // coastal navy
+  '#3f6b4b', // forest sage
+  '#8c6239', // parchment umber
+  '#6a4b75', // royal plum
+  '#b07d2b', // ochre gold
+  '#4d6580', // slate blue
+  '#7c4d3e', // terracotta
+];
+
+export function getDefaultRegionColor(idOrSeed: string, fallbackIndex = 0): string {
+  if (!idOrSeed) {
+    return REGION_COLOR_PALETTE[Math.abs(fallbackIndex) % REGION_COLOR_PALETTE.length]!;
+  }
+  let hash = 0;
+  for (let i = 0; i < idOrSeed.length; i++) {
+    hash = (hash * 31 + idOrSeed.charCodeAt(i)) | 0;
+  }
+  return REGION_COLOR_PALETTE[Math.abs(hash) % REGION_COLOR_PALETTE.length]!;
+}
+
+export function createEmptyMapVectorData(
+  generatorKind: VectorGeneratorKind = 'terrain',
+): MapVectorData {
+  return {
+    version: 1,
+    generatorKind,
+    seed: 'custom',
+    regions: [],
+    features: [],
+    nodes: [],
+  };
+}
+
+export function computePolygonCentroid(poly: readonly VectorPoint[]): VectorPoint {
+  if (poly.length === 0) return [0.5, 0.5];
+  let sx = 0;
+  let sy = 0;
+  for (const [x, y] of poly) {
+    sx += x;
+    sy += y;
+  }
+  return [clamp01(sx / poly.length), clamp01(sy / poly.length)];
+}
+
+export function computePolygonArea(poly: readonly VectorPoint[]): number {
+  if (poly.length < 3) return 0;
+  let sum = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]!;
+    const b = poly[(i + 1) % poly.length]!;
+    sum += a[0] * b[1] - b[0] * a[1];
+  }
+  return Math.abs(sum) * 0.5;
+}
+
+export function pointInVectorPolygon(
+  x: number,
+  y: number,
+  poly: readonly VectorPoint[],
+): boolean {
+  if (poly.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i]![0];
+    const yi = poly[i]![1];
+    const xj = poly[j]![0];
+    const yj = poly[j]![1];
+    const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+export function findVectorRegionAtPoint(
+  data: MapVectorData,
+  xNorm: number,
+  yNorm: number,
+  options?: {
+    zoomScale?: number;
+    showAllTiers?: boolean;
+    selectedRegionId?: string | null;
+  },
+): VectorRegion | null {
+  const zoomScale = options?.zoomScale ?? 1;
+  const showAllTiers = options?.showAllTiers ?? true;
+  const selectedRegionId = options?.selectedRegionId ?? null;
+
+  let best: VectorRegion | null = null;
+  let bestArea = Infinity;
+
+  for (const region of data.regions) {
+    if (!region.polygon || region.polygon.length < 3) continue;
+    const isSelected = selectedRegionId === region.id;
+    if (!isSelected && !isVectorTierVisible(region.tier, zoomScale, showAllTiers)) continue;
+    if (!pointInVectorPolygon(xNorm, yNorm, region.polygon)) continue;
+    const area = computePolygonArea(region.polygon);
+    if (area < bestArea) {
+      bestArea = area;
+      best = region;
+    }
+  }
+  return best;
+}
+
+export function addVectorRegion(
+  data: MapVectorData,
+  input: {
+    id?: string;
+    name?: string;
+    kind?: VectorRegionKind;
+    polygon: readonly VectorPoint[];
+    color?: string;
+    tier?: VectorTier;
+    summary?: string;
+    entityId?: string | null;
+  },
+): { data: MapVectorData; region: VectorRegion } {
+  const sanitizedPoly: VectorPoint[] = input.polygon.map(([x, y]) => [clamp01(x), clamp01(y)]);
+  const [centerX, centerY] = computePolygonCentroid(sanitizedPoly);
+  const id = input.id?.trim() || makeLocalVectorId('vreg');
+  const defaultKind: VectorRegionKind = data.generatorKind === 'city' ? 'district' : 'province';
+  const region: VectorRegion = {
+    id,
+    name: input.name?.trim() || 'New Region',
+    kind: input.kind ?? defaultKind,
+    centerX,
+    centerY,
+    ...(sanitizedPoly.length >= 3 ? { polygon: sanitizedPoly } : {}),
+    color: input.color?.trim() || getDefaultRegionColor(id, data.regions.length),
+    tier: input.tier ?? 1,
+    ...(input.summary?.trim() ? { summary: input.summary.trim() } : {}),
+    ...(input.entityId !== undefined ? { entityId: input.entityId } : {}),
+  };
+  return {
+    data: {
+      ...data,
+      regions: [...data.regions, region],
+    },
+    region,
+  };
+}
+
 export function updateVectorRegion(
   data: MapVectorData,
   regionId: string,
-  patch: Partial<Pick<VectorRegion, 'name' | 'summary' | 'entityId' | 'tier' | 'color'>>,
+  patch: Partial<
+    Pick<
+      VectorRegion,
+      'name' | 'summary' | 'entityId' | 'tier' | 'color' | 'kind' | 'centerX' | 'centerY'
+    > & { polygon?: readonly VectorPoint[] }
+  >,
 ): MapVectorData {
   return {
     ...data,
@@ -562,10 +711,22 @@ export function updateVectorRegion(
         patch.name !== undefined ? patch.name.trim() || region.name : region.name;
       const nextSummary =
         patch.summary !== undefined ? patch.summary.trim() : region.summary;
+      const nextPoly = patch.polygon
+        ? patch.polygon.map(([x, y]) => [clamp01(x), clamp01(y)] as VectorPoint)
+        : region.polygon;
+      let nextCenterX = patch.centerX !== undefined ? clamp01(patch.centerX) : region.centerX;
+      let nextCenterY = patch.centerY !== undefined ? clamp01(patch.centerY) : region.centerY;
+      if (patch.polygon && nextPoly && nextPoly.length >= 3 && patch.centerX === undefined && patch.centerY === undefined) {
+        [nextCenterX, nextCenterY] = computePolygonCentroid(nextPoly);
+      }
+      const { polygon: _ignoredPolygon, ...restPatch } = patch;
       return {
         ...region,
-        ...patch,
+        ...restPatch,
         name: nextName,
+        centerX: nextCenterX,
+        centerY: nextCenterY,
+        ...(nextPoly && nextPoly.length >= 3 ? { polygon: nextPoly } : {}),
         ...(nextSummary ? { summary: nextSummary } : { summary: undefined }),
       };
     }),

@@ -1,7 +1,6 @@
 import {
   createMulberry32,
   getCachedStreetsEnPack,
-  getCachedTerrainFeaturesPack,
   hashSeedString,
   loadNameProfileCorpus,
   loadStreetsEnPack,
@@ -234,31 +233,6 @@ function makeCityNamePicker(rng: () => number, _profileId?: NameProfileId) {
     return fallback;
   };
 
-  const pickHighwayName = (isLoop: boolean, index: number): string => {
-    const terrain = getCachedTerrainFeaturesPack();
-    if (isLoop) {
-      const opts = ['Beltway Loop', 'Ring Expressway', 'Metro Loop Hwy', 'Outer Loop Pkwy'];
-      for (const o of opts) {
-        const claimed = claim(usedStreets, o);
-        if (claimed) return claimed;
-      }
-    }
-    const routeNum = 10 + ((Math.floor(rng() * 88) + index * 17) % 85);
-    const label = rng() < 0.55 ? `I-${routeNum}` : `Route ${routeNum}`;
-    const claimed = claim(usedStreets, label);
-    if (claimed) return claimed;
-
-    const streamHint = terrain?.streams?.[0]?.split(' ')[0];
-    if (streamHint) {
-      const alt = `${streamHint} Expressway`;
-      const claimedAlt = claim(usedStreets, alt);
-      if (claimedAlt) return claimedAlt;
-    }
-    const fallback = `Expressway ${index + 1}`;
-    usedStreets.add(fallback.toLowerCase());
-    return fallback;
-  };
-
   const pickLandmarkName = (
     kind: Extract<VectorNodeKind, 'station' | 'hospital' | 'dock' | 'plaza' | 'civic' | 'landmark'>,
     districtName?: string,
@@ -295,7 +269,6 @@ function makeCityNamePicker(rng: () => number, _profileId?: NameProfileId) {
   return {
     pickDistrictName,
     pickStreetName,
-    pickHighwayName,
     pickLandmarkName,
   };
 }
@@ -490,24 +463,9 @@ export function generateCityVectorData(
     return bestId;
   };
 
-  // 2. Smooth Highways (`kind: 'highway'`, `tier: 1`)
-  const features: VectorFeature[] = [];
-  for (let i = 0; i < layout.highwayPolylines.length; i++) {
-    const hw = layout.highwayPolylines[i]!;
-    if (hw.points.length < 2) continue;
-    const pts: VectorPoint[] = hw.points.map((p) => [round4(clamp01(p.x)), round4(clamp01(p.y))]);
-    features.push({
-      id: `vfeat-hw-${i + 1}`,
-      name: names.pickHighwayName(hw.isLoop || hw.isCShape, i),
-      kind: 'highway',
-      points: pts,
-      width: 5.2,
-      tier: 1,
-    });
-  }
-
-  // 3. Continuous Arterials (`kind: 'arterial'`, `tier: 2`)
+  // 2. Continuous Arterials (`kind: 'arterial'`, `tier: 2`)
   // Stitch 1-block grid segments into full continuous polylines (zero floating stubs).
+  const features: VectorFeature[] = [];
   const arterialSegs = layout.roads.filter((r) => r.kind === 'arterial' && !r.isBridge);
   const stitchedArterials = stitchSegmentsIntoPolylines(arterialSegs, 0.045, 90);
   let artLabelCounter = 0;

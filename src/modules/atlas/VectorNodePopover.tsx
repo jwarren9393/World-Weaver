@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   Feather,
+  Hexagon,
   Plus,
   Route,
   Trash2,
@@ -9,12 +10,14 @@ import {
 } from 'lucide-react';
 import type { EntityRecord } from '../entities';
 import { Button } from '../../shared';
-import type {
-  ConnectedRoadInfo,
-  VectorNode,
-  VectorNodeKind,
-  VectorRegion,
-  VectorTier,
+import {
+  getDefaultRegionColor,
+  REGION_COLOR_PALETTE,
+  type ConnectedRoadInfo,
+  type VectorNode,
+  type VectorNodeKind,
+  type VectorRegion,
+  type VectorTier,
 } from './vectorData';
 
 export interface VectorNodePopoverProps {
@@ -31,6 +34,11 @@ export interface VectorNodePopoverProps {
   onUpdateNodeMeta?: (
     patch: Partial<Pick<VectorNode, 'kind' | 'tier' | 'regionId'>>,
   ) => Promise<void>;
+  onUpdateRegionMeta?: (
+    patch: Partial<Pick<VectorRegion, 'color' | 'tier'>>,
+  ) => Promise<void>;
+  editingShape?: boolean;
+  onToggleEditShape?: () => void;
   onStartConnectRoad?: () => void;
   onCancelConnectRoad?: () => void;
   onRemoveRoad?: (roadId: string) => Promise<void>;
@@ -124,6 +132,9 @@ export function VectorNodePopover({
   onRename,
   onUpdateSummary,
   onUpdateNodeMeta,
+  onUpdateRegionMeta,
+  editingShape = false,
+  onToggleEditShape,
   onStartConnectRoad,
   onCancelConnectRoad,
   onRemoveRoad,
@@ -251,6 +262,19 @@ export function VectorNodePopover({
             {connectingRoadActive ? 'Cancel Road' : 'Connect Road'}
           </Button>
         )}
+
+        {region && region.polygon && region.polygon.length >= 3 && onToggleEditShape && (
+          <Button
+            type="button"
+            size="sm"
+            variant={editingShape ? 'primary' : 'secondary'}
+            onClick={onToggleEditShape}
+            title="Drag corner handles on the map to reshape this region"
+          >
+            <Hexagon className="h-3.5 w-3.5" />
+            {editingShape ? 'Done Shaping' : 'Edit Shape'}
+          </Button>
+        )}
       </div>
 
       <div className="space-y-3 overflow-y-auto p-3.5 text-xs">
@@ -357,6 +381,55 @@ export function VectorNodePopover({
           </div>
         )}
 
+        {/* Region Color & LOD Tier */}
+        {region && onUpdateRegionMeta && (
+          <div className="space-y-2.5">
+            <div>
+              <label className="mb-1 block font-medium text-[var(--ww-text-muted)]">
+                Border &amp; Tint Color
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {REGION_COLOR_PALETTE.map((hex) => {
+                  const activeColor = region.color ?? getDefaultRegionColor(region.id);
+                  const isActive = activeColor.toLowerCase() === hex.toLowerCase();
+                  return (
+                    <button
+                      key={hex}
+                      type="button"
+                      aria-label={`Region color ${hex}`}
+                      onClick={() => void onUpdateRegionMeta({ color: hex })}
+                      style={{ backgroundColor: hex }}
+                      className={`h-5 w-5 rounded-full border transition-transform cursor-pointer ${
+                        isActive
+                          ? 'scale-110 border-[var(--ww-text)] ring-2 ring-[var(--ww-accent)]/40'
+                          : 'border-black/15 hover:scale-105'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block font-medium text-[var(--ww-text-muted)]">
+                LOD Tier
+              </label>
+              <select
+                value={region.tier}
+                onChange={(e) =>
+                  void onUpdateRegionMeta({
+                    tier: Number(e.target.value) as VectorTier,
+                  })
+                }
+                className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+              >
+                <option value={1}>Tier 1 (World)</option>
+                <option value={2}>Tier 2 (Region)</option>
+                <option value={3}>Tier 3 (Local)</option>
+              </select>
+            </div>
+          </div>
+        )}
+
         {/* Link Existing Wiki Entry */}
         <div>
           <label className="mb-1 block font-medium text-[var(--ww-text-muted)]">
@@ -419,10 +492,12 @@ export function VectorNodePopover({
             size="sm"
             variant="ghost"
             onClick={() => void onDelete()}
-            title="Hide / Delete this generated place"
+            title={region ? 'Delete this region (Undoable)' : 'Hide / Delete this generated place'}
           >
             <Trash2 className="h-3.5 w-3.5 text-[var(--ww-danger)]" />
-            <span className="text-[var(--ww-danger)]">Remove</span>
+            <span className="text-[var(--ww-danger)]">
+              {region ? 'Delete Region' : 'Remove'}
+            </span>
           </Button>
         </div>
       </div>

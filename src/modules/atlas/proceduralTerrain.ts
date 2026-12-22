@@ -1855,6 +1855,7 @@ export function parseProceduralMapRecipe(raw: string): ProceduralMapRecipe | nul
     const kind = parsed['generatorKind'];
 
     if (kind === 'city') {
+      const rawHighway = sliders['highways'];
       return {
         version: 1,
         generatorKind: 'city',
@@ -1867,7 +1868,9 @@ export function parseProceduralMapRecipe(raw: string): ProceduralMapRecipe | nul
           gridRegularity: clamp(Number(sliders['gridRegularity'] ?? 72), 0, 100),
           waterfront: clamp(Number(sliders['waterfront'] ?? 50), 0, 100),
           greenSpace: clamp(Number(sliders['greenSpace'] ?? 38), 0, 100),
-          highways: clamp(Number(sliders['highways'] ?? 55), 0, 100),
+          ...(rawHighway !== undefined && Number.isFinite(Number(rawHighway))
+            ? { highways: clamp(Number(rawHighway), 0, 100) }
+            : {}),
         },
       };
     }

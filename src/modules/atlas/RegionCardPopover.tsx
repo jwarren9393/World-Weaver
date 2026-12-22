@@ -10,6 +10,7 @@ import {
   type ZoomTier,
 } from './atlasMetadata';
 import type { MapStrokeRecord } from './types';
+import { REGION_COLOR_PALETTE } from './vectorData';
 
 export interface RegionCardPopoverProps {
   stroke: MapStrokeRecord;
@@ -18,6 +19,7 @@ export interface RegionCardPopoverProps {
   onClose: () => void;
   onSaveLabel: (strokeId: string, label: string) => Promise<void>;
   onUpdateMeta: (strokeId: string, patch: StrokeOverlayMeta) => Promise<void>;
+  onUpdateColor?: (strokeId: string, color: string) => Promise<void>;
   onDelete: (strokeId: string) => Promise<void>;
   onOpenEntity: (entityId: string) => void;
   onDropIn: (stroke: MapStrokeRecord, entity: EntityRecord | null) => void;
@@ -30,6 +32,7 @@ export function RegionCardPopover({
   onClose,
   onSaveLabel,
   onUpdateMeta,
+  onUpdateColor,
   onDelete,
   onOpenEntity,
   onDropIn,
@@ -85,9 +88,14 @@ export function RegionCardPopover({
             className="h-3 w-3 shrink-0 rounded-sm border border-black/15"
             style={{ backgroundColor: stroke.color }}
           />
-          <span className="truncate font-literary text-sm font-semibold">
-            {resolvedEntity ? resolvedEntity.name : stroke.label || 'Region'}
-          </span>
+          <div className="min-w-0">
+            <span className="block truncate font-literary text-sm font-semibold">
+              {resolvedEntity ? resolvedEntity.name : stroke.label || 'Region'}
+            </span>
+            <span className="block text-[10px] text-[var(--ww-text-muted)]">
+              Legacy Region Polygon
+            </span>
+          </div>
         </div>
         <button
           type="button"
@@ -149,6 +157,33 @@ export function RegionCardPopover({
             className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2.5 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
           />
         </div>
+
+        {onUpdateColor && (
+          <div>
+            <label className="mb-1 block font-medium text-[var(--ww-text-muted)]">
+              Border &amp; Tint Color
+            </label>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {REGION_COLOR_PALETTE.map((hex) => {
+                const isActive = stroke.color.toLowerCase() === hex.toLowerCase();
+                return (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-label={`Region color ${hex}`}
+                    onClick={() => void onUpdateColor(stroke.id, hex)}
+                    style={{ backgroundColor: hex }}
+                    className={`h-5 w-5 rounded-full border transition-transform cursor-pointer ${
+                      isActive
+                        ? 'scale-110 border-[var(--ww-text)] ring-2 ring-[var(--ww-accent)]/40'
+                        : 'border-black/15 hover:scale-105'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div>
           <label className="mb-1 block font-medium text-[var(--ww-text-muted)]">

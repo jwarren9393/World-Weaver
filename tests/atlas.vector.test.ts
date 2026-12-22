@@ -45,7 +45,7 @@ import {
   createDefaultTerrainRecipe,
   generateTerrainField,
 } from '../src/modules/atlas/proceduralTerrain';
-import { createMap, deleteMap } from '../src/modules/atlas/repository';
+import { createMap, createMapLayer, createMapStroke, deleteMap, listMapStrokes } from '../src/modules/atlas/repository';
 import { generateTerrainVectorData } from '../src/modules/atlas/terrainVectorGen';
 import { generateCityVectorData } from '../src/modules/atlas/cityVectorGen';
 import {
@@ -54,16 +54,22 @@ import {
 } from '../src/modules/atlas/proceduralCity';
 import {
   addVectorNode,
+  addVectorRegion,
   connectVectorNodesWithRoad,
+  createEmptyMapVectorData,
   deleteMapVectorData,
+  findVectorRegionAtPoint,
   getMaxVisibleVectorTier,
   isVectorTierVisible,
   listRoadsForNode,
   loadMapVectorData,
   MAP_VECTOR_DATA_KV_PREFIX,
   parseMapVectorData,
+  pointInVectorPolygon,
+  REGION_COLOR_PALETTE,
   removeVectorFeature,
   removeVectorNode,
+  removeVectorRegion,
   saveMapVectorData,
   updateVectorNode,
   updateVectorRegion,
@@ -468,8 +474,8 @@ describe('atlas interactive vector overlay (Slice 1)', () => {
       expect(node.y).toBeLessThanOrEqual(1);
     }
 
-    // Highways, arterials, streets, and bridges present with in-bounds points
-    expect(vecA.features.some((f) => f.kind === 'highway')).toBe(true);
+    // Arterials, streets, and bridges present with in-bounds points (zero highways in v0.10.3)
+    expect(vecA.features.some((f) => f.kind === 'highway')).toBe(false);
     expect(vecA.features.some((f) => f.kind === 'arterial')).toBe(true);
     expect(vecA.features.some((f) => f.kind === 'bridge')).toBe(true);
     for (const feat of vecA.features) {
@@ -586,7 +592,7 @@ describe('atlas interactive vector overlay (Slice 1)', () => {
     }
   });
 
-  it('emits every City Grid highway polyline 1:1 and stitches continuous arterials/streets without tiny stubs', () => {
+  it('emits zero City Grid highways and stitches continuous arterials/streets without tiny stubs', () => {
     for (const tpl of ['grid-metro', 'river-city', 'coastal-city'] as const) {
       const recipe = createDefaultCityRecipe({
         seed: `cont-roads-${tpl}`,
@@ -596,18 +602,14 @@ describe('atlas interactive vector overlay (Slice 1)', () => {
           gridRegularity: 68,
           waterfront: 50,
           greenSpace: 30,
-          highways: 80,
         },
       });
       const layout = generateCityLayout(recipe);
       const vec = generateCityVectorData(layout, recipe);
 
-      // Every highway polyline rendered in Studio preview MUST be emitted into MapVectorData.features
-      const hwFeatures = vec.features.filter((f) => f.kind === 'highway');
-      expect(hwFeatures.length).toBe(layout.highwayPolylines.length);
-      for (let i = 0; i < layout.highwayPolylines.length; i++) {
-        expect(hwFeatures[i]!.points.length).toBe(layout.highwayPolylines[i]!.points.length);
-      }
+      // Highways were removed in v0.10.3
+      expect(layout.highwayPolylines).toHaveLength(0);
+      expect(vec.features.filter((f) => f.kind === 'highway')).toHaveLength(0);
 
       // Arterials and streets must be stitched continuous polylines (no tiny isolated stubs)
       const calcLen = (pts: ReadonlyArray<readonly [number, number]>) => {
@@ -631,5 +633,104 @@ describe('atlas interactive vector overlay (Slice 1)', () => {
         expect(calcLen(st.points)).toBeGreaterThanOrEqual(0.039);
       }
     }
+  });
+
+  it('supports unified region polygon CRUD, hit-testing, undo snapshot restore, and legacy map_strokes polygons', async () => {
+    const base = createEmptyMapVectorData('terrain');
+    const outerAdded = addVectorRegion(base, {
+      id: 'reg-outer',
+      name: 'Marin Duchy',
+      kind: 'realm',
+      polygon: [
+        [0.1, 0.1],
+        [0.9, 0.1],
+        [0.9, 0.9],
+        [0.1, 0.9],
+      ],
+      tier: 1,
+    });
+    const innerAdded = addVectorRegion(outerAdded.data, {
+      id: 'reg-inner',
+      name: 'Midtown Quarter',
+      kind: 'province',
+      polygon: [
+        [0.35, 0.35],
+        [0.65, 0.35],
+        [0.65, 0.65],
+        [0.35, 0.65],
+      ],
+      color: REGION_COLOR_PALETTE[1],
+      tier: 2,
+    });
+
+    // Point-in-polygon hit testing selects smallest nested region and respects LOD tiers
+    expect(pointInVectorPolygon(0.5, 0.5, innerAdded.region.polygon!)).toBe(true);
+    expect(pointInVectorPolygon(0.02, 0.02, outerAdded.region.polygon!)).toBe(false);
+    expect(findVectorRegionAtPoint(innerAdded.data, 0.5, 0.5, { zoomScale: 1.2 })?.id).toBe('reg-inner');
+    expect(findVectorRegionAtPoint(innerAdded.data, 0.5, 0.5, { zoomScale: 0.6, showAllTiers: false })?.id).toBe('reg-outer');
+    expect(findVectorRegionAtPoint(innerAdded.data, 0.2, 0.2, { zoomScale: 1.2 })?.id).toBe('reg-outer');
+    expect(findVectorRegionAtPoint(innerAdded.data, 0.05, 0.05, { zoomScale: 1.2 })).toBeNull();
+
+    // Update name, summary, color, and reshape polygon (auto-recomputes centroid)
+    const reshaped = updateVectorRegion(innerAdded.data, 'reg-inner', {
+      name: 'Old Quarter',
+      summary: 'Cobblestone merchant ward.',
+      color: REGION_COLOR_PALETTE[4],
+      polygon: [
+        [0.4, 0.4],
+        [0.8, 0.4],
+        [0.8, 0.8],
+        [0.4, 0.8],
+      ],
+    });
+    const updatedInner = reshaped.regions.find((r) => r.id === 'reg-inner')!;
+    expect(updatedInner.name).toBe('Old Quarter');
+    expect(updatedInner.summary).toBe('Cobblestone merchant ward.');
+    expect(updatedInner.color).toBe(REGION_COLOR_PALETTE[4]);
+    expect(updatedInner.centerX).toBeCloseTo(0.6, 4);
+    expect(updatedInner.centerY).toBeCloseTo(0.6, 4);
+
+    // Delete & Undo snapshot restore
+    const snapshot = reshaped;
+    const afterDelete = removeVectorRegion(reshaped, 'reg-inner');
+    expect(afterDelete.regions.some((r) => r.id === 'reg-inner')).toBe(false);
+    expect(snapshot.regions.some((r) => r.id === 'reg-inner')).toBe(true);
+
+    // Legacy SQLite map_strokes polygon remains readable alongside MapVectorData
+    const map = await createMap({
+      worldId: WORLD_ID,
+      title: 'Legacy Poly Map',
+      width: 1600,
+      height: 1000,
+    });
+    const layer = await createMapLayer({
+      mapId: map.id,
+      name: 'Borders',
+      kind: 'borders',
+      visibleDefault: true,
+    });
+    const now = Date.now();
+    memDb
+      .prepare('INSERT INTO timeline_branches (id, world_id, name, status, created_at) VALUES (?, ?, ?, ?, ?);')
+      .run('branch-main', WORLD_ID, 'Main Canon', 'active', now);
+    await createMapStroke({
+      mapId: map.id,
+      layerId: layer.id,
+      branchId: 'branch-main',
+      tool: 'polygon',
+      color: '#9c3d3d',
+      strokeWidth: 3,
+      fillOpacity: 0.2,
+      label: 'Legacy Realm',
+      points: [
+        { x: 0.1, y: 0.1 },
+        { x: 0.4, y: 0.1 },
+        { x: 0.4, y: 0.4 },
+      ],
+    });
+    const strokes = await listMapStrokes(map.id, 'branch-main');
+    expect(strokes.length).toBe(1);
+    expect(strokes[0]?.tool).toBe('polygon');
+    expect(strokes[0]?.label).toBe('Legacy Realm');
   });
 });

@@ -91,7 +91,9 @@ import { VectorNodePopover } from './VectorNodePopover';
 import type { SelectedVectorTarget } from './VectorOverlayLayer';
 import {
   addVectorNode,
+  addVectorRegion,
   connectVectorNodesWithRoad,
+  createEmptyMapVectorData,
   DEFAULT_VECTOR_LAYER_VISIBILITY,
   deleteMapVectorData,
   listRoadsForNode,
@@ -105,6 +107,8 @@ import {
   type MapVectorData,
   type VectorLayerVisibility,
   type VectorNode,
+  type VectorPoint,
+  type VectorRegion,
 } from './vectorData';
 import {
   createMap,
@@ -177,6 +181,7 @@ export function AtlasPage(): React.JSX.Element {
     ...DEFAULT_VECTOR_LAYER_VISIBILITY,
   }));
   const [selectedVectorTarget, setSelectedVectorTarget] = useState<SelectedVectorTarget | null>(null);
+  const [editingVectorRegionId, setEditingVectorRegionId] = useState<string | null>(null);
   const [placingVectorPlace, setPlacingVectorPlace] = useState(false);
   const [connectingRoadFromId, setConnectingRoadFromId] = useState<string | null>(null);
   const [vectorUndoStack, setVectorUndoStack] = useState<MapVectorData[]>([]);
@@ -294,6 +299,7 @@ export function AtlasPage(): React.JSX.Element {
       setSelectedPinId(focusPinId ?? null);
       setSelectedStrokeId(null);
       setSelectedVectorTarget(null);
+      setEditingVectorRegionId(null);
       setPlacingVectorPlace(false);
       setConnectingRoadFromId(null);
       setVectorUndoStack([]);
@@ -366,6 +372,7 @@ export function AtlasPage(): React.JSX.Element {
       setActiveMapTerrainRecipe(savedRecipe);
       setVectorData(savedVector);
       setSelectedVectorTarget(null);
+      setEditingVectorRegionId(null);
       setPlacingVectorPlace(false);
       setConnectingRoadFromId(null);
       setVectorUndoStack([]);
@@ -490,11 +497,23 @@ export function AtlasPage(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [placingVectorPlace, connectingRoadFromId]);
 
+  // Clear Edit Shape handles whenever selection moves off that region or leaving Browse mode
+  useEffect(() => {
+    if (!editingVectorRegionId) return;
+    if (
+      tool !== 'select' ||
+      selectedVectorTarget?.kind !== 'region' ||
+      selectedVectorTarget.id !== editingVectorRegionId
+    ) {
+      setEditingVectorRegionId(null);
+    }
+  }, [editingVectorRegionId, tool, selectedVectorTarget]);
+
   const persistVectorData = useCallback(
     async (next: MapVectorData, recordUndo?: { toastMessage?: string }) => {
       if (!activeMap) return;
-      if (recordUndo && vectorData) {
-        const snapshot = vectorData;
+      if (recordUndo) {
+        const snapshot = vectorData ?? createEmptyMapVectorData(next.generatorKind);
         setVectorUndoStack((prev) => [...prev.slice(-19), snapshot]);
         setUndoHistory((prev) => [
           ...prev,
@@ -654,6 +673,24 @@ export function AtlasPage(): React.JSX.Element {
       await persistVectorData(next, {});
     },
     [vectorData, selectedVectorTarget, persistVectorData],
+  );
+
+  const handleUpdateVectorRegionMeta = useCallback(
+    async (patch: Partial<Pick<VectorRegion, 'color' | 'tier'>>) => {
+      if (!vectorData || selectedVectorTarget?.kind !== 'region') return;
+      const next = updateVectorRegion(vectorData, selectedVectorTarget.id, patch);
+      await persistVectorData(next, {});
+    },
+    [vectorData, selectedVectorTarget, persistVectorData],
+  );
+
+  const handleUpdateVectorRegionPolygon = useCallback(
+    async (regionId: string, points: VectorPoint[]) => {
+      if (!vectorData) return;
+      const next = updateVectorRegion(vectorData, regionId, { polygon: points });
+      await persistVectorData(next, { toastMessage: 'Reshaped region' });
+    },
+    [vectorData, persistVectorData],
   );
 
   const handleRemoveVectorRoad = useCallback(
@@ -836,6 +873,31 @@ export function AtlasPage(): React.JSX.Element {
   const handleCommitStroke = useCallback(
     async (strokeTool: StrokeTool, points: StrokePoint[]) => {
       if (!activeMap || !activeBranch) return;
+
+      // Dock Region tool saves directly into unified MapVectorData regions
+      if (strokeTool === 'polygon') {
+        const base = vectorData ?? createEmptyMapVectorData(
+          activeMapTerrainRecipe && getRecipeGeneratorKind(activeMapTerrainRecipe) === 'city'
+            ? 'city'
+            : 'terrain',
+        );
+        const { data: next, region } = addVectorRegion(base, {
+          name: 'New Region',
+          polygon: points.map((p) => [p.x, p.y] as VectorPoint),
+          color: strokeColor,
+          tier: 1,
+        });
+        setVectorVisibility((prev) =>
+          prev.enabled && prev.borders ? prev : { ...prev, enabled: true, borders: true },
+        );
+        setSelectedPinId(null);
+        setSelectedStrokeId(null);
+        setTool('select');
+        setSelectedVectorTarget({ kind: 'region', id: region.id });
+        await persistVectorData(next, { toastMessage: `Added ${region.name}` });
+        return;
+      }
+
       const layer = await ensureLayerForTool(strokeTool);
       if (!layer) return;
 
@@ -846,13 +908,22 @@ export function AtlasPage(): React.JSX.Element {
         tool: strokeTool,
         color: strokeColor,
         strokeWidth,
-        fillOpacity: strokeTool === 'polygon' ? fillOpacity : 0,
+        fillOpacity: 0,
         points,
       });
       setStrokes((prev) => [...prev, created]);
       setUndoHistory((prev) => [...prev, { kind: 'stroke', id: created.id }]);
     },
-    [activeMap, activeBranch, ensureLayerForTool, strokeColor, strokeWidth, fillOpacity],
+    [
+      activeMap,
+      activeBranch,
+      activeMapTerrainRecipe,
+      vectorData,
+      persistVectorData,
+      ensureLayerForTool,
+      strokeColor,
+      strokeWidth,
+    ],
   );
 
   const handleEraseStroke = useCallback(
@@ -1884,6 +1955,10 @@ export function AtlasPage(): React.JSX.Element {
           vectorVisibility={vectorVisibility}
           selectedVectorTarget={selectedVectorTarget}
           onSelectVectorTarget={(target) => void handleSelectVectorTarget(target)}
+          editingVectorRegionId={editingVectorRegionId}
+          onUpdateVectorRegionPolygon={(regionId, pts) =>
+            void handleUpdateVectorRegionPolygon(regionId, pts)
+          }
           placingVectorPlace={placingVectorPlace}
           onPlaceVectorNode={(xNorm, yNorm) => void handlePlaceVectorNode(xNorm, yNorm)}
           connectingFromNodeId={connectingRoadFromId}
@@ -2004,6 +2079,18 @@ export function AtlasPage(): React.JSX.Element {
             onRename={handleRenameVectorTarget}
             onUpdateSummary={handleUpdateVectorTargetSummary}
             onUpdateNodeMeta={handleUpdateVectorNodeMeta}
+            onUpdateRegionMeta={handleUpdateVectorRegionMeta}
+            editingShape={Boolean(
+              selectedVectorRegion && editingVectorRegionId === selectedVectorRegion.id,
+            )}
+            onToggleEditShape={
+              selectedVectorRegion
+                ? () =>
+                    setEditingVectorRegionId((prev) =>
+                      prev === selectedVectorRegion.id ? null : selectedVectorRegion.id,
+                    )
+                : undefined
+            }
             onStartConnectRoad={() => {
               if (selectedVectorNode) {
                 setPlacingVectorPlace(false);
@@ -2051,6 +2138,7 @@ export function AtlasPage(): React.JSX.Element {
               onClose={() => setSelectedStrokeId(null)}
               onSaveLabel={handleSaveStrokeLabelById}
               onUpdateMeta={handleUpdateStrokeMeta}
+              onUpdateColor={handleUpdateStrokeColor}
               onDelete={handleDeleteStrokeById}
               onOpenEntity={(entityId) => navigate(`/wiki?entity=${entityId}`)}
               onDropIn={(_stroke, entity) => {

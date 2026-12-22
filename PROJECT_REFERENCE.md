@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-21 · **Version:** 0.10.2 · **Active Phase:** Atlas Rework Phase 1 (`AllMapsView.tsx` default `/atlas` hub, `mapHub.ts` summary/hierarchy/filter/route helpers, branch-scoped `listPinCountsByMapForWorld()`, decluttered map header with `← All Maps` + clickable breadcrumbs + `Studio` / `Layers` / `AI Render`, fixed duplicate JSX in `Layers` popover, compact `Vector` / `Add Place` quick strip, return to All Maps hub on active map delete; zero SQLite schema v3 migration) · **Tests:** 193 passing (39 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
+**Last updated:** 2026-12-21 · **Version:** 0.10.3 · **Active Phase:** Atlas Rework Phase 2 (Unified visual **Regions** with borders & translucent tints visible by default, deterministic `REGION_COLOR_PALETTE` fallback, `Browse` polygon click hit-testing & hover highlight via `findVectorRegionAtPoint`, unified `VectorNodePopover` editing with color picker / LOD tier / **Edit Shape** draggable corner handles / **Delete Region** wired to 20-step Undo toast, dock **Region** tool saves directly to `map_vector_data:<mapId>`, legacy `map_strokes` polygons preserved with filled hit-testing & color picker; **City Grid Highways / Beltway** cleanly removed from `proceduralCity.ts`, `cityVectorGen.ts`, and `TerrainStudioModal.tsx` while keeping `CityRecipe.highways` optional on load; zero SQLite schema v3 migration) · **Tests:** 192 passing (39 Vitest files) · **Build:** `tsc --noEmit && vite build` passing
 
 ---
 

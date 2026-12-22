@@ -81,7 +81,6 @@ import {
   getDefaultScaleForCityTemplate,
   renderCityToCanvas,
   type CityRecipe,
-  type CitySliders,
   type CityStyleId,
   type CityTemplateId,
 } from './proceduralCity';
@@ -186,7 +185,7 @@ const SLIDER_DEFS: ReadonlyArray<{
 ];
 
 const CITY_SLIDER_DEFS: ReadonlyArray<{
-  key: keyof CitySliders;
+  key: 'density' | 'gridRegularity' | 'waterfront' | 'greenSpace';
   label: string;
   low: string;
   high: string;
@@ -195,7 +194,6 @@ const CITY_SLIDER_DEFS: ReadonlyArray<{
   { key: 'gridRegularity', label: 'Grid Regularity', low: 'Organic', high: 'Strict' },
   { key: 'waterfront', label: 'Waterfront', low: 'Narrow', high: 'Prominent' },
   { key: 'greenSpace', label: 'Green Space', low: 'Minimal', high: 'Parks' },
-  { key: 'highways', label: 'Highways', low: 'Few', high: 'Arterials' },
 ];
 
 const SECTOR_SLIDER_DEFS: ReadonlyArray<{
@@ -578,7 +576,6 @@ export function TerrainStudioModal({
         cityRecipe.sliders.gridRegularity,
         cityRecipe.sliders.waterfront,
         cityRecipe.sliders.greenSpace,
-        cityRecipe.sliders.highways,
       ].join('|');
     } else if (generatorKind === 'sector') {
       renderKey = [
@@ -2058,7 +2055,7 @@ export function TerrainStudioModal({
                         Include Vector Districts, Streets &amp; Landmarks
                       </span>
                       <span className="mt-0.5 block text-[10px] leading-snug text-[var(--ww-text-muted)]">
-                        Saves a clean backdrop image with live zoom-crisp highways, bridges, named streets, districts &amp; clickable landmarks.
+                        Saves a clean backdrop image with live zoom-crisp arterials, bridges, named streets, districts &amp; clickable landmarks.
                       </span>
                     </span>
                   </label>

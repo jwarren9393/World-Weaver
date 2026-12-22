@@ -187,13 +187,14 @@ describe('Procedural Modern City & Sci-Fi Star-Sector Generators', () => {
               gridRegularity: 60,
               waterfront: 60,
               greenSpace: 40,
-              highways: 65,
             },
           }),
         );
 
         expect(layout.roads.length).toBeGreaterThan(20);
         expect(layout.roads.length).toBeLessThan(2500);
+        expect(layout.roads.filter((r) => r.kind === 'highway')).toHaveLength(0);
+        expect(layout.highwayPolylines).toHaveLength(0);
         expect(layout.blocks.length).toBeGreaterThan(10);
         expect(layout.blocks.length).toBeLessThan(1200);
         expect(layout.bridges.length).toBeLessThanOrEqual(layout.roads.length);
@@ -232,7 +233,6 @@ describe('Procedural Modern City & Sci-Fi Star-Sector Generators', () => {
               gridRegularity: 65,
               waterfront: 0,
               greenSpace: 35,
-              highways: 60,
             },
           }),
         );
@@ -242,98 +242,30 @@ describe('Procedural Modern City & Sci-Fi Star-Sector Generators', () => {
       }
     });
 
-    it('keeps highway segments out of open ocean water in coastal-city and respects highways slider', () => {
-      const noHw = generateCityLayout(
-        createDefaultCityRecipe({
-          seed: 'coast-no-hw',
-          template: 'coastal-city',
-          sliders: {
-            density: 60,
-            gridRegularity: 55,
-            waterfront: 85,
-            greenSpace: 30,
-            highways: 0,
-          },
-        }),
-      );
-      expect(noHw.roads.filter((r) => r.kind === 'highway')).toHaveLength(0);
-
-      for (const seed of ['coast-1', 'coast-2', 'coast-3', 'coast-4']) {
+    it('generates clean highway-free City Grid layouts and ignores legacy highways slider on load', () => {
+      for (const tpl of CITY_TEMPLATES) {
         const layout = generateCityLayout(
           createDefaultCityRecipe({
-            seed,
-            template: 'coastal-city',
+            seed: `legacy-hw-${tpl.id}`,
+            template: tpl.id,
             sliders: {
-              density: 60,
-              gridRegularity: 50,
-              waterfront: 85,
-              greenSpace: 35,
+              density: 15,
+              gridRegularity: 60,
+              waterfront: 65,
+              greenSpace: 30,
               highways: 95,
             },
           }),
         );
-        const hwSegs = layout.roads.filter((r) => r.kind === 'highway');
-        expect(hwSegs.length).toBeGreaterThan(0);
-        for (const s of hwSegs) {
-          const mx = (s.x0 + s.x1) * 0.5;
-          const my = (s.y0 + s.y1) * 0.5;
-          expect(isInOpenOcean(mx, my, layout)).toBe(false);
-        }
-      }
-    });
 
-    it('produces zero dangling mid-map highway dead ends and preserves sparse arterials at low density', () => {
-      const isOnEdge = (p: CityPoint) =>
-        p.x <= 0.015 || p.x >= 0.985 || p.y <= 0.015 || p.y >= 0.985;
-
-      const distPtToPolyline = (p: CityPoint, pts: CityPoint[]): number => {
-        let best = Infinity;
-        for (let i = 0; i < pts.length - 1; i++) {
-          best = Math.min(best, distToSeg(p.x, p.y, pts[i]!, pts[i + 1]!));
-        }
-        return best;
-      };
-
-      for (const tpl of CITY_TEMPLATES) {
-        const layout = generateCityLayout(
-          createDefaultCityRecipe({
-            seed: `hw-junction-${tpl.id}`,
-            template: tpl.id,
-            sliders: {
-              density: 10,
-              gridRegularity: 60,
-              waterfront: 65,
-              greenSpace: 30,
-              highways: 85,
-            },
-          }),
-        );
-
-        // Low density still keeps sparse arterials so map is never just a floating highway
+        expect(layout.highwayPolylines).toHaveLength(0);
+        expect(layout.roads.filter((r) => r.kind === 'highway')).toHaveLength(0);
+        // Low density still keeps sparse arterials so map is never empty
         expect(layout.roads.filter((r) => r.kind === 'arterial').length).toBeGreaterThanOrEqual(2);
-
-        // Every highway endpoint must be a closed loop, touch a map edge, OR snap to another highway
-        for (let i = 0; i < layout.highwayPolylines.length; i++) {
-          const hw = layout.highwayPolylines[i]!;
-          expect(hw.points.length).toBeGreaterThanOrEqual(2);
-          if (hw.isLoop) {
-            const first = hw.points[0]!;
-            const last = hw.points[hw.points.length - 1]!;
-            expect(Math.hypot(first.x - last.x, first.y - last.y)).toBeLessThan(0.01);
-            continue;
-          }
-          for (const end of [hw.points[0]!, hw.points[hw.points.length - 1]!]) {
-            const onEdge = isOnEdge(end);
-            const onOtherHw = layout.highwayPolylines.some(
-              (other, j) => j !== i && distPtToPolyline(end, other.points) < 0.02,
-            );
-            expect(onEdge || onOtherHw, `${tpl.id}:${hw.id} has dangling endpoint (${end.x}, ${end.y})`).toBe(true);
-          }
-        }
       }
     });
 
-    it('holds determinism and finite bounds across all 4 templates x 3 styles', () => {
+    it('holds determinism, zero highways, and finite bounds across all 4 templates x 3 styles', () => {
       for (const tpl of CITY_TEMPLATES) {
         for (const st of CITY_STYLES) {
           const recipe = createDefaultCityRecipe({
@@ -344,6 +276,8 @@ describe('Procedural Modern City & Sci-Fi Star-Sector Generators', () => {
           const a = generateCityLayout(recipe);
           const b = generateCityLayout(recipe);
           expect(a).toEqual(b);
+          expect(a.highwayPolylines).toHaveLength(0);
+          expect(a.roads.filter((r) => r.kind === 'highway')).toHaveLength(0);
           for (const r of a.roads) {
             expect(Number.isFinite(r.x0)).toBe(true);
             expect(Number.isFinite(r.y0)).toBe(true);
@@ -352,31 +286,6 @@ describe('Procedural Modern City & Sci-Fi Star-Sector Generators', () => {
           }
         }
       }
-    });
-
-    it('varies secondary highway topology across seeds instead of stamping the same centered oval', () => {
-      const ids = new Set<string>();
-      for (let i = 0; i < 16; i++) {
-        const layout = generateCityLayout(
-          createDefaultCityRecipe({
-            seed: `hw-variety-${i}`,
-            template: 'grid-metro',
-            sliders: {
-              density: 60,
-              gridRegularity: 65,
-              waterfront: 0,
-              greenSpace: 35,
-              highways: 80,
-            },
-          }),
-        );
-        for (const hw of layout.highwayPolylines) {
-          ids.add(hw.id);
-        }
-      }
-      // Should produce at least 2 distinct secondary highway topologies (e.g. bypass arc, diag expressway, ring loop)
-      const secondaryIds = [...ids].filter((id) => !id.startsWith('hw-corridor-'));
-      expect(secondaryIds.length).toBeGreaterThanOrEqual(2);
     });
   });
 

@@ -109,13 +109,21 @@ export {
 } from './stamps';
 export type { LabelPresetDef, StampCategory, StampDef } from './stamps';
 export {
+  addVectorRegion,
+  computePolygonArea,
+  computePolygonCentroid,
+  createEmptyMapVectorData,
   DEFAULT_VECTOR_LAYER_VISIBILITY,
   deleteMapVectorData,
+  findVectorRegionAtPoint,
+  getDefaultRegionColor,
   getMaxVisibleVectorTier,
   isVectorTierVisible,
   loadMapVectorData,
   MAP_VECTOR_DATA_KV_PREFIX,
   parseMapVectorData,
+  pointInVectorPolygon,
+  REGION_COLOR_PALETTE,
   removeVectorNode,
   removeVectorRegion,
   saveMapVectorData,

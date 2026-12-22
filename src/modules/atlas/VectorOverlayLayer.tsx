@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import type { EntityRecord } from '../entities';
 import { formatEntitySummary } from './atlasMetadata';
 import {
+  getDefaultRegionColor,
   isVectorTierVisible,
   type MapVectorData,
   type VectorLayerVisibility,
@@ -26,8 +27,16 @@ export interface VectorOverlayLayerProps {
   interactive: boolean;
   entitiesById?: ReadonlyMap<string, EntityRecord>;
   selectedTarget: SelectedVectorTarget | null;
+  hoveredRegionId?: string | null;
+  editingRegionId?: string | null;
+  regionPolygonOverride?: { regionId: string; points: VectorPoint[] } | null;
   connectingFromNodeId?: string | null;
   onSelectTarget: (target: SelectedVectorTarget | null) => void;
+  onStartRegionVertexDrag?: (
+    regionId: string,
+    vertexIndex: number,
+    e: React.PointerEvent<SVGCircleElement>,
+  ) => void;
 }
 
 function pointsToSvgPath(
@@ -353,8 +362,12 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
   interactive,
   entitiesById,
   selectedTarget,
+  hoveredRegionId = null,
+  editingRegionId = null,
+  regionPolygonOverride = null,
   connectingFromNodeId = null,
   onSelectTarget,
+  onStartRegionVertexDrag,
 }: VectorOverlayLayerProps): React.JSX.Element | null {
   const [hovered, setHovered] = useState<{
     kind: 'node' | 'region';
@@ -461,31 +474,62 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
           </defs>
         )}
 
-        {/* 1. Realm / District Borders & Subtle Translucent Fills */}
+        {/* 1. Realm / District / User-Drawn Region Borders & Translucent Tints */}
         {visibility.borders && (
           <g>
-            {vectorData.regions.map((region) => {
-              if (!region.polygon || region.polygon.length < 3) return null;
+            {vectorData.regions.map((region, idx) => {
+              const effectivePolygon =
+                regionPolygonOverride && regionPolygonOverride.regionId === region.id
+                  ? regionPolygonOverride.points
+                  : region.polygon;
+              if (!effectivePolygon || effectivePolygon.length < 3) return null;
               const isSelected =
                 selectedTarget?.kind === 'region' && selectedTarget.id === region.id;
+              const isHoveredRegion = hoveredRegionId === region.id;
               const visible =
                 isSelected || isVectorTierVisible(region.tier, zoomScale, showAllZoomTiers);
-              const d = pointsToSvgPath(region.polygon, mapWidth, mapHeight, true);
+              const d = pointsToSvgPath(effectivePolygon, mapWidth, mapHeight, true);
               if (!d) return null;
-              const color = region.color ?? '#8c6239';
+              const color = region.color ?? getDefaultRegionColor(region.id, idx);
+              const fillOpacity = !visible
+                ? 0
+                : isSelected
+                  ? 0.22
+                  : isHoveredRegion
+                    ? 0.17
+                    : isCity
+                      ? 0.085
+                      : 0.11;
+              const strokeOpacity = !visible
+                ? 0
+                : isSelected
+                  ? 0.95
+                  : isHoveredRegion
+                    ? 0.85
+                    : isCity
+                      ? 0.52
+                      : 0.65;
+              const strokeWidthPx =
+                (isSelected ? 2.6 : isHoveredRegion ? 2.1 : isCity ? 1.5 : 1.75) *
+                invScaleStroke;
 
               return (
                 <path
                   key={`border-${region.id}`}
                   d={d}
                   fill={color}
-                  fillOpacity={visible ? (isSelected ? 0.16 : isCity ? 0.04 : 0.065) : 0}
+                  fillOpacity={fillOpacity}
                   stroke={isSelected ? 'var(--ww-accent)' : color}
-                  strokeOpacity={visible ? (isSelected ? 0.85 : isCity ? 0.28 : 0.45) : 0}
-                  strokeWidth={(isSelected ? 2.4 : isCity ? 1.2 : 1.5) * invScaleStroke}
-                  strokeDasharray={`${7 * invScaleStroke} ${4 * invScaleStroke}`}
+                  strokeOpacity={strokeOpacity}
+                  strokeWidth={strokeWidthPx}
+                  strokeLinejoin="round"
+                  strokeDasharray={
+                    isSelected || editingRegionId === region.id
+                      ? undefined
+                      : `${7 * invScaleStroke} ${4 * invScaleStroke}`
+                  }
                   style={{
-                    transition: 'fill-opacity 200ms ease, stroke-opacity 200ms ease',
+                    transition: 'fill-opacity 180ms ease, stroke-opacity 180ms ease',
                   }}
                 />
               );
@@ -950,6 +994,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
             {vectorData.regions.map((region) => {
               const isSelected =
                 selectedTarget?.kind === 'region' && selectedTarget.id === region.id;
+              const isHoveredLabel = hoveredRegionId === region.id || (hovered?.kind === 'region' && hovered.id === region.id);
               const visible =
                 isSelected || isVectorTierVisible(region.tier, zoomScale, showAllZoomTiers);
               const cx = region.centerX * mapWidth;
@@ -963,7 +1008,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               const fontSize = isRealm ? (region.kind === 'district' ? 13.5 : 15) : isSea ? 14 : 11.5;
               const letterSpacing = isRealm ? '0.14em' : isSea ? '0.18em' : '0.06em';
               const displayName = isRealm || isSea ? region.name.toUpperCase() : region.name;
-              const fill = isSelected
+              const fill = isSelected || isHoveredLabel
                 ? 'var(--ww-accent)'
                 : isSea
                   ? '#265878'
@@ -1033,6 +1078,45 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
             })}
           </g>
         )}
+
+        {/* 5. Draggable Corner Handles when Editing a Region's Shape */}
+        {interactive && editingRegionId && visibility.borders && (() => {
+          const region = regionsById.get(editingRegionId);
+          if (!region) return null;
+          const pts =
+            regionPolygonOverride && regionPolygonOverride.regionId === region.id
+              ? regionPolygonOverride.points
+              : region.polygon;
+          if (!pts || pts.length < 3) return null;
+          const handleStroke = region.color ?? getDefaultRegionColor(region.id);
+          return (
+            <g>
+              {pts.map((pt, idx) => (
+                <g
+                  key={`vh-${region.id}-${idx}`}
+                  transform={`translate(${pt[0] * mapWidth}, ${pt[1] * mapHeight})`}
+                >
+                  <g style={{ transform: 'scale(calc(1 / var(--map-scale, 1)))' }}>
+                    <circle
+                      cx={0}
+                      cy={0}
+                      r={7}
+                      fill="#ffffff"
+                      stroke={handleStroke}
+                      strokeWidth={2.5}
+                      style={{ pointerEvents: 'all', cursor: 'grab' }}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        onStartRegionVertexDrag?.(region.id, idx, e);
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  </g>
+                </g>
+              ))}
+            </g>
+          );
+        })()}
       </svg>
 
       {/* Lightweight Desktop Hover Tooltip */}
