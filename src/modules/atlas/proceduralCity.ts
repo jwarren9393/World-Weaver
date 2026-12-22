@@ -549,11 +549,13 @@ function generateDistricts(
     const cy = clamp(coreY + Math.sin(theta) * rad, 0.14, 0.86);
 
     // At low regularity: strong distinct European/historic district angles (up to ~38 deg)
-    // At high regularity: crisp North American grid with subtle breaks (0..9 deg)
-    const maxDelta = regularity >= 0.7
-      ? 0.04 + (1 - regularity) * 0.35
-      : 0.18 + (1 - regularity) * 0.52;
-    const angleDelta = (i === 0 && regularity >= 0.75 && rng() < 0.45)
+    // At high regularity: crisp orthogonal grid (strictly 0 deg at gridRegularity = 100)
+    const maxDelta = regularity >= 0.99
+      ? 0
+      : regularity >= 0.7
+        ? (1 - regularity) * 0.35
+        : 0.18 + (1 - regularity) * 0.52;
+    const angleDelta = maxDelta === 0 || (i === 0 && regularity >= 0.75 && rng() < 0.45)
       ? 0
       : (rng() - 0.5) * 2 * maxDelta;
 
@@ -942,30 +944,7 @@ export function generateCityLayout(recipe: CityRecipe): CityLayout {
 
   const blocks: CityBlock[] = [];
   const parks: CityPolygon[] = [];
-  const warpAmp = (1 - regularity) * 0.016;
-
-  // Track emitted district boundary arterials
-  const addDistrictSeamBoulevards = () => {
-    for (let i = 0; i < districts.length; i++) {
-      const cell = buildDistrictVoronoiCell(i, districts);
-      for (let k = 0; k < cell.length; k++) {
-        const a = cell[k]!;
-        const b = cell[(k + 1) % cell.length]!;
-        // Only emit internal seams (skip outer frame edges)
-        const onFrame =
-          (a.x < -0.07 && b.x < -0.07) ||
-          (a.x > 1.07 && b.x > 1.07) ||
-          (a.y < -0.07 && b.y < -0.07) ||
-          (a.y > 1.07 && b.y > 1.07);
-        if (onFrame) continue;
-        // Deduplicate shared edges by emitting only when a <= b lexicographically
-        if (a.x < b.x - 1e-6 || (Math.abs(a.x - b.x) <= 1e-6 && a.y < b.y)) {
-          splitSegmentByWater(a, b, 'arterial', water, roads, bridgeCandidates);
-        }
-      }
-    }
-  };
-  addDistrictSeamBoulevards();
+  const warpAmp = regularity >= 0.99 ? 0 : (1 - regularity) * 0.016;
 
   // Generate oriented street lattices inside each district's Voronoi cell
   const baseBlockStep = 0.082 - density * 0.036; // ~0.046..0.082
@@ -1039,23 +1018,46 @@ export function generateCityLayout(recipe: CityRecipe): CityLayout {
     };
 
     // Emit district streets clipped cleanly to Voronoi boundary & water
+    // When warpAmp is zero (high regularity), clip full straight lines so river crossings
+    // are detected continuously across the whole district instead of breaking at block edges.
     const artEvery = 3;
-    for (let r = 0; r < vLines.length; r++) {
-      const kind: 'arterial' | 'street' = r % artEvery === 0 ? 'arterial' : 'street';
-      const v = vLines[r]!;
-      for (let c = 0; c < uLines.length - 1; c++) {
-        const clipped = clipToCell(toWorld(uLines[c]!, v), toWorld(uLines[c + 1]!, v));
+    if (warpAmp < 1e-4 && uLines.length >= 2 && vLines.length >= 2) {
+      const uMin = uLines[0]!;
+      const uMax = uLines[uLines.length - 1]!;
+      const vMin = vLines[0]!;
+      const vMax = vLines[vLines.length - 1]!;
+      for (let r = 0; r < vLines.length; r++) {
+        const kind: 'arterial' | 'street' = r % artEvery === 0 ? 'arterial' : 'street';
+        const v = vLines[r]!;
+        const clipped = clipToCell(toWorld(uMin, v), toWorld(uMax, v));
         if (!clipped) continue;
         splitSegmentByWater(clipped[0], clipped[1], kind, water, roads, bridgeCandidates);
       }
-    }
-    for (let c = 0; c < uLines.length; c++) {
-      const kind: 'arterial' | 'street' = c % artEvery === 0 ? 'arterial' : 'street';
-      const u = uLines[c]!;
-      for (let r = 0; r < vLines.length - 1; r++) {
-        const clipped = clipToCell(toWorld(u, vLines[r]!), toWorld(u, vLines[r + 1]!));
+      for (let c = 0; c < uLines.length; c++) {
+        const kind: 'arterial' | 'street' = c % artEvery === 0 ? 'arterial' : 'street';
+        const u = uLines[c]!;
+        const clipped = clipToCell(toWorld(u, vMin), toWorld(u, vMax));
         if (!clipped) continue;
         splitSegmentByWater(clipped[0], clipped[1], kind, water, roads, bridgeCandidates);
+      }
+    } else {
+      for (let r = 0; r < vLines.length; r++) {
+        const kind: 'arterial' | 'street' = r % artEvery === 0 ? 'arterial' : 'street';
+        const v = vLines[r]!;
+        for (let c = 0; c < uLines.length - 1; c++) {
+          const clipped = clipToCell(toWorld(uLines[c]!, v), toWorld(uLines[c + 1]!, v));
+          if (!clipped) continue;
+          splitSegmentByWater(clipped[0], clipped[1], kind, water, roads, bridgeCandidates);
+        }
+      }
+      for (let c = 0; c < uLines.length; c++) {
+        const kind: 'arterial' | 'street' = c % artEvery === 0 ? 'arterial' : 'street';
+        const u = uLines[c]!;
+        for (let r = 0; r < vLines.length - 1; r++) {
+          const clipped = clipToCell(toWorld(u, vLines[r]!), toWorld(u, vLines[r + 1]!));
+          if (!clipped) continue;
+          splitSegmentByWater(clipped[0], clipped[1], kind, water, roads, bridgeCandidates);
+        }
       }
     }
 

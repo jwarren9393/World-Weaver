@@ -258,6 +258,35 @@ describe('Procedural Terrain & Modern City Generators', () => {
         }
       }
     });
+
+    it('produces zero diagonal arterial slashes at gridRegularity = 100', () => {
+      for (const tpl of CITY_TEMPLATES) {
+        for (const seed of ['ortho-1', 'ortho-2', '704218']) {
+          const layout = generateCityLayout(
+            createDefaultCityRecipe({
+              seed: `${seed}-${tpl.id}`,
+              template: tpl.id,
+              sliders: {
+                density: 62,
+                gridRegularity: 100,
+                waterfront: 55,
+                greenSpace: 30,
+              },
+            }),
+          );
+          expect(layout.roads.length).toBeGreaterThan(20);
+          for (const r of layout.roads) {
+            const dx = Math.abs(r.x1 - r.x0);
+            const dy = Math.abs(r.y1 - r.y0);
+            const isAxisAligned = dx < 1e-4 || dy < 1e-4;
+            expect(
+              isAxisAligned,
+              `${tpl.id}/${seed} emitted diagonal ${r.kind} segment (${r.x0.toFixed(3)},${r.y0.toFixed(3)})->(${r.x1.toFixed(3)},${r.y1.toFixed(3)})`,
+            ).toBe(true);
+          }
+        }
+      }
+    });
   });
 
   describe('Discriminated Recipe Persistence & Setting Pack Defaults', () => {

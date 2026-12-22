@@ -305,9 +305,43 @@ function stitchSegmentsIntoPolylines(
 ): VectorPoint[][] {
   if (segments.length === 0) return [];
 
-  const valid: Array<{ p0: VectorPoint; p1: VectorPoint; len: number; k0: string; k1: string }> = [];
-  const keyOf = (x: number, y: number): string =>
-    `${Math.round(x * 400)},${Math.round(y * 400)}`;
+  const valid: Array<{ p0: VectorPoint; p1: VectorPoint; len: number; k0: number; k1: number }> = [];
+  const CELL_SIZE = 0.003;
+  const SNAP_RADIUS = 0.0032;
+  const SNAP_RADIUS_SQ = SNAP_RADIUS * SNAP_RADIUS;
+  const nodeCoords: VectorPoint[] = [];
+  const gridBuckets = new Map<string, number[]>();
+
+  const getOrCreateNode = (pt: VectorPoint): number => {
+    const gx = Math.floor(pt[0] / CELL_SIZE);
+    const gy = Math.floor(pt[1] / CELL_SIZE);
+    let bestId = -1;
+    let bestDistSq = SNAP_RADIUS_SQ;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const bucket = gridBuckets.get(`${gx + dx},${gy + dy}`);
+        if (!bucket) continue;
+        for (const id of bucket) {
+          const existing = nodeCoords[id]!;
+          const ddx = existing[0] - pt[0];
+          const ddy = existing[1] - pt[1];
+          const dSq = ddx * ddx + ddy * ddy;
+          if (dSq <= bestDistSq) {
+            bestDistSq = dSq;
+            bestId = id;
+          }
+        }
+      }
+    }
+    if (bestId >= 0) return bestId;
+    const newId = nodeCoords.length;
+    nodeCoords.push(pt);
+    const key = `${gx},${gy}`;
+    const list = gridBuckets.get(key);
+    if (list) list.push(newId);
+    else gridBuckets.set(key, [newId]);
+    return newId;
+  };
 
   for (const seg of segments) {
     const pair = clampSegmentToUnit(seg);
@@ -318,13 +352,13 @@ function stitchSegmentsIntoPolylines(
       p0: pair[0],
       p1: pair[1],
       len,
-      k0: keyOf(pair[0][0], pair[0][1]),
-      k1: keyOf(pair[1][0], pair[1][1]),
+      k0: getOrCreateNode(pair[0]),
+      k1: getOrCreateNode(pair[1]),
     });
   }
 
-  const adj = new Map<string, number[]>();
-  const pushAdj = (key: string, idx: number) => {
+  const adj = new Map<number, number[]>();
+  const pushAdj = (key: number, idx: number) => {
     const list = adj.get(key);
     if (list) list.push(idx);
     else adj.set(key, [idx]);
@@ -339,7 +373,7 @@ function stitchSegmentsIntoPolylines(
 
   const extendFrom = (
     startPt: VectorPoint,
-    startKey: string,
+    startKey: number,
     prevPt: VectorPoint,
   ): VectorPoint[] => {
     const chain: VectorPoint[] = [];
@@ -359,7 +393,7 @@ function stitchSegmentsIntoPolylines(
       let bestIdx = -1;
       let bestDot = MIN_COLLINEAR_DOT;
       let bestNextPt: VectorPoint | null = null;
-      let bestNextKey = '';
+      let bestNextKey = -1;
 
       for (const idx of candidates) {
         if (used[idx]) continue;
@@ -389,7 +423,6 @@ function stitchSegmentsIntoPolylines(
         dirX = nx / nl;
         dirY = ny / nl;
       }
-      // Simplify nearly-collinear intermediate points only slightly by keeping endpoints cleanly
       chain.push(bestNextPt);
       currPt = bestNextPt;
       currKey = bestNextKey;
@@ -418,62 +451,144 @@ function stitchSegmentsIntoPolylines(
   return polylines.slice(0, maxCount).map((p) => p.points);
 }
 
-function buildConvexHull(points: readonly VectorPoint[]): VectorPoint[] {
-  if (points.length < 3) return [];
-  const sorted = [...points].sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]));
-  const cross = (o: VectorPoint, a: VectorPoint, b: VectorPoint): number =>
-    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-
-  const lower: VectorPoint[] = [];
-  for (const p of sorted) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0) {
-      lower.pop();
+/**
+ * Sutherland-Hodgman convex polygon clipping against the half-plane:
+ * (p - origin) · normal <= 0
+ */
+function clipVectorPolygonHalfPlane(
+  poly: readonly VectorPoint[],
+  originX: number,
+  originY: number,
+  normalX: number,
+  normalY: number,
+): VectorPoint[] {
+  if (poly.length === 0) return [];
+  const out: VectorPoint[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const curr = poly[i]!;
+    const prev = poly[(i + poly.length - 1) % poly.length]!;
+    const dCurr = (curr[0] - originX) * normalX + (curr[1] - originY) * normalY;
+    const dPrev = (prev[0] - originX) * normalX + (prev[1] - originY) * normalY;
+    const currIn = dCurr <= 1e-9;
+    const prevIn = dPrev <= 1e-9;
+    if (currIn !== prevIn) {
+      const t = dPrev / (dPrev - dCurr + 1e-12);
+      out.push([
+        prev[0] + t * (curr[0] - prev[0]),
+        prev[1] + t * (curr[1] - prev[1]),
+      ]);
     }
-    lower.push(p);
-  }
-  const upper: VectorPoint[] = [];
-  for (let i = sorted.length - 1; i >= 0; i--) {
-    const p = sorted[i]!;
-    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0) {
-      upper.pop();
+    if (currIn) {
+      out.push(curr);
     }
-    upper.push(p);
   }
-  lower.pop();
-  upper.pop();
-  return [...lower, ...upper];
+  return out;
 }
 
-function simplifyAndPadHull(hull: readonly VectorPoint[], pad = 0.012, maxVertices = 14): VectorPoint[] {
-  if (hull.length < 3) return [];
-  // Compute centroid for subtle outward padding
-  let cx = 0;
-  let cy = 0;
-  for (const [x, y] of hull) {
-    cx += x;
-    cy += y;
+function polygonCentroid(poly: readonly VectorPoint[]): VectorPoint {
+  let sx = 0;
+  let sy = 0;
+  const n = Math.max(1, poly.length);
+  for (const [x, y] of poly) {
+    sx += x;
+    sy += y;
   }
-  cx /= hull.length;
-  cy /= hull.length;
+  return [sx / n, sy / n];
+}
 
-  let working: VectorPoint[] = hull.map(([x, y]) => {
-    const dx = x - cx;
-    const dy = y - cy;
-    const len = Math.hypot(dx, dy);
-    if (len < 1e-5) return [round4(clamp01(x)), round4(clamp01(y))];
-    return [round4(clamp01(x + (dx / len) * pad)), round4(clamp01(y + (dy / len) * pad))];
-  });
+function insetConvexPolygon(poly: readonly VectorPoint[], factor: number): VectorPoint[] {
+  if (poly.length < 3) return [];
+  const [cx, cy] = polygonCentroid(poly);
+  return poly.map(([x, y]) => [
+    round4(clamp01(cx + (x - cx) * factor)),
+    round4(clamp01(cy + (y - cy) * factor)),
+  ]);
+}
 
-  // Gently thin overly dense hulls while keeping crisp neighborhood silhouette
-  if (working.length > maxVertices) {
-    const step = working.length / maxVertices;
-    const thinned: VectorPoint[] = [];
-    for (let i = 0; i < maxVertices; i++) {
-      thinned.push(working[Math.floor(i * step)]!);
+function clipDistrictToBankSide(
+  cell: readonly VectorPoint[],
+  anchorX: number,
+  anchorY: number,
+  dryBlockCenters: readonly VectorPoint[],
+  layout: CityLayout,
+): VectorPoint[] {
+  let clipped: VectorPoint[] = [...cell];
+  if (layout.riverPaths.length === 0) return clipped;
+
+  for (const river of layout.riverPaths) {
+    const pts = river.points;
+    if (pts.length < 2) continue;
+
+    // Find the nearest river segment to the district's dry-land anchor point
+    let bestDist = Infinity;
+    let bestA: CityPoint | null = null;
+    let bestB: CityPoint | null = null;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i]!;
+      const b = pts[i + 1]!;
+      const d = distPointToSeg(anchorX, anchorY, a, b);
+      if (d < bestDist) {
+        bestDist = d;
+        bestA = a;
+        bestB = b;
+      }
     }
-    working = thinned;
+    if (!bestA || !bestB) continue;
+
+    const tx = bestB.x - bestA.x;
+    const ty = bestB.y - bestA.y;
+    const tLen = Math.hypot(tx, ty);
+    if (tLen < 1e-6) continue;
+
+    // Normal pointing AWAY from anchor side (so half-plane <= 0 keeps the anchor's bank)
+    let nx = -ty / tLen;
+    let ny = tx / tLen;
+    const midX = (bestA.x + bestB.x) * 0.5;
+    const midY = (bestA.y + bestB.y) * 0.5;
+    const sideAnchor = (anchorX - midX) * nx + (anchorY - midY) * ny;
+    if (sideAnchor > 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+
+    // Only clip if most of the district's dry blocks reside on the same side of this river line
+    if (dryBlockCenters.length >= 3) {
+      let sameSideCount = 0;
+      for (const [bx, by] of dryBlockCenters) {
+        const d = (bx - midX) * nx + (by - midY) * ny;
+        if (d <= 0.005) sameSideCount++;
+      }
+      if (sameSideCount / dryBlockCenters.length < 0.72) {
+        continue;
+      }
+    } else if (bestDist > 0.35) {
+      continue;
+    }
+
+    // Check if the river tangent actually cuts through the cell before clipping
+    let hasPos = false;
+    let hasNeg = false;
+    for (const [vx, vy] of clipped) {
+      const d = (vx - midX) * nx + (vy - midY) * ny;
+      if (d > 1e-4) hasPos = true;
+      if (d < -1e-4) hasNeg = true;
+    }
+    if (!hasPos || !hasNeg) continue;
+
+    const offset = Math.min(0.015, river.halfWidth * 0.35);
+    const candidate = clipVectorPolygonHalfPlane(
+      clipped,
+      midX - nx * offset,
+      midY - ny * offset,
+      nx,
+      ny,
+    );
+    if (candidate.length >= 3) {
+      clipped = candidate;
+    }
   }
-  return working;
+
+  return clipped;
 }
 
 /**
@@ -489,9 +604,8 @@ export function generateCityVectorData(
   const names = makeCityNamePicker(rng, options?.profileId);
   const hasWater = layout.waterPolygons.length > 0 || layout.riverPaths.length > 0;
 
-  // Cluster dry city blocks around their nearest 2D district seed center so
-  // neighborhood regions hug actual land & blocks instead of flat stripes across water.
-  const blockPtsByDistrict: VectorPoint[][] = layout.districts.map(() => []);
+  // Group dry city block centroids into each district's exact non-overlapping Voronoi cell.
+  const blockCentersByDistrict: VectorPoint[][] = layout.districts.map(() => []);
   for (const block of layout.blocks) {
     if (block.polygon.length === 0) continue;
     let bx = 0;
@@ -503,47 +617,80 @@ export function generateCityVectorData(
     bx /= block.polygon.length;
     by /= block.polygon.length;
 
-    let bestIdx = -1;
-    let bestDist = Infinity;
+    let assignedIdx = -1;
     for (let i = 0; i < layout.districts.length; i++) {
-      const dist = layout.districts[i]!;
-      const d = Math.hypot(dist.cx - bx, dist.cy - by);
-      if (d < bestDist) {
-        bestDist = d;
-        bestIdx = i;
+      const dPoly = layout.districts[i]!.polygon;
+      if (dPoly.length >= 3 && pointInPolygon(bx, by, dPoly)) {
+        assignedIdx = i;
+        break;
       }
     }
-    if (bestIdx >= 0) {
-      const bucket = blockPtsByDistrict[bestIdx]!;
-      for (const pt of block.polygon) {
-        bucket.push([clamp01(pt.x), clamp01(pt.y)]);
+    if (assignedIdx < 0) {
+      let bestDist = Infinity;
+      for (let i = 0; i < layout.districts.length; i++) {
+        const dist = layout.districts[i]!;
+        const d = Math.hypot(dist.cx - bx, dist.cy - by);
+        if (d < bestDist) {
+          bestDist = d;
+          assignedIdx = i;
+        }
       }
+    }
+    if (assignedIdx >= 0) {
+      blockCentersByDistrict[assignedIdx]!.push([clamp01(bx), clamp01(by)]);
     }
   }
 
   // 1. Districts / Neighborhoods (`regions`, kind: 'district')
+  // Use exact non-overlapping Voronoi cells (clipped to the river bank when a district lies
+  // primarily on one side), inset slightly for crisp dashed border separation with zero overlap.
   const regions: VectorRegion[] = [];
   for (let i = 0; i < layout.districts.length; i++) {
     const dist = layout.districts[i]!;
-    const blockPts = blockPtsByDistrict[i] ?? [];
-    const hull = blockPts.length >= 3 ? simplifyAndPadHull(buildConvexHull(blockPts)) : [];
-    const poly: VectorPoint[] =
-      hull.length >= 3
-        ? hull
-        : dist.polygon.map((p) => [round4(clamp01(p.x)), round4(clamp01(p.y))]);
+    const baseCell: VectorPoint[] = dist.polygon.map((p) => [clamp01(p.x), clamp01(p.y)]);
+    const dryCenters = blockCentersByDistrict[i] ?? [];
 
-    // Re-center label neatly inside the clustered neighborhood polygon
-    let centerX = round4(clamp01(dist.cx));
-    let centerY = round4(clamp01(dist.cy));
-    if (poly.length >= 3) {
+    let anchorX = clamp01(dist.cx);
+    let anchorY = clamp01(dist.cy);
+    if (dryCenters.length > 0) {
       let sx = 0;
       let sy = 0;
-      for (const [px, py] of poly) {
-        sx += px;
-        sy += py;
+      for (const [bx, by] of dryCenters) {
+        sx += bx;
+        sy += by;
       }
-      centerX = round4(clamp01(sx / poly.length));
-      centerY = round4(clamp01(sy / poly.length));
+      anchorX = clamp01(sx / dryCenters.length);
+      anchorY = clamp01(sy / dryCenters.length);
+    }
+
+    const bankClipped =
+      hasWater && baseCell.length >= 3
+        ? clipDistrictToBankSide(baseCell, anchorX, anchorY, dryCenters, layout)
+        : baseCell;
+    const poly: VectorPoint[] =
+      bankClipped.length >= 3 ? insetConvexPolygon(bankClipped, 0.96) : [];
+
+    // Center the label inside the clipped dry-land district polygon
+    let centerX = round4(anchorX);
+    let centerY = round4(anchorY);
+    if (poly.length >= 3) {
+      const [pcx, pcy] = polygonCentroid(poly);
+      if (!isInCityWater(pcx, pcy, layout)) {
+        centerX = round4(clamp01(pcx));
+        centerY = round4(clamp01(pcy));
+      } else if (dryCenters.length > 0) {
+        let bestPt = dryCenters[0]!;
+        let bestD = Infinity;
+        for (const pt of dryCenters) {
+          const d = Math.hypot(pt[0] - pcx, pt[1] - pcy);
+          if (d < bestD) {
+            bestD = d;
+            bestPt = pt;
+          }
+        }
+        centerX = round4(clamp01(bestPt[0]));
+        centerY = round4(clamp01(bestPt[1]));
+      }
     }
 
     const tier: VectorTier = dist.isCore || i < 3 ? 1 : 2;
@@ -574,10 +721,10 @@ export function generateCityVectorData(
   };
 
   // 2. Continuous Arterials (`kind: 'arterial'`, `tier: 2`)
-  // Stitch 1-block grid segments into full continuous polylines (zero floating stubs).
+  // Stitch block-level grid segments into full continuous polylines without dropping corridors.
   const features: VectorFeature[] = [];
   const arterialSegs = layout.roads.filter((r) => r.kind === 'arterial' && !r.isBridge);
-  const stitchedArterials = stitchSegmentsIntoPolylines(arterialSegs, 0.045, 90);
+  const stitchedArterials = stitchSegmentsIntoPolylines(arterialSegs, 0.045, 600);
   let artLabelCounter = 0;
   for (const pts of stitchedArterials) {
     const len = polylineLength(pts);
@@ -594,7 +741,7 @@ export function generateCityVectorData(
 
   // 4. Continuous Local Streets (`kind: 'street'`, `tier: 3`)
   const streetSegs = layout.roads.filter((r) => r.kind === 'street' && !r.isBridge);
-  const stitchedStreets = stitchSegmentsIntoPolylines(streetSegs, 0.04, 160);
+  const stitchedStreets = stitchSegmentsIntoPolylines(streetSegs, 0.04, 1500);
   let stLabelCounter = 0;
   for (const pts of stitchedStreets) {
     const len = polylineLength(pts);
@@ -609,11 +756,18 @@ export function generateCityVectorData(
     });
   }
 
-  // 5. Real Bridges (`kind: 'bridge'`, matched width & centerline to parent road)
+  // 5. Real Bridges (`kind: 'bridge'`, preserve every bridge matched to parent arterial width)
   for (let i = 0; i < layout.bridges.length; i++) {
     const b = layout.bridges[i]!;
-    const pts = clampSegmentToUnit(b);
-    if (!pts) continue;
+    const x0 = round4(clamp01(b.x0));
+    const y0 = round4(clamp01(b.y0));
+    const x1 = round4(clamp01(b.x1));
+    const y1 = round4(clamp01(b.y1));
+    if (Math.hypot(x1 - x0, y1 - y0) <= 1e-4) continue;
+    const pts: VectorPoint[] = [
+      [x0, y0],
+      [x1, y1],
+    ];
     const bridgeName = names.pickStreetName(true).replace(/\b(Ave|Blvd|Pkwy|Rd|Ln|Way|Dr|St)\b$/i, 'Bridge');
     features.push({
       id: `vfeat-br-${i + 1}`,

@@ -750,7 +750,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               );
             })}
 
-            {/* 2e. City Bridges (always visible at Overview alongside arterials) */}
+            {/* 2e. City Bridges (rendered above water & arterials, connecting both banks cleanly) */}
             {vectorData.features.map((feat) => {
               if (feat.kind !== 'bridge' || feat.points.length < 2) return null;
               const visible =
@@ -764,10 +764,10 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               const dx = x1 - x0;
               const dy = y1 - y0;
               const len = Math.hypot(dx, dy);
-              if (len < 1) return null;
+              if (len < 0.5) return null;
               const ux = dx / len;
               const uy = dy / len;
-              const overlap = 4 * invScaleStroke;
+              const overlap = Math.max(4.5, feat.width * 1.25) * invScaleStroke;
               const ox0 = x0 - ux * overlap;
               const oy0 = y0 - uy * overlap;
               const ox1 = x1 + ux * overlap;
@@ -775,13 +775,17 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
               const isHw = feat.width >= 4.2;
               const roadW = Math.max(1.8, feat.width) * invScaleStroke;
-              const deckW = roadW + 1.2 * invScaleStroke;
-              const railW = deckW + 1.1 * invScaleStroke;
-              const abutLen = railW * 0.48;
-              const abutThick = 1.1 * invScaleStroke;
+              const deckW = roadW + 1.6 * invScaleStroke;
+              const railW = deckW + 1.6 * invScaleStroke;
+              const abutLen = railW * 0.52;
+              const abutThick = 1.25 * invScaleStroke;
 
               return (
-                <g key={feat.id} style={{ opacity: visible ? 1 : 0, transition: 'opacity 200ms ease' }}>
+                <g
+                  key={feat.id}
+                  data-kind="bridge"
+                  style={{ opacity: visible ? 1 : 0, transition: 'opacity 200ms ease' }}
+                >
                   <line
                     x1={ox0}
                     y1={oy0}
@@ -807,7 +811,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                     y2={oy1}
                     stroke={isHw ? cityPalette.highwayFill : cityPalette.arterialFill}
                     strokeWidth={roadW}
-                    strokeLinecap="butt"
+                    strokeLinecap="round"
                   />
                   <rect
                     x={-abutThick * 0.5}

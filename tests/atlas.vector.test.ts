@@ -907,4 +907,56 @@ describe('atlas interactive vector overlay (Slice 1)', () => {
     expect(resolveInitialAtlasMapId(m1.id, allMaps)).toBe(m1.id);
     expect(resolveInitialAtlasMapId(m2.id, allMaps)).toBe(m2.id);
   });
+
+  it('keeps City Grid district polygons non-overlapping and preserves all river bridges', () => {
+    for (const tpl of ['river-city', 'island-city', 'coastal-city'] as const) {
+      for (const seed of ['704218', 'metro-alpha-101', 'city-vec-808']) {
+        const recipe = createDefaultCityRecipe({
+          seed: `${seed}-${tpl}`,
+          template: tpl,
+          sliders: {
+            density: 62,
+            gridRegularity: 100,
+            waterfront: 60,
+            greenSpace: 35,
+          },
+        });
+        const layout = generateCityLayout(recipe);
+        const vec = generateCityVectorData(layout, recipe);
+
+        // Every bridge from CityLayout must be preserved in MapVectorData
+        const vecBridges = vec.features.filter((f) => f.kind === 'bridge');
+        expect(vecBridges.length).toBe(layout.bridges.length);
+        if (tpl === 'river-city' || tpl === 'island-city') {
+          expect(vecBridges.length).toBeGreaterThan(0);
+        }
+
+        // District polygons must never overlap each other (sample a dense 50x50 grid)
+        const districtPolys = vec.regions
+          .map((r) => ({ name: r.name, poly: r.polygon }))
+          .filter((r): r is { name: string; poly: [number, number][] } => Boolean(r.poly && r.poly.length >= 3));
+        expect(districtPolys.length).toBeGreaterThanOrEqual(3);
+
+        let overlappingSamples = 0;
+        const steps = 50;
+        for (let gy = 0; gy < steps; gy++) {
+          const y = (gy + 0.5) / steps;
+          for (let gx = 0; gx < steps; gx++) {
+            const x = (gx + 0.5) / steps;
+            let hitCount = 0;
+            for (const d of districtPolys) {
+              if (pointInVectorPolygon(x, y, d.poly)) {
+                hitCount++;
+              }
+            }
+            if (hitCount > 1) overlappingSamples++;
+          }
+        }
+        expect(
+          overlappingSamples,
+          `${tpl}/${seed} had ${overlappingSamples} overlapping district sample points`,
+        ).toBe(0);
+      }
+    }
+  });
 });
