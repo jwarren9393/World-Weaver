@@ -60,4 +60,10 @@ describe('literary theme engine', () => {
       readingFontSize: 18,
     });
   });
+
+  it('rejects Object.prototype property names as skin ids (F-23)', () => {
+    for (const protoKey of ['toString', 'constructor', '__proto__', 'valueOf', 'hasOwnProperty']) {
+      expect(sanitizeThemeSettings({ skin: protoKey, mode: 'light' }).skin).toBe('parchment');
+    }
+  });
 });

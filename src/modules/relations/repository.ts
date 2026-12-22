@@ -307,5 +307,5 @@ export async function deleteRelationship(id: string, activeBranchId?: string): P
     return;
   }
 
-  await dbClient.exec('DELETE FROM relationships WHERE id = ?', [id]);
+  await dbClient.exec('UPDATE relationships SET is_deleted = 1 WHERE id = ?', [id]);
 }

@@ -279,7 +279,7 @@ export async function deleteEra(id: string, activeBranchId?: string): Promise<vo
     return;
   }
 
-  await dbClient.exec('DELETE FROM eras WHERE id = ?', [id]);
+  await dbClient.exec('UPDATE eras SET is_deleted = 1 WHERE id = ?', [id]);
 }
 
 // --- Events ---
@@ -545,7 +545,7 @@ export async function deleteEvent(id: string, activeBranchId?: string): Promise<
     return;
   }
 
-  await dbClient.exec('DELETE FROM events WHERE id = ?', [id]);
+  await dbClient.exec('UPDATE events SET is_deleted = 1 WHERE id = ?', [id]);
 }
 
 export function listEventTracks(events: readonly EventRecord[]): string[] {
@@ -979,10 +979,39 @@ export async function mergeBranch(sourceBranchId: string): Promise<BranchDiffSum
         );
       } else {
         const effectiveTargetId = action.effectiveTargetId;
+        entityIdMap.set(id, effectiveTargetId);
         statements.push(
           {
             sql: 'UPDATE entities SET is_deleted = 1, updated_at = ? WHERE id = ?',
             bind: [now, effectiveTargetId],
+          },
+          {
+            sql: 'UPDATE relationships SET source_entity_id = ? WHERE source_entity_id = ?',
+            bind: [effectiveTargetId, id],
+          },
+          {
+            sql: 'UPDATE relationships SET target_entity_id = ? WHERE target_entity_id = ?',
+            bind: [effectiveTargetId, id],
+          },
+          {
+            sql: 'UPDATE entity_perspectives SET subject_entity_id = ? WHERE subject_entity_id = ?',
+            bind: [effectiveTargetId, id],
+          },
+          {
+            sql: 'UPDATE entity_perspectives SET holder_entity_id = ? WHERE holder_entity_id = ?',
+            bind: [effectiveTargetId, id],
+          },
+          {
+            sql: 'UPDATE map_pins SET entity_id = ? WHERE entity_id = ?',
+            bind: [effectiveTargetId, id],
+          },
+          {
+            sql: 'UPDATE play_sessions SET persona_entity_id = ? WHERE persona_entity_id = ?',
+            bind: [effectiveTargetId, id],
+          },
+          {
+            sql: 'UPDATE play_messages SET speaker_entity_id = ? WHERE speaker_entity_id = ?',
+            bind: [effectiveTargetId, id],
           },
           {
             sql: 'UPDATE entities SET overrides_entity_id = ? WHERE overrides_entity_id = ?',
@@ -1094,8 +1123,14 @@ export async function mergeBranch(sourceBranchId: string): Promise<BranchDiffSum
         );
       } else {
         const effectiveTargetId = action.effectiveTargetId;
+        eraIdMap.set(id, effectiveTargetId);
         statements.push(
           { sql: 'UPDATE eras SET is_deleted = 1 WHERE id = ?', bind: [effectiveTargetId] },
+          { sql: 'UPDATE events SET era_id = ? WHERE era_id = ?', bind: [effectiveTargetId, id] },
+          {
+            sql: 'UPDATE map_layers SET era_filter_id = ? WHERE era_filter_id = ?',
+            bind: [effectiveTargetId, id],
+          },
           {
             sql: 'UPDATE eras SET overrides_era_id = ? WHERE overrides_era_id = ?',
             bind: [effectiveTargetId, id],
@@ -1163,8 +1198,13 @@ export async function mergeBranch(sourceBranchId: string): Promise<BranchDiffSum
         );
       } else {
         const effectiveTargetId = action.effectiveTargetId;
+        eventIdMap.set(id, effectiveTargetId);
         statements.push(
           { sql: 'UPDATE events SET is_deleted = 1 WHERE id = ?', bind: [effectiveTargetId] },
+          {
+            sql: 'UPDATE entity_perspectives SET subject_event_id = ? WHERE subject_event_id = ?',
+            bind: [effectiveTargetId, id],
+          },
           {
             sql: 'UPDATE events SET overrides_event_id = ? WHERE overrides_event_id = ?',
             bind: [effectiveTargetId, id],
@@ -1229,6 +1269,10 @@ export async function mergeBranch(sourceBranchId: string): Promise<BranchDiffSum
         const effectiveTargetId = action.effectiveTargetId;
         statements.push(
           { sql: 'UPDATE map_pins SET is_deleted = 1 WHERE id = ?', bind: [effectiveTargetId] },
+          {
+            sql: 'UPDATE play_sessions SET anchor_pin_id = ? WHERE anchor_pin_id = ?',
+            bind: [effectiveTargetId, id],
+          },
           {
             sql: 'UPDATE map_pins SET overrides_pin_id = ? WHERE overrides_pin_id = ?',
             bind: [effectiveTargetId, id],

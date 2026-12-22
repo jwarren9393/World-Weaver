@@ -76,11 +76,18 @@ import {
   createEra,
   createEvent,
   deleteBranch,
+  deleteEra,
+  deleteEvent,
   forkBranch,
   listEras,
   listEvents,
   mergeBranch,
+  updateEvent,
 } from '../src/modules/timeline/repository';
+import {
+  createRelationship,
+  deleteRelationship,
+} from '../src/modules/relations/repository';
 
 const WORLD_ID = 'world-1';
 const CANON_ID = 'branch-canon';
@@ -392,5 +399,161 @@ describe('Branch Isolation, Query Rule, and Merge', () => {
     expect(canonEvents).toHaveLength(1);
     expect(canonEvents[0]?.participantEntityIds).toContain(alice.id);
     expect(canonEvents[0]?.participantEntityIds).toContain(carol.id);
+  });
+
+  it('remaps FKs and JSON participant arrays when merging tombstoned overrides (F-02)', async () => {
+    const alice = await createEntity({
+      worldId: WORLD_ID,
+      branchId: CANON_ID,
+      entityType: 'character',
+      name: 'Alice',
+    });
+    const bob = await createEntity({
+      worldId: WORLD_ID,
+      branchId: CANON_ID,
+      entityType: 'character',
+      name: 'Bob',
+    });
+    const ev = await createEvent({
+      worldId: WORLD_ID,
+      branchId: CANON_ID,
+      title: 'Summit',
+      sortOrder: 50,
+    });
+
+    const branch = await forkBranch({
+      worldId: WORLD_ID,
+      parentBranchId: CANON_ID,
+      name: 'Tombstone Merge',
+      forkDateOrder: 100,
+    });
+
+    const aliceOv = await updateEntity(alice.id, { name: 'Alice Ov' }, branch.id);
+    const evOv = await updateEvent(ev.id, { title: 'Summit Ov' }, branch.id);
+    await createRelationship({
+      worldId: WORLD_ID,
+      branchId: branch.id,
+      sourceEntityId: aliceOv!.id,
+      targetEntityId: bob.id,
+      category: 'personal',
+      label: 'Allies',
+    });
+    await createPerspective({
+      worldId: WORLD_ID,
+      branchId: branch.id,
+      subjectEntityId: aliceOv!.id,
+      subjectEventId: evOv!.id,
+      perspectiveKind: 'objective',
+      claimSummary: 'Survived the summit.',
+      confidence: 'rumor',
+    });
+    await createEvent({
+      worldId: WORLD_ID,
+      branchId: branch.id,
+      title: 'Aftermath',
+      sortOrder: 120,
+      participantEntityIds: [aliceOv!.id],
+    });
+
+    // Soft-delete overridden rows inside branch before merge
+    await softDeleteEntity(aliceOv!.id, branch.id);
+    await deleteEvent(evOv!.id, branch.id);
+
+    await mergeBranch(branch.id);
+
+    // Relationship and perspective must survive (remapped to canonical IDs, NOT cascade-deleted)
+    const rels = memDb
+      .prepare('SELECT source_entity_id, target_entity_id FROM relationships WHERE world_id = ?')
+      .all(WORLD_ID) as Array<{ source_entity_id: string; target_entity_id: string }>;
+    expect(rels).toEqual([{ source_entity_id: alice.id, target_entity_id: bob.id }]);
+
+    const persps = memDb
+      .prepare('SELECT subject_entity_id, subject_event_id FROM entity_perspectives WHERE world_id = ?')
+      .all(WORLD_ID) as Array<{ subject_entity_id: string; subject_event_id: string }>;
+    expect(persps).toEqual([{ subject_entity_id: alice.id, subject_event_id: ev.id }]);
+
+    const aftermath = memDb
+      .prepare('SELECT participant_entity_ids_json FROM events WHERE title = ?')
+      .get('Aftermath') as { participant_entity_ids_json: string } | undefined;
+    expect(JSON.parse(aftermath!.participant_entity_ids_json)).toEqual([alice.id]);
+  });
+
+  it('soft-deletes root eras, events, and relationships without cascading cross-branch perspectives or detaching overrides (F-03)', async () => {
+    const hero = await createEntity({
+      worldId: WORLD_ID,
+      branchId: CANON_ID,
+      entityType: 'character',
+      name: 'Hero',
+    });
+    const rival = await createEntity({
+      worldId: WORLD_ID,
+      branchId: CANON_ID,
+      entityType: 'character',
+      name: 'Rival',
+    });
+    const era = await createEra({
+      worldId: WORLD_ID,
+      branchId: CANON_ID,
+      name: 'First Age',
+      startOrder: 10,
+    });
+    const ev = await createEvent({
+      worldId: WORLD_ID,
+      branchId: CANON_ID,
+      eraId: era.id,
+      title: 'Coronation',
+      sortOrder: 20,
+    });
+    const rel = await createRelationship({
+      worldId: WORLD_ID,
+      branchId: CANON_ID,
+      sourceEntityId: hero.id,
+      targetEntityId: rival.id,
+      category: 'diplomacy',
+      label: 'Truce',
+    });
+
+    const branch = await forkBranch({
+      worldId: WORLD_ID,
+      parentBranchId: CANON_ID,
+      name: 'Preserve Roots',
+      forkDateOrder: 100,
+    });
+
+    const evOv = await updateEvent(ev.id, { title: 'Coronation Alt' }, branch.id);
+    await createPerspective({
+      worldId: WORLD_ID,
+      branchId: branch.id,
+      subjectEntityId: hero.id,
+      subjectEventId: ev.id,
+      perspectiveKind: 'character',
+      claimSummary: 'It was a trap.',
+      confidence: 'rumor',
+    });
+
+    // Delete root rows on Main Canon
+    await deleteEra(era.id, CANON_ID);
+    await deleteEvent(ev.id, CANON_ID);
+    await deleteRelationship(rel.id, CANON_ID);
+
+    // Rows must be soft-deleted, NOT hard-deleted
+    const eraRow = memDb.prepare('SELECT is_deleted FROM eras WHERE id = ?').get(era.id) as { is_deleted: number };
+    const evRow = memDb.prepare('SELECT is_deleted FROM events WHERE id = ?').get(ev.id) as { is_deleted: number };
+    const relRow = memDb.prepare('SELECT is_deleted FROM relationships WHERE id = ?').get(rel.id) as { is_deleted: number };
+    expect(eraRow.is_deleted).toBe(1);
+    expect(evRow.is_deleted).toBe(1);
+    expect(relRow.is_deleted).toBe(1);
+
+    // Perspective on branch survives and child override remains linked to root event
+    const persps = memDb
+      .prepare('SELECT subject_event_id FROM entity_perspectives WHERE branch_id = ?')
+      .all(branch.id) as Array<{ subject_event_id: string }>;
+    expect(persps).toEqual([{ subject_event_id: ev.id }]);
+
+    const ovRow = memDb
+      .prepare('SELECT overrides_event_id, era_id FROM events WHERE id = ?')
+      .get(evOv!.id) as { overrides_event_id: string; era_id: string };
+    expect(ovRow.overrides_event_id).toBe(ev.id);
+    expect(ovRow.era_id).toBe(era.id);
   });
 });

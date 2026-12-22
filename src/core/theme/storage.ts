@@ -4,7 +4,7 @@ import type { ColorMode, SkinId, ThemeSettings } from './types';
 const STORAGE_KEY = 'ww_theme_settings';
 
 function isSkinId(value: unknown): value is SkinId {
-  return typeof value === 'string' && value in SKIN_PALETTES;
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(SKIN_PALETTES, value);
 }
 
 function isColorMode(value: unknown): value is ColorMode {

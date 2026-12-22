@@ -981,6 +981,6 @@ describe('Audit A invariants', () => {
     });
 
     await expect(client.pull()).rejects.toThrow(SyncError);
-    expect(savedSettings.lastEtag).toBe('"etag-new"');
+    expect(savedSettings.lastEtag).toBeNull();
   });
 });

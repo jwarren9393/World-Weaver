@@ -49,11 +49,19 @@ export class DbClient {
   constructor() {
     if (typeof window !== 'undefined') {
       window.addEventListener('pagehide', this.handlePageUnload);
+      window.addEventListener('pageshow', this.handlePageShow);
     }
   }
 
+  private handlePageShow = (event: PageTransitionEvent): void => {
+    if (event.persisted) {
+      void this.init();
+    }
+  };
+
   private handlePageUnload = (): void => {
     this.initGeneration += 1;
+    this.initPromise = null;
     this.visibilityCleanup?.();
     this.visibilityCleanup = null;
     this.releaseUnsubscribe?.();
@@ -62,6 +70,10 @@ export class DbClient {
       this.worker.terminate();
       this.worker = null;
     }
+    for (const [, entry] of this.pending) {
+      entry.reject(new DbClientError('NOT_INITIALIZED', 'Page unloaded.'));
+    }
+    this.pending.clear();
     if (this.tabLock) {
       if (this.tabLock.acquired) {
         this.tabLock.release();
@@ -70,6 +82,7 @@ export class DbClient {
       }
       this.tabLock = null;
     }
+    this.setState({ status: 'idle', vfs: null });
   };
 
   getState(): DbSnapshotState {
@@ -202,6 +215,7 @@ export class DbClient {
       };
 
       worker.onerror = (event: ErrorEvent) => {
+        if (this.worker !== worker) return;
         const message = event.message || 'Database worker encountered an unexpected error.';
         for (const [, entry] of this.pending) {
           entry.reject(new DbClientError('WORKER_ERROR', message));
@@ -244,6 +258,7 @@ export class DbClient {
       }
       return this.getState();
     } catch (error) {
+      if (gen !== this.initGeneration) return this.getState();
       this.terminateWorker();
       this.releaseTabLock();
       const message = error instanceof Error ? error.message : String(error);

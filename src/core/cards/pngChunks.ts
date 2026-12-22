@@ -92,6 +92,7 @@ export function embedPngTextChunk(
   sourceBytes: Uint8Array | null,
   keyword: string,
   textValue: string,
+  stripKeywords: readonly string[] = [],
 ): Uint8Array {
   const base = sourceBytes && isPngBytes(sourceBytes) ? sourceBytes : FALLBACK_1X1_PNG;
   const encoder = new TextEncoder();
@@ -116,7 +117,8 @@ export function embedPngTextChunk(
   newChunk.set(chunkData, 8);
   writeUint32BE(newChunk, 8 + chunkData.length, chunkCrc);
 
-  // Copy all chunks except existing tEXt with the same keyword, inserting new chunk before IEND
+  // Copy all chunks except existing tEXt with the same keyword (or any stripKeywords), inserting new chunk before IEND
+  const keywordsToStrip = new Set<string>([keyword, ...stripKeywords]);
   const parts: Uint8Array[] = [base.subarray(0, PNG_SIGNATURE.length)];
   let offset = PNG_SIGNATURE.length;
   let inserted = false;
@@ -133,7 +135,7 @@ export function embedPngTextChunk(
       const chunkPayload = base.subarray(offset + 8, offset + 8 + length);
       const nullIdx = chunkPayload.indexOf(0);
       const existingKey = nullIdx > 0 ? decoder.decode(chunkPayload.subarray(0, nullIdx)) : '';
-      if (existingKey === keyword) {
+      if (keywordsToStrip.has(existingKey)) {
         offset += totalChunkLen;
         continue;
       }

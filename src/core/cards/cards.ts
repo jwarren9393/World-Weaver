@@ -39,7 +39,9 @@ export function normalizeCardData(raw: unknown): CharacterCardV2 {
   }
   const obj = raw as Record<string, unknown>;
   const src =
-    obj['spec'] === 'chara_card_v2' && obj['data'] && typeof obj['data'] === 'object'
+    (obj['spec'] === 'chara_card_v2' || obj['spec'] === 'chara_card_v3') &&
+    obj['data'] &&
+    typeof obj['data'] === 'object'
       ? (obj['data'] as Record<string, unknown>)
       : obj;
 
@@ -95,9 +97,11 @@ export async function importCardFile(file: Blob): Promise<CardImportResult> {
   const bytes = new Uint8Array(buffer);
 
   if (isPngBytes(bytes)) {
-    const encoded = extractPngTextChunk(bytes, 'chara');
+    const encoded = extractPngTextChunk(bytes, 'ccv3') ?? extractPngTextChunk(bytes, 'chara');
     if (!encoded) {
-      throw new Error('PNG does not contain embedded SillyTavern/Anima character data (chara chunk).');
+      throw new Error(
+        'PNG does not contain embedded SillyTavern/Anima character data (ccv3/chara chunk).',
+      );
     }
     const jsonText = decodeBase64Utf8(encoded);
     const result = parseCardJson(jsonText);
@@ -153,6 +157,6 @@ export function exportEntityAsCardPng(
 ): Blob {
   const jsonText = exportEntityAsCardJson(source);
   const encoded = encodeBase64Utf8(jsonText);
-  const pngBytes = embedPngTextChunk(sourcePngBytes ?? null, 'chara', encoded);
+  const pngBytes = embedPngTextChunk(sourcePngBytes ?? null, 'chara', encoded, ['ccv3']);
   return new Blob([pngBytes.buffer as ArrayBuffer], { type: 'image/png' });
 }

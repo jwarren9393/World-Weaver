@@ -448,4 +448,102 @@ describe('Two-Lane R2 SyncClient + sync-worker integration', () => {
     const res = await client.ping();
     expect(res.ok).toBe(true);
   });
+
+  it('keeps local DB and lastEtag untouched if pull fails during media validation, download, or hash check (F-01)', async () => {
+    const { store, fetchImpl } = createMockR2Env();
+    const deviceA = createDeviceHarness(fetchImpl);
+    const putRes = await deviceA.media.put(new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/png' }), {
+      kind: 'portrait',
+    });
+
+    await deviceA.db.batch([
+      { sql: `INSERT INTO worlds (id, name, created_at, updated_at) VALUES ('w-cloud', 'Cloud', 1, 1);` },
+      { sql: `INSERT INTO timeline_branches (id, world_id, name, status, created_at) VALUES ('b1', 'w-cloud', 'Main Canon', 'canon', 1);` },
+      {
+        sql: `INSERT INTO media_assets (id, world_id, kind, mime_type, byte_size, opfs_path, thumb_media_id, r2_synced, created_at)
+              VALUES (?, 'w-cloud', 'portrait', 'image/png', ?, ?, NULL, 0, 1);`,
+        bind: [putRes.asset.id, putRes.asset.byteSize, putRes.asset.opfsPath],
+      },
+    ]);
+    const pushRes = await deviceA.client.push();
+    expect(pushRes.status).toBe('pushed');
+    const cloudMediaKey = `media/${putRes.asset.id}.png`;
+
+    // Case 1: Hash mismatch (corrupted media blob in R2)
+    const origObj = store.get(cloudMediaKey)!;
+    store.set(cloudMediaKey, { ...origObj, body: new Uint8Array([99, 99, 99, 99]) });
+
+    const deviceB = createDeviceHarness(fetchImpl);
+    await deviceB.db.exec(`INSERT INTO worlds (id, name, created_at, updated_at) VALUES ('w-local', 'Local Safe', 1, 1);`);
+    const prevEtag = deviceB.getSettings().lastEtag;
+
+    await expect(deviceB.client.pull()).rejects.toMatchObject({
+      name: 'SyncError',
+      code: 'MEDIA_HASH_MISMATCH',
+    });
+    expect(await deviceB.db.query('SELECT id FROM worlds;')).toEqual([{ id: 'w-local' }]);
+    expect(deviceB.getSettings().lastEtag).toBe(prevEtag);
+    expect(deviceB.getSettings().lastStatus).toBe('error');
+
+    // Case 2: Media download HTTP 500
+    const failingFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/media/')) {
+        return new Response(JSON.stringify({ error: 'boom' }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return fetchImpl(input, init);
+    };
+    const deviceC = createDeviceHarness(failingFetch);
+    await deviceC.db.exec(`INSERT INTO worlds (id, name, created_at, updated_at) VALUES ('w-safe-c', 'Local C', 1, 1);`);
+    await expect(deviceC.client.pull()).rejects.toMatchObject({
+      name: 'SyncError',
+      code: 'SERVER_ERROR',
+    });
+    expect(await deviceC.db.query('SELECT id FROM worlds;')).toEqual([{ id: 'w-safe-c' }]);
+    expect(deviceC.getSettings().lastEtag).toBeNull();
+    expect(deviceC.getSettings().lastStatus).toBe('error');
+
+    // Case 3: Invalid opfs_path in ledger.tables.media_assets
+    const badPathLedger = {
+      schemaVersion: 2,
+      exportedAt: Date.now(),
+      tables: {
+        media_assets: [
+          {
+            id: putRes.asset.id,
+            world_id: 'w-cloud',
+            kind: 'portrait',
+            mime_type: 'image/png',
+            byte_size: 4,
+            opfs_path: '/media/../evil.png',
+            thumb_media_id: null,
+            r2_synced: 0,
+            created_at: 1,
+          },
+        ],
+      },
+    };
+    const badPathFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/sync')) {
+        return new Response(JSON.stringify(badPathLedger), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', ETag: '"etag-bad"' },
+        });
+      }
+      return new Response('unexpected', { status: 500 });
+    };
+    const deviceD = createDeviceHarness(badPathFetch);
+    await deviceD.db.exec(`INSERT INTO worlds (id, name, created_at, updated_at) VALUES ('w-safe-d', 'Local D', 1, 1);`);
+    await expect(deviceD.client.pull()).rejects.toMatchObject({
+      name: 'SyncError',
+      code: 'INVALID_SNAPSHOT',
+    });
+    expect(await deviceD.db.query('SELECT id FROM worlds;')).toEqual([{ id: 'w-safe-d' }]);
+    expect(deviceD.getSettings().lastEtag).toBeNull();
+    expect(deviceD.getSettings().lastStatus).toBe('error');
+  });
 });

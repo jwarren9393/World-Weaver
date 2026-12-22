@@ -174,4 +174,24 @@ describe('Order-2 Markov & Phonetic Conlang Name Engine', () => {
       expect(name).not.toMatch(/(.)\1\1/i);
     }
   });
+
+  it('strips Markov sentinel chars (^/$) from user samples and guards walkChain with maxSteps (F-30)', () => {
+    const samples = parseNameSamples('ka^b\nla^c\nma$d\n^$');
+    expect(samples).toEqual(['kab', 'lac', 'mad']);
+
+    const model = trainMarkovModel(['ka^b', 'la^c', 'ma^d', 'na^e'], 1);
+    expect(model.samples.every((s) => !s.includes('^') && !s.includes('$'))).toBe(true);
+
+    // Even a manually poisoned model whose only transition is '^' must terminate immediately
+    const poisoned = {
+      ...model,
+      order: 1 as const,
+      starts: { a: 1 },
+      transitions1: { a: { '^': 1 } },
+      transitions2: {},
+    };
+    const rng = createGeneratorRng('poison-guard');
+    const result = generateFromMarkovModel(poisoned, rng, { minLen: 3, maxLen: 8 });
+    expect(result.length).toBeGreaterThanOrEqual(1);
+  });
 });

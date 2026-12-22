@@ -101,6 +101,7 @@ export function parseNameSamples(raw: string, maxSamples = 200): string[] {
   for (const part of parts) {
     const cleaned = part
       .replace(/^[\s*\-•\d.)]+/, '')
+      .replace(/[\^$]/g, '')
       .replace(/\s{2,}/g, ' ')
       .trim();
     if (cleaned.length < 2) continue;
@@ -140,7 +141,10 @@ export function trainMarkovModel(rawSamples: readonly string[], order: 1 | 2 = 2
   const cleaned: string[] = [];
   const seen = new Set<string>();
   for (const s of rawSamples) {
-    const trimmed = String(s).replace(/\s{2,}/g, ' ').trim();
+    const trimmed = String(s)
+      .replace(/[\^$]/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
     if (trimmed.length < 2) continue;
     const lower = trimmed.toLowerCase();
     if (seen.has(lower)) continue;
@@ -293,8 +297,11 @@ function walkChain(
   if (!out) return '';
 
   const hardCap = Math.max(4, Math.min(36, maxLen + 2));
+  const maxSteps = hardCap * 3;
+  let steps = 0;
 
-  while (out.length < hardCap) {
+  while (out.length < hardCap && steps < maxSteps) {
+    steps += 1;
     let next: string | null = null;
     if (model.order === 2 && out.length >= 2) {
       const ctx2 = out.slice(-2);
