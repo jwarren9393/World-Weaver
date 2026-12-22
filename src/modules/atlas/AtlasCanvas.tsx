@@ -104,6 +104,7 @@ interface CommittedStrokesLayerProps {
   strokes: readonly MapStrokeRecord[];
   overlayMeta?: MapOverlayMetadata;
   zoomScale: number;
+  fitScale: number;
   showAllZoomTiers: boolean;
   mapWidth: number;
   mapHeight: number;
@@ -120,6 +121,7 @@ const CommittedStrokesLayer = React.memo(function CommittedStrokesLayer({
   strokes,
   overlayMeta,
   zoomScale,
+  fitScale,
   showAllZoomTiers,
   mapWidth,
   mapHeight,
@@ -143,7 +145,8 @@ const CommittedStrokesLayer = React.memo(function CommittedStrokesLayer({
         if (meta?.kind === 'stamp' || meta?.kind === 'label') {
           const anchor = stroke.points[0];
           if (!anchor) return null;
-          const visible = isSelected || isZoomTierVisible(meta.zoomTier, zoomScale, showAllZoomTiers);
+          const visible =
+            isSelected || isZoomTierVisible(meta.zoomTier, zoomScale, showAllZoomTiers, fitScale);
           if (!visible) return null;
 
           const cx = anchor.x * mapWidth;
@@ -259,7 +262,11 @@ const CommittedStrokesLayer = React.memo(function CommittedStrokesLayer({
         const isPolygon = stroke.tool === 'polygon';
         const isRuler = stroke.tool === 'ruler';
         const isSmooth = stroke.tool === 'freehand';
-        if (isPolygon && !isSelected && !isZoomTierVisible(meta?.zoomTier, zoomScale, showAllZoomTiers)) {
+        if (
+          isPolygon &&
+          !isSelected &&
+          !isZoomTierVisible(meta?.zoomTier, zoomScale, showAllZoomTiers, fitScale)
+        ) {
           return null;
         }
         const d = strokePointsToSvgPath(stroke.points, mapWidth, mapHeight, {
@@ -385,6 +392,7 @@ interface PinsLayerProps {
   entitiesById?: ReadonlyMap<string, EntityRecord>;
   overlayMeta?: MapOverlayMetadata;
   zoomScale: number;
+  fitScale: number;
   showAllZoomTiers: boolean;
   selectedPinId: string | null;
   interactive: boolean;
@@ -397,6 +405,7 @@ const PinsLayer = React.memo(function PinsLayer({
   entitiesById,
   overlayMeta,
   zoomScale,
+  fitScale,
   showAllZoomTiers,
   selectedPinId,
   interactive,
@@ -410,7 +419,10 @@ const PinsLayer = React.memo(function PinsLayer({
       {pins.map((pin) => {
         const isSelected = pin.id === selectedPinId;
         const meta = getPinMeta(overlayMeta, pin.id, pin.overridesPinId);
-        if (!isSelected && !isZoomTierVisible(meta?.zoomTier, zoomScale, showAllZoomTiers)) {
+        if (
+          !isSelected &&
+          !isZoomTierVisible(meta?.zoomTier, zoomScale, showAllZoomTiers, fitScale)
+        ) {
           return null;
         }
         const hasTarget = Boolean(pin.linkedChildMapId || pin.entityId);
@@ -982,6 +994,9 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
         if (!stroke || stroke.points.length === 0) continue;
         const meta = getStrokeMeta(overlayMeta, stroke.id, stroke.overridesStrokeId);
         if (stroke.tool === 'polygon' && meta?.kind !== 'stamp' && meta?.kind !== 'label') continue;
+        if (!isZoomTierVisible(meta?.zoomTier, scale, showAllZoomTiers, fitScaleRef.current)) {
+          continue;
+        }
         const threshold =
           meta?.kind === 'stamp' || meta?.kind === 'label'
             ? Math.max(22, (meta.kind === 'stamp' ? STAMP_SIZE_PX[meta.stampSize ?? 'm'] : 28) * 0.65 * scale)
@@ -1009,7 +1024,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       }
       return null;
     },
-    [mapHeight, mapWidth, overlayMeta, strokes],
+    [mapHeight, mapWidth, overlayMeta, showAllZoomTiers, strokes],
   );
 
   const cancelTouchHoldTimer = useCallback(() => {
@@ -1387,6 +1402,41 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     }
 
     // Eraser swipe
+    if (e.type === 'pointercancel') {
+      if (isErasingRef.current) {
+        isErasingRef.current = false;
+        erasedInSwipeRef.current.clear();
+      }
+      if (pendingPinRef.current?.pointerId === e.pointerId) {
+        pendingPinRef.current = null;
+      }
+      if (vectorVertexDragRef.current?.pointerId === e.pointerId) {
+        vectorVertexDragRef.current = null;
+        setVectorRegionDragOverride(null);
+      }
+      if (committedVertexDragRef.current?.pointerId === e.pointerId) {
+        committedVertexDragRef.current = null;
+        setCommittedDragOverride(null);
+      }
+      if (draggingDraftVertexRef.current?.pointerId === e.pointerId) {
+        draggingDraftVertexRef.current = null;
+      }
+      if (activeMultiPointRef.current?.pointerId === e.pointerId) {
+        activeMultiPointRef.current = null;
+        draftCursorRef.current = null;
+        scheduleDraftDraw();
+      }
+      if (panAnchorRef.current?.pointerId === e.pointerId) {
+        panAnchorRef.current = null;
+      }
+      if (isFreehandDrawingRef.current) {
+        isFreehandDrawingRef.current = false;
+        draftPointsRef.current = [];
+        scheduleDraftDraw();
+      }
+      return;
+    }
+
     if (isErasingRef.current) {
       const norm = clientToNorm(e.clientX, e.clientY);
       if (norm) {
@@ -1483,6 +1533,41 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     if (activePointersRef.current.size < 2 && pinchAnchorRef.current) {
       pinchAnchorRef.current = null;
       syncZoomDisplay();
+    }
+
+    if (e.type === 'pointercancel') {
+      if (isErasingRef.current) {
+        isErasingRef.current = false;
+        erasedInSwipeRef.current.clear();
+      }
+      if (pendingPinRef.current?.pointerId === e.pointerId) {
+        pendingPinRef.current = null;
+      }
+      if (vectorVertexDragRef.current?.pointerId === e.pointerId) {
+        vectorVertexDragRef.current = null;
+        setVectorRegionDragOverride(null);
+      }
+      if (committedVertexDragRef.current?.pointerId === e.pointerId) {
+        committedVertexDragRef.current = null;
+        setCommittedDragOverride(null);
+      }
+      if (draggingDraftVertexRef.current?.pointerId === e.pointerId) {
+        draggingDraftVertexRef.current = null;
+      }
+      if (activeMultiPointRef.current?.pointerId === e.pointerId) {
+        activeMultiPointRef.current = null;
+        draftCursorRef.current = null;
+        scheduleDraftDraw();
+      }
+      if (panAnchorRef.current?.pointerId === e.pointerId) {
+        panAnchorRef.current = null;
+      }
+      if (isFreehandDrawingRef.current) {
+        isFreehandDrawingRef.current = false;
+        draftPointsRef.current = [];
+        scheduleDraftDraw();
+      }
+      return;
     }
 
     if (isErasingRef.current) {
@@ -1781,13 +1866,14 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
           }
           overlayMeta={overlayMeta}
           zoomScale={zoomScale}
+          fitScale={fitScale}
           showAllZoomTiers={showAllZoomTiers}
           mapWidth={mapWidth}
           mapHeight={mapHeight}
           scaleValue={map.scaleValue}
           scaleUnits={map.scaleUnits}
           selectedStrokeId={selectedStrokeId}
-          interactive={tool === 'select'}
+          interactive={tool === 'select' && !placingVectorPlace && !connectingFromNodeId}
           onSelectStroke={(id) => {
             onSelectPin(null);
             onSelectVectorTarget?.(null);
@@ -1816,6 +1902,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
             const targetStroke = strokes.find((s) => s.id === strokeId);
             if (!targetStroke || targetStroke.points.length === 0) return;
             onSelectPin(null);
+            onSelectVectorTarget?.(null);
             onSelectStroke(strokeId);
             try {
               containerRef.current?.setPointerCapture(e.pointerId);
@@ -1849,9 +1936,10 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
           entitiesById={entitiesById}
           overlayMeta={overlayMeta}
           zoomScale={zoomScale}
+          fitScale={fitScale}
           showAllZoomTiers={showAllZoomTiers}
           selectedPinId={selectedPinId}
-          interactive={tool === 'select'}
+          interactive={tool === 'select' && !placingVectorPlace && !connectingFromNodeId}
           onSelectPin={(id) => {
             onSelectStroke(null);
             onSelectVectorTarget?.(null);

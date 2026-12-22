@@ -638,6 +638,33 @@ export async function deleteBranch(branchId: string): Promise<void> {
       bind: [branch.parentBranchId, nextForkOrder, childId],
     });
   }
+  // Clean up app_kv keys for branch-only play sessions and entities before cascading delete
+  const branchSessions = await dbClient.query(
+    'SELECT id FROM play_sessions WHERE branch_id = ?',
+    [branchId],
+  );
+  const branchEntities = await dbClient.query(
+    'SELECT id FROM entities WHERE branch_id = ?',
+    [branchId],
+  );
+  for (const row of branchSessions) {
+    const id = typeof row['id'] === 'string' ? row['id'] : '';
+    if (id) {
+      statements.push({
+        sql: 'DELETE FROM app_kv WHERE key = ?',
+        bind: [`play_session_meta:${id}`],
+      });
+    }
+  }
+  for (const row of branchEntities) {
+    const id = typeof row['id'] === 'string' ? row['id'] : '';
+    if (id) {
+      statements.push({
+        sql: 'DELETE FROM app_kv WHERE key = ?',
+        bind: [`custom_name_profile:${id}`],
+      });
+    }
+  }
   statements.push({ sql: 'DELETE FROM timeline_branches WHERE id = ?', bind: [branchId] });
   await dbClient.batch(statements);
 }

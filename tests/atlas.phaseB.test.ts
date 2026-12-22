@@ -109,26 +109,43 @@ describe('Atlas Phase B — Zoom Tiers, Overlay Metadata, Stamps, Labels & Regio
       .run('branch-main', 'world-1', now);
   });
 
-  it('evaluates zoom tier visibility thresholds accurately and respects the showAll override', () => {
+  it('evaluates fitScale-relative zoom tier visibility thresholds accurately and respects the showAll override', () => {
     // Always & world are visible even when deeply zoomed out
     expect(isZoomTierVisible(undefined, 0.25, false)).toBe(true);
     expect(isZoomTierVisible('always', 0.25, false)).toBe(true);
     expect(isZoomTierVisible('world', 0.35, false)).toBe(true);
 
-    // Region appears at or above threshold (0.9x)
+    // Region appears at or above threshold (1.25x fitScale)
     expect(isZoomTierVisible('region', ZOOM_TIER_THRESHOLDS.region - 0.05, false)).toBe(false);
     expect(isZoomTierVisible('region', ZOOM_TIER_THRESHOLDS.region, false)).toBe(true);
-    expect(isZoomTierVisible('region', 1.4, false)).toBe(true);
+    expect(isZoomTierVisible('region', 1.6, false)).toBe(true);
 
-    // Local appears at or above threshold (1.6x)
-    expect(isZoomTierVisible('local', 0.8, false)).toBe(false);
+    // Local appears at or above threshold (2.2x fitScale)
+    expect(isZoomTierVisible('local', 1.0, false)).toBe(false);
     expect(isZoomTierVisible('local', ZOOM_TIER_THRESHOLDS.local - 0.05, false)).toBe(false);
     expect(isZoomTierVisible('local', ZOOM_TIER_THRESHOLDS.local, false)).toBe(true);
     expect(isZoomTierVisible('local', 3.0, false)).toBe(true);
 
+    // Respects non-1 fitScale (e.g. large 2048x1280 map fitted at 0.45x)
+    expect(isZoomTierVisible('region', 0.45 * 1.2, false, 0.45)).toBe(false);
+    expect(isZoomTierVisible('region', 0.45 * 1.25, false, 0.45)).toBe(true);
+    expect(isZoomTierVisible('local', 0.45 * 2.1, false, 0.45)).toBe(false);
+    expect(isZoomTierVisible('local', 0.45 * 2.2, false, 0.45)).toBe(true);
+
     // All Zoom Tiers override shows everything at any zoom level
     expect(isZoomTierVisible('region', 0.25, true)).toBe(true);
     expect(isZoomTierVisible('local', 0.25, true)).toBe(true);
+  });
+
+  it('preserves explicit always zoomTier on CoW overrides so inherited parent tier is overridden (F-34)', () => {
+    let meta = createEmptyOverlayMeta();
+    meta = setPinMeta(meta, 'pin-parent', { zoomTier: 'local' });
+    meta = setPinMeta(meta, 'pin-child', { zoomTier: 'always' }, true);
+    expect(meta.pins['pin-child']).toEqual({ zoomTier: 'always' });
+
+    meta = setStrokeMeta(meta, 'stroke-parent', { zoomTier: 'region' });
+    meta = setStrokeMeta(meta, 'stroke-child', { zoomTier: 'always' }, 'stroke-parent');
+    expect(meta.strokes['stroke-child']).toEqual({ zoomTier: 'always' });
   });
 
   it('persists, reloads, deletes, and cleans up overlay metadata via app_kv without secret prefixes', async () => {

@@ -65,7 +65,7 @@ export interface RenderSketchModalProps {
   defaultStylePresetId?: MapStylePresetId;
   onClose: () => void;
   onCreateNewMap: (mediaId: string, title: string, width: number, height: number) => Promise<void>;
-  onApplyAsBaseImage?: (mediaId: string) => Promise<void>;
+  onApplyAsBaseImage?: (mediaId: string, width: number, height: number) => Promise<void>;
 }
 
 const ASPECT_PRESETS = [
@@ -103,8 +103,8 @@ interface SavedSketchDraft {
 
 const savedSketchDrafts = new Map<string, SavedSketchDraft>();
 
-export function clearSavedSketchDraft(mapId: string | null): void {
-  const key = mapId ?? '__new_map__';
+export function clearSavedSketchDraft(mapId: string | null, worldId?: string): void {
+  const key = mapId ?? `__new_map__:${worldId ?? 'default'}`;
   const existing = savedSketchDrafts.get(key);
   if (existing?.renderedPreview) {
     URL.revokeObjectURL(existing.renderedPreview.previewUrl);
@@ -197,8 +197,29 @@ export function RenderSketchModal({
     startPanY: number;
   }>({ active: false, startX: 0, startY: 0, startPanX: 0, startPanY: 0 });
 
-  const draftKey = activeMap?.id ?? '__new_map__';
+  const draftKey = activeMap?.id ?? `__new_map__:${worldId}`;
+  const openRef = useRef(open);
+  openRef.current = open;
+  const activeDraftKeyRef = useRef(draftKey);
+  activeDraftKeyRef.current = draftKey;
+  const generationSeqRef = useRef(0);
+  const modelsReqSeqRef = useRef(0);
+  const lightboxViewportRef = useRef<HTMLDivElement | null>(null);
   const targetTitle = activeMap?.title ?? (newMapTitle.trim() || defaultMapTitle?.trim() || 'New Map');
+
+  // Native non-passive wheel listener for AI Render lightbox zoom
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const el = lightboxViewportRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+      setLightboxZoom((z) => Math.max(0.5, Math.min(6, Number((z * factor).toFixed(3)))));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [lightboxOpen]);
 
   // Initialize or restore modal state on open
   useEffect(() => {
@@ -425,6 +446,7 @@ export function RenderSketchModal({
   }, [open, displayedModels, selectedModelId]);
 
   const loadModels = async (subOnly: boolean, preferredModelId?: string) => {
+    const seq = ++modelsReqSeqRef.current;
     const settings = getNanoGptSettings();
     if (settings.imageProvider === 'none') {
       setModels([]);
@@ -436,6 +458,7 @@ export function RenderSketchModal({
     try {
       const effectiveSubOnly = settings.imageProvider === 'nanogpt' ? subOnly : false;
       const list = await nanoGptClient.listImageModels({ subscriptionOnly: effectiveSubOnly });
+      if (seq !== modelsReqSeqRef.current || !openRef.current) return;
       setModels(list);
       const needsImg2Img = mode === 'sketch' && img2imgOnly;
       const compatible = needsImg2Img ? list.filter((m) => m.supportsImageToImage) : list;
@@ -451,9 +474,12 @@ export function RenderSketchModal({
         return pool[0]?.id ?? '';
       });
     } catch (err) {
+      if (seq !== modelsReqSeqRef.current || !openRef.current) return;
       setError(err instanceof Error ? err.message : 'Failed to load image models.');
     } finally {
-      setLoadingModels(false);
+      if (seq === modelsReqSeqRef.current) {
+        setLoadingModels(false);
+      }
     }
   };
 
@@ -512,6 +538,9 @@ export function RenderSketchModal({
       return;
     }
 
+    const requestDraftKey = draftKey;
+    const seq = ++generationSeqRef.current;
+
     setGenerating(true);
     setConfirmPaidOpen(false);
     setError(null);
@@ -568,6 +597,14 @@ export function RenderSketchModal({
         promptUsed: prompt.trim(),
       });
 
+      const isCurrentRequest =
+        openRef.current &&
+        activeDraftKeyRef.current === requestDraftKey &&
+        generationSeqRef.current === seq;
+      if (!isCurrentRequest) {
+        return;
+      }
+
       const previewUrl = URL.createObjectURL(result.blob);
       const nextPreview: RenderedPreviewData = {
         mediaId: stored.asset.id,
@@ -582,7 +619,7 @@ export function RenderSketchModal({
         return nextPreview;
       });
       setRestoredFromDraft(false);
-      savedSketchDrafts.set(draftKey, {
+      savedSketchDrafts.set(requestDraftKey, {
         renderedPreview: nextPreview,
         mode,
         stylePresetId,
@@ -599,15 +636,23 @@ export function RenderSketchModal({
         selectedModelId,
       });
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : isScratchMode
-            ? 'Base map generation failed.'
-            : 'Sketch rendering failed.',
-      );
+      if (
+        openRef.current &&
+        activeDraftKeyRef.current === requestDraftKey &&
+        generationSeqRef.current === seq
+      ) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : isScratchMode
+              ? 'Base map generation failed.'
+              : 'Sketch rendering failed.',
+        );
+      }
     } finally {
-      setGenerating(false);
+      if (generationSeqRef.current === seq) {
+        setGenerating(false);
+      }
     }
   };
 
@@ -620,7 +665,7 @@ export function RenderSketchModal({
   };
 
   const handleDiscardDraft = () => {
-    clearSavedSketchDraft(activeMap?.id ?? null);
+    clearSavedSketchDraft(activeMap?.id ?? null, worldId);
     setRenderedPreview(null);
     setRestoredFromDraft(false);
     setLightboxOpen(false);
@@ -1228,7 +1273,7 @@ export function RenderSketchModal({
                       renderedPreview.height,
                     )
                       .then(() => {
-                        clearSavedSketchDraft(activeMap?.id ?? null);
+                        clearSavedSketchDraft(activeMap?.id ?? null, worldId);
                         setRenderedPreview(null);
                         setRestoredFromDraft(false);
                         onClose();
@@ -1248,9 +1293,13 @@ export function RenderSketchModal({
                     disabled={savingAction !== null}
                     onClick={() => {
                       setSavingAction('apply-base');
-                      void onApplyAsBaseImage(renderedPreview.mediaId)
+                      void onApplyAsBaseImage(
+                        renderedPreview.mediaId,
+                        renderedPreview.width,
+                        renderedPreview.height,
+                      )
                         .then(() => {
-                          clearSavedSketchDraft(activeMap?.id ?? null);
+                          clearSavedSketchDraft(activeMap?.id ?? null, worldId);
                           setRenderedPreview(null);
                           setRestoredFromDraft(false);
                           onClose();
@@ -1393,11 +1442,7 @@ export function RenderSketchModal({
           </div>
 
           <div
-            onWheel={(e) => {
-              e.preventDefault();
-              const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-              setLightboxZoom((z) => Math.max(0.5, Math.min(6, Number((z * factor).toFixed(3)))));
-            }}
+            ref={lightboxViewportRef}
             onPointerDown={(e) => {
               try {
                 e.currentTarget.setPointerCapture(e.pointerId);

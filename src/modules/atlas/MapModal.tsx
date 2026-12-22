@@ -31,8 +31,22 @@ export interface MapModalProps {
   onCreate: (input: CreateMapInput) => Promise<void>;
   onUpdate: (mapId: string, patch: UpdateMapInput) => Promise<void>;
   onDelete: (mapId: string) => Promise<void>;
-  onOpenGenerateFromScratch?: (options: { title: string; width: number; height: number }) => void;
-  onOpenProceduralTerrain?: (options: { title: string; width: number; height: number }) => void;
+  onOpenGenerateFromScratch?: (options: {
+    title: string;
+    width: number;
+    height: number;
+    parentMapId?: string | null;
+    scaleValue?: number;
+    scaleUnits?: string;
+  }) => void;
+  onOpenProceduralTerrain?: (options: {
+    title: string;
+    width: number;
+    height: number;
+    parentMapId?: string | null;
+    scaleValue?: number;
+    scaleUnits?: string;
+  }) => void;
 }
 
 type BaseImageMode = 'procedural' | 'upload' | 'library' | 'blank' | 'generate';
@@ -276,11 +290,15 @@ export function MapModal({
         }
       } else if (mode === 'procedural') {
         if (onOpenProceduralTerrain) {
+          const parsedScale = Number(scaleValue);
           onClose();
           onOpenProceduralTerrain({
             title: trimmedTitle,
             width: blankSize.width,
             height: blankSize.height,
+            parentMapId: parentMapId || null,
+            ...(Number.isFinite(parsedScale) && parsedScale > 0 ? { scaleValue: parsedScale } : {}),
+            scaleUnits,
           });
           setSaving(false);
           return;
@@ -290,11 +308,15 @@ export function MapModal({
         height = blankSize.height;
       } else if (mode === 'generate') {
         if (onOpenGenerateFromScratch) {
+          const parsedScale = Number(scaleValue);
           onClose();
           onOpenGenerateFromScratch({
             title: trimmedTitle,
             width: blankSize.width,
             height: blankSize.height,
+            parentMapId: parentMapId || null,
+            ...(Number.isFinite(parsedScale) && parsedScale > 0 ? { scaleValue: parsedScale } : {}),
+            scaleUnits,
           });
           setSaving(false);
           return;
@@ -504,7 +526,7 @@ export function MapModal({
             {mode === 'procedural' && (
               <div className="space-y-3 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-3.5 text-xs">
                 <p className="text-[var(--ww-text-muted)]">
-                  Generate a high-resolution Terrain landmass, Modern City Grid, or Sci-Fi Star Sector 100% offline with zero AI or API keys. Auto-selects the best generator for your world’s Setting Pack.
+                  Generate a high-resolution Terrain landmass or Modern City Grid 100% offline with zero AI or API keys. Auto-selects the best generator for your world’s Setting Pack.
                 </p>
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                   {BLANK_PRESETS.map((preset) => {

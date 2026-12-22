@@ -189,16 +189,10 @@ export function NameStylePanel({
                 onChange={(e) => setSelectedBaseProfile(e.target.value as NameProfileId)}
                 className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-3 py-2 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
               >
-                {(['fantasy', 'modern', 'scifi'] as const).map((group) => (
+                {(['fantasy', 'modern'] as const).map((group) => (
                   <optgroup
                     key={group}
-                    label={
-                      group === 'fantasy'
-                        ? 'Fantasy / Historical'
-                        : group === 'modern'
-                          ? 'Modern / Urban'
-                          : 'Sci-Fi / Space'
-                    }
+                    label={group === 'fantasy' ? 'Fantasy / Historical' : 'Modern / Urban'}
                   >
                     {sortedProfiles
                       .filter((p) => p.corpusGroup === group)

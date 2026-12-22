@@ -72,10 +72,12 @@ import { resolveInitialAtlasMapId } from './mapHub';
 import { MapModal } from './MapModal';
 import { PinPopover } from './PinPopover';
 import {
+  deleteMapTerrainRecipe,
   getRecipeGeneratorKind,
   loadProceduralMapRecipe,
   saveProceduralMapRecipe,
   type ProceduralMapRecipe,
+  type TerrainRegionBounds,
 } from './proceduralTerrain';
 import { RegionCardPopover } from './RegionCardPopover';
 import { clearSavedSketchDraft, RenderSketchModal } from './RenderSketchModal';
@@ -163,6 +165,10 @@ export function AtlasPage(): React.JSX.Element {
 
   const [maps, setMaps] = useState<MapRecord[]>([]);
   const [activeMapId, setActiveMapId] = useState<string | null>(null);
+  const activeMapIdRef = useRef<string | null>(activeMapId);
+  useEffect(() => {
+    activeMapIdRef.current = activeMapId;
+  }, [activeMapId]);
   const [layers, setLayers] = useState<MapLayerRecord[]>([]);
   const [pins, setPins] = useState<MapPinRecord[]>([]);
   const [strokes, setStrokes] = useState<MapStrokeRecord[]>([]);
@@ -180,7 +186,7 @@ export function AtlasPage(): React.JSX.Element {
   const [penOnly, setPenOnly] = useState(false);
   const [strokeColor, setStrokeColor] = useState<string>(CARTOGRAPHY_COLORS[0]);
   const [strokeWidth, setStrokeWidth] = useState<number>(3);
-  const [fillOpacity, setFillOpacity] = useState<number>(0.2);
+  const fillOpacity = 0.2;
 
   // Phase B: Zoom tiers, Stamps, Labels
   const [showAllZoomTiers, setShowAllZoomTiers] = useState(false);
@@ -237,6 +243,9 @@ export function AtlasPage(): React.JSX.Element {
     title?: string;
     width?: number;
     height?: number;
+    parentMapId?: string | null;
+    scaleValue?: number;
+    scaleUnits?: string;
   }>({});
   const sortedStampDefs = useMemo(() => {
     const sorted = sortStampsBySettingPack(STAMP_DEFS, activeSettingPack);
@@ -879,11 +888,14 @@ export function AtlasPage(): React.JSX.Element {
   }, [selectedVectorTarget, persistVectorData]);
 
   const persistOverlayMeta = useCallback(
-    async (next: MapOverlayMetadata) => {
-      if (!activeMap) return;
-      overlayMetaRef.current = next;
-      setOverlayMeta(next);
-      await saveMapOverlayMeta(activeMap.id, next);
+    async (next: MapOverlayMetadata, targetMapId?: string) => {
+      const resolvedMapId = targetMapId ?? activeMap?.id;
+      if (!resolvedMapId) return;
+      if (activeMapIdRef.current === resolvedMapId) {
+        overlayMetaRef.current = next;
+        setOverlayMeta(next);
+      }
+      await saveMapOverlayMeta(resolvedMapId, next);
     },
     [activeMap],
   );
@@ -959,11 +971,12 @@ export function AtlasPage(): React.JSX.Element {
   const handlePlacePin = useCallback(
     async (xNorm: number, yNorm: number) => {
       if (!activeMap || !activeBranch) return;
+      const targetMapId = activeMap.id;
       const layer = await ensureLayerForTool('pin');
       if (!layer) return;
 
       const created = await createMapPin({
-        mapId: activeMap.id,
+        mapId: targetMapId,
         layerId: layer.id,
         branchId: activeBranch.id,
         xNorm,
@@ -971,6 +984,7 @@ export function AtlasPage(): React.JSX.Element {
         icon: 'pin',
         label: '',
       });
+      if (activeMapIdRef.current !== targetMapId) return;
       setPins((prev) => [...prev, created]);
       setUndoHistory((prev) => [...prev, { kind: 'pin', id: created.id }]);
       setSelectedStrokeId(null);
@@ -1057,11 +1071,13 @@ export function AtlasPage(): React.JSX.Element {
   const handlePlaceStamp = useCallback(
     async (xNorm: number, yNorm: number) => {
       if (!activeMap || !activeBranch) return;
+      const targetMapId = activeMap.id;
+      const baseMeta = overlayMetaRef.current;
       const layer = await ensureLayerForTool('stamp');
       if (!layer) return;
 
       const created = await createMapStroke({
-        mapId: activeMap.id,
+        mapId: targetMapId,
         layerId: layer.id,
         branchId: activeBranch.id,
         tool: 'freehand',
@@ -1071,15 +1087,17 @@ export function AtlasPage(): React.JSX.Element {
         points: [{ x: xNorm, y: yNorm }],
         label: getStampDef(activeStampKind).label,
       });
-      setStrokes((prev) => [...prev, created]);
-      setUndoHistory((prev) => [...prev, { kind: 'stroke', id: created.id }]);
-      const nextMeta = setStrokeMeta(overlayMetaRef.current, created.id, {
+      const currentMeta = activeMapIdRef.current === targetMapId ? overlayMetaRef.current : baseMeta;
+      const nextMeta = setStrokeMeta(currentMeta, created.id, {
         kind: 'stamp',
         stampKind: activeStampKind,
         stampSize: activeStampSize,
         zoomTier: activeStampZoomTier,
       });
-      await persistOverlayMeta(nextMeta);
+      await persistOverlayMeta(nextMeta, targetMapId);
+      if (activeMapIdRef.current !== targetMapId) return;
+      setStrokes((prev) => [...prev, created]);
+      setUndoHistory((prev) => [...prev, { kind: 'stroke', id: created.id }]);
     },
     [
       activeMap,
@@ -1096,12 +1114,14 @@ export function AtlasPage(): React.JSX.Element {
   const handlePlaceLabel = useCallback(
     async (xNorm: number, yNorm: number) => {
       if (!activeMap || !activeBranch) return;
+      const targetMapId = activeMap.id;
+      const baseMeta = overlayMetaRef.current;
       const layer = await ensureLayerForTool('label');
       if (!layer) return;
 
       const presetDef = getLabelPresetDef(activeLabelPreset);
       const created = await createMapStroke({
-        mapId: activeMap.id,
+        mapId: targetMapId,
         layerId: layer.id,
         branchId: activeBranch.id,
         tool: 'freehand',
@@ -1111,16 +1131,18 @@ export function AtlasPage(): React.JSX.Element {
         points: [{ x: xNorm, y: yNorm }],
         label: `${getSettingPackShortLabelName(activeSettingPack, presetDef.id)} Name`,
       });
-      setStrokes((prev) => [...prev, created]);
-      setUndoHistory((prev) => [...prev, { kind: 'stroke', id: created.id }]);
-      const nextMeta = setStrokeMeta(overlayMetaRef.current, created.id, {
+      const currentMeta = activeMapIdRef.current === targetMapId ? overlayMetaRef.current : baseMeta;
+      const nextMeta = setStrokeMeta(currentMeta, created.id, {
         kind: 'label',
         labelPreset: activeLabelPreset,
         labelSize: activeLabelSize,
         labelRotation: activeLabelRotation,
         zoomTier: activeLabelZoomTier,
       });
-      await persistOverlayMeta(nextMeta);
+      await persistOverlayMeta(nextMeta, targetMapId);
+      if (activeMapIdRef.current !== targetMapId) return;
+      setStrokes((prev) => [...prev, created]);
+      setUndoHistory((prev) => [...prev, { kind: 'stroke', id: created.id }]);
       setSelectedPinId(null);
       setSelectedStrokeId(created.id);
       setTool('select');
@@ -1141,11 +1163,23 @@ export function AtlasPage(): React.JSX.Element {
 
   const handleClearCanvas = useCallback(async () => {
     if (clearingCanvas || strokes.length === 0) return;
+    const targetMapId = activeMap?.id;
+    const baseMeta = overlayMetaRef.current;
     setClearingCanvas(true);
     try {
+      let nextMeta = baseMeta;
+      let metaChanged = false;
       for (const s of strokes) {
         await deleteMapStroke(s.id, activeBranch?.id);
+        if (isOverlayRowOwnedByBranch(s, activeBranch?.id) && s.id in nextMeta.strokes) {
+          nextMeta = removeStrokeMeta(nextMeta, s.id);
+          metaChanged = true;
+        }
       }
+      if (metaChanged && targetMapId) {
+        await persistOverlayMeta(nextMeta, targetMapId);
+      }
+      if (targetMapId && activeMapIdRef.current !== targetMapId) return;
       setStrokes([]);
       setSelectedStrokeId(null);
       setUndoHistory((prev) => prev.filter((u) => u.kind !== 'stroke'));
@@ -1153,7 +1187,7 @@ export function AtlasPage(): React.JSX.Element {
     } finally {
       setClearingCanvas(false);
     }
-  }, [activeBranch?.id, clearingCanvas, strokes]);
+  }, [activeBranch?.id, activeMap?.id, clearingCanvas, persistOverlayMeta, strokes]);
 
   const handleUpdateStrokePoints = useCallback(
     async (strokeId: string, points: StrokePoint[]) => {
@@ -1305,14 +1339,26 @@ export function AtlasPage(): React.JSX.Element {
   ]);
 
   const handleSavePin = async (pinId: string, patch: UpdateMapPinInput, zoomTier: ZoomTier) => {
+    const targetMapId = activeMap?.id;
+    const baseMeta = overlayMetaRef.current;
     const updated = await updateMapPin(pinId, patch, activeBranch?.id);
     if (updated) {
+      const currentMeta =
+        targetMapId && activeMapIdRef.current === targetMapId ? overlayMetaRef.current : baseMeta;
+      const nextMeta = setPinMeta(
+        currentMeta,
+        updated.id,
+        { zoomTier },
+        Boolean(updated.overridesPinId),
+      );
+      if (targetMapId) {
+        await persistOverlayMeta(nextMeta, targetMapId);
+      }
+      if (targetMapId && activeMapIdRef.current !== targetMapId) return;
       setPins((prev) => prev.map((p) => (p.id === pinId ? updated : p)));
       if (selectedPinId === pinId && updated.id !== pinId) {
         setSelectedPinId(updated.id);
       }
-      const nextMeta = setPinMeta(overlayMetaRef.current, updated.id, { zoomTier });
-      await persistOverlayMeta(nextMeta);
     }
   };
 
@@ -1403,17 +1449,55 @@ export function AtlasPage(): React.JSX.Element {
     return created;
   };
 
-  const handleUpdateMap = async (mapId: string, patch: UpdateMapInput) => {
+  const autoCreateParentCropPin = async (
+    parentMapId: string | null | undefined,
+    childMapId: string,
+    title: string,
+    cropBounds: TerrainRegionBounds | undefined,
+  ) => {
+    if (!parentMapId || !cropBounds || !activeBranch) return;
+    const parentLayers =
+      activeMap?.id === parentMapId ? layers : await listMapLayers(parentMapId);
+    const pinLayer =
+      parentLayers.find((l) => l.name.toLowerCase() === 'pins') ?? parentLayers[0];
+    if (!pinLayer) return;
+    const xNorm = Math.max(0, Math.min(1, (cropBounds.x0 + cropBounds.x1) * 0.5));
+    const yNorm = Math.max(0, Math.min(1, (cropBounds.y0 + cropBounds.y1) * 0.5));
+    await createMapPin({
+      mapId: parentMapId,
+      layerId: pinLayer.id,
+      branchId: activeBranch.id,
+      xNorm,
+      yNorm,
+      icon: 'pin',
+      label: title,
+      linkedChildMapId: childMapId,
+    });
+  };
+
+  const handleUpdateMap = async (
+    mapId: string,
+    patch: UpdateMapInput,
+    options?: { preserveRecipe?: boolean },
+  ) => {
     const updated = await updateMap(mapId, patch);
     if (updated) {
       setMaps((prev) =>
         prev.map((m) => (m.id === mapId ? updated : m)).sort((a, b) => a.title.localeCompare(b.title)),
       );
-      if (updated.baseMediaId) {
-        const asset = await getMediaAsset(updated.baseMediaId);
-        setBaseMediaOpfsPath(asset?.opfsPath ?? null);
-      } else {
-        setBaseMediaOpfsPath(null);
+      if (patch.baseMediaId !== undefined && !options?.preserveRecipe) {
+        await deleteMapTerrainRecipe(mapId);
+        if (activeMapIdRef.current === mapId) {
+          setActiveMapTerrainRecipe(null);
+        }
+      }
+      if (activeMapIdRef.current === mapId) {
+        if (updated.baseMediaId) {
+          const asset = await getMediaAsset(updated.baseMediaId);
+          setBaseMediaOpfsPath(asset?.opfsPath ?? null);
+        } else {
+          setBaseMediaOpfsPath(null);
+        }
       }
     }
   };
@@ -1594,16 +1678,21 @@ export function AtlasPage(): React.JSX.Element {
             setStudioTargetMap(null);
           }}
           onCreateNewMap={async (mediaId, title, width, height, recipe, meta) => {
+            const parentId = meta?.parentMapId ?? terrainStudioDefaults.parentMapId ?? null;
             const created = await handleCreateMap(
               {
                 worldId: activeWorld.id,
                 title,
-                parentMapId: meta?.parentMapId ?? null,
+                parentMapId: parentId,
                 baseMediaId: mediaId,
                 width,
                 height,
-                ...(meta?.scaleValue ? { scaleValue: meta.scaleValue } : {}),
-                ...(meta?.scaleUnits ? { scaleUnits: meta.scaleUnits } : {}),
+                ...(meta?.scaleValue ?? terrainStudioDefaults.scaleValue
+                  ? { scaleValue: meta?.scaleValue ?? terrainStudioDefaults.scaleValue }
+                  : {}),
+                ...(meta?.scaleUnits ?? terrainStudioDefaults.scaleUnits
+                  ? { scaleUnits: meta?.scaleUnits ?? terrainStudioDefaults.scaleUnits }
+                  : {}),
               },
               { select: false },
             );
@@ -1614,6 +1703,12 @@ export function AtlasPage(): React.JSX.Element {
               setVectorData(meta.vectorData);
             }
             setActiveMapTerrainRecipe(recipe);
+            await autoCreateParentCropPin(
+              parentId,
+              created.id,
+              title,
+              meta?.parentCropRect ?? meta?.regionBounds,
+            );
             selectMap(created.id);
             setStudioTargetMap(null);
           }}
@@ -1628,11 +1723,15 @@ export function AtlasPage(): React.JSX.Element {
                       await deleteMapVectorData(studioTargetMap.id);
                     }
                   }
-                  await handleUpdateMap(studioTargetMap.id, {
-                    baseMediaId: mediaId,
-                    width,
-                    height,
-                  });
+                  await handleUpdateMap(
+                    studioTargetMap.id,
+                    {
+                      baseMediaId: mediaId,
+                      width,
+                      height,
+                    },
+                    { preserveRecipe: true },
+                  );
                   selectMap(studioTargetMap.id);
                   setStudioTargetMap(null);
                 }
@@ -1960,10 +2059,58 @@ export function AtlasPage(): React.JSX.Element {
                             title="Delete Layer"
                             onClick={() => {
                               void deleteMapLayer(layer.id, activeBranch.id)
-                                .then(() => {
+                                .then(async () => {
+                                  const removedPinIds = new Set(
+                                    pins
+                                      .filter(
+                                        (p) =>
+                                          p.layerId === layer.id &&
+                                          isOverlayRowOwnedByBranch(p, activeBranch.id),
+                                      )
+                                      .map((p) => p.id),
+                                  );
+                                  const removedStrokeIds = new Set(
+                                    strokes
+                                      .filter(
+                                        (s) =>
+                                          s.layerId === layer.id &&
+                                          isOverlayRowOwnedByBranch(s, activeBranch.id),
+                                      )
+                                      .map((s) => s.id),
+                                  );
+                                  let nextMeta = overlayMetaRef.current;
+                                  let changed = false;
+                                  for (const id of removedPinIds) {
+                                    if (id in nextMeta.pins) {
+                                      nextMeta = removePinMeta(nextMeta, id);
+                                      changed = true;
+                                    }
+                                  }
+                                  for (const id of removedStrokeIds) {
+                                    if (id in nextMeta.strokes) {
+                                      nextMeta = removeStrokeMeta(nextMeta, id);
+                                      changed = true;
+                                    }
+                                  }
+                                  if (changed && activeMap) {
+                                    await persistOverlayMeta(nextMeta, activeMap.id);
+                                  }
                                   setLayers((prev) => prev.filter((l) => l.id !== layer.id));
                                   setPins((prev) => prev.filter((p) => p.layerId !== layer.id));
                                   setStrokes((prev) => prev.filter((s) => s.layerId !== layer.id));
+                                  setUndoHistory((prev) =>
+                                    prev.filter(
+                                      (u) =>
+                                        !(u.kind === 'pin' && removedPinIds.has(u.id)) &&
+                                        !(u.kind === 'stroke' && removedStrokeIds.has(u.id)),
+                                    ),
+                                  );
+                                  if (selectedPinId && removedPinIds.has(selectedPinId)) {
+                                    setSelectedPinId(null);
+                                  }
+                                  if (selectedStrokeId && removedStrokeIds.has(selectedStrokeId)) {
+                                    setSelectedStrokeId(null);
+                                  }
                                 })
                                 .catch((err) => {
                                   window.alert(
@@ -2204,7 +2351,7 @@ export function AtlasPage(): React.JSX.Element {
         />
 
         {/* Selected Pin Floating Popover */}
-        {selectedPin && (
+        {selectedPin && tool === 'select' && (
           <PinPopover
             pin={selectedPin}
             zoomTier={getPinMeta(overlayMeta, selectedPin.id, selectedPin.overridesPinId)?.zoomTier ?? 'always'}
@@ -2846,24 +2993,28 @@ export function AtlasPage(): React.JSX.Element {
                 ))}
               </div>
 
-              <span className="h-4 w-px bg-[var(--ww-border)]" />
+              {tool !== 'polygon' && (
+                <>
+                  <span className="h-4 w-px bg-[var(--ww-border)]" />
 
-              <div className="flex items-center gap-1">
-                {[2, 4, 7].map((w) => (
-                  <button
-                    key={w}
-                    type="button"
-                    onClick={() => setStrokeWidth(w)}
-                    className={`rounded-lg px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
-                      strokeWidth === w
-                        ? 'bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
-                        : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
-                    }`}
-                  >
-                    {w}px
-                  </button>
-                ))}
-              </div>
+                  <div className="flex items-center gap-1">
+                    {[2, 4, 7].map((w) => (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => setStrokeWidth(w)}
+                        className={`rounded-lg px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
+                          strokeWidth === w
+                            ? 'bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
+                            : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
+                        }`}
+                      >
+                        {w}px
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
 
               {tool === 'polygon' && (
                 <>
@@ -2886,23 +3037,6 @@ export function AtlasPage(): React.JSX.Element {
                         }`}
                       >
                         {mode.label}
-                      </button>
-                    ))}
-                  </div>
-                  <span className="h-4 w-px bg-[var(--ww-border)]" />
-                  <div className="flex items-center gap-1">
-                    {[0.15, 0.3, 0.45].map((op) => (
-                      <button
-                        key={op}
-                        type="button"
-                        onClick={() => setFillOpacity(op)}
-                        className={`rounded-lg px-1.5 py-0.5 text-[11px] font-medium cursor-pointer ${
-                          fillOpacity === op
-                            ? 'bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
-                            : 'text-[var(--ww-text-muted)] hover:text-[var(--ww-text)]'
-                        }`}
-                      >
-                        {Math.round(op * 100)}%
                       </button>
                     ))}
                   </div>
@@ -2969,7 +3103,11 @@ export function AtlasPage(): React.JSX.Element {
                   key={id}
                   type="button"
                   title={title}
-                  onClick={() => setTool(id)}
+                  onClick={() => {
+                    setTool(id);
+                    setPlacingVectorPlace(false);
+                    setConnectingRoadFromId(null);
+                  }}
                   className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                     active
                       ? 'bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
@@ -3037,6 +3175,7 @@ export function AtlasPage(): React.JSX.Element {
           setRenderSketchOpen(true);
         }}
         onOpenProceduralTerrain={(opts) => {
+          setStudioTargetMap(null);
           setTerrainStudioInitialRecipe(null);
           setTerrainStudioDefaults(opts);
           setTerrainStudioOpen(true);
@@ -3046,7 +3185,7 @@ export function AtlasPage(): React.JSX.Element {
       <TerrainStudioModal
         open={terrainStudioOpen}
         worldId={activeWorld.id}
-        activeMap={activeMap}
+        activeMap={studioTargetMap}
         initialRecipe={terrainStudioInitialRecipe}
         defaultMapTitle={terrainStudioDefaults.title}
         defaultWidth={terrainStudioDefaults.width}
@@ -3054,9 +3193,15 @@ export function AtlasPage(): React.JSX.Element {
         defaultStyle={activeSettingPack.defaultTerrainStyle}
         defaultGeneratorKind={activeSettingPack.defaultMapGenerator}
         defaultNameProfileId={getDefaultProfileIdForPack(activeSettingPack.id)}
-        onClose={() => setTerrainStudioOpen(false)}
+        onClose={() => {
+          setTerrainStudioOpen(false);
+          setStudioTargetMap(null);
+        }}
         onCreateNewMap={async (mediaId, title, width, height, recipe, meta) => {
-          const parentId = meta?.parentMapId ?? activeMap.parentMapId;
+          const parentId =
+            meta?.parentMapId ??
+            terrainStudioDefaults.parentMapId ??
+            (studioTargetMap ? studioTargetMap.parentMapId : null);
           const created = await handleCreateMap(
             {
               worldId: activeWorld.id,
@@ -3065,8 +3210,14 @@ export function AtlasPage(): React.JSX.Element {
               baseMediaId: mediaId,
               width,
               height,
-              scaleValue: meta?.scaleValue ?? activeMap.scaleValue,
-              scaleUnits: meta?.scaleUnits ?? activeMap.scaleUnits,
+              scaleValue:
+                meta?.scaleValue ??
+                terrainStudioDefaults.scaleValue ??
+                activeMap.scaleValue,
+              scaleUnits:
+                meta?.scaleUnits ??
+                terrainStudioDefaults.scaleUnits ??
+                activeMap.scaleUnits,
             },
             { select: false },
           );
@@ -3078,45 +3229,41 @@ export function AtlasPage(): React.JSX.Element {
           }
           setActiveMapTerrainRecipe(recipe);
 
-          // Auto-create a linked pin on the parent map at the center of the cropped regionBounds
-          if (parentId === activeMap.id && meta?.regionBounds && activeBranch) {
-            const pinLayer =
-              layers.find((l) => l.name.toLowerCase() === 'pins') ?? layers[0];
-            if (pinLayer) {
-              const b = meta.regionBounds;
-              const xNorm = Math.max(0, Math.min(1, (b.x0 + b.x1) * 0.5));
-              const yNorm = Math.max(0, Math.min(1, (b.y0 + b.y1) * 0.5));
-              await createMapPin({
-                mapId: activeMap.id,
-                layerId: pinLayer.id,
-                branchId: activeBranch.id,
-                xNorm,
-                yNorm,
-                icon: 'pin',
-                label: title,
-                linkedChildMapId: created.id,
-              });
-            }
-          }
+          await autoCreateParentCropPin(
+            parentId,
+            created.id,
+            title,
+            meta?.parentCropRect ?? meta?.regionBounds,
+          );
           selectMap(created.id);
+          setStudioTargetMap(null);
         }}
-        onApplyAsBaseImage={async (mediaId, width, height, recipe, nextVectorData) => {
-          await saveProceduralMapRecipe(activeMap.id, recipe);
-          if (nextVectorData !== undefined) {
-            if (nextVectorData) {
-              await saveMapVectorData(activeMap.id, nextVectorData);
-              vectorDataRef.current = nextVectorData;
-              setVectorData(nextVectorData);
-            } else {
-              await deleteMapVectorData(activeMap.id);
-              vectorDataRef.current = null;
-              setVectorData(null);
-              setSelectedVectorTarget(null);
-            }
-          }
-          setActiveMapTerrainRecipe(recipe);
-          await handleUpdateMap(activeMap.id, { baseMediaId: mediaId, width, height });
-        }}
+        onApplyAsBaseImage={
+          studioTargetMap
+            ? async (mediaId, width, height, recipe, nextVectorData) => {
+                await saveProceduralMapRecipe(studioTargetMap.id, recipe);
+                if (nextVectorData !== undefined) {
+                  if (nextVectorData) {
+                    await saveMapVectorData(studioTargetMap.id, nextVectorData);
+                    vectorDataRef.current = nextVectorData;
+                    setVectorData(nextVectorData);
+                  } else {
+                    await deleteMapVectorData(studioTargetMap.id);
+                    vectorDataRef.current = null;
+                    setVectorData(null);
+                    setSelectedVectorTarget(null);
+                  }
+                }
+                setActiveMapTerrainRecipe(recipe);
+                await handleUpdateMap(
+                  studioTargetMap.id,
+                  { baseMediaId: mediaId, width, height },
+                  { preserveRecipe: true },
+                );
+                setStudioTargetMap(null);
+              }
+            : undefined
+        }
       />
 
       <RenderSketchModal
@@ -3149,8 +3296,8 @@ export function AtlasPage(): React.JSX.Element {
             scaleUnits: activeMap.scaleUnits,
           });
         }}
-        onApplyAsBaseImage={async (mediaId) => {
-          await handleUpdateMap(activeMap.id, { baseMediaId: mediaId });
+        onApplyAsBaseImage={async (mediaId, width, height) => {
+          await handleUpdateMap(activeMap.id, { baseMediaId: mediaId, width, height });
         }}
       />
     </div>

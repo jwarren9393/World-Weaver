@@ -248,7 +248,42 @@ export async function deleteWorld(worldId: string): Promise<void> {
     ),
   );
 
-  statements.push({ sql: 'DELETE FROM app_kv WHERE key = ?', bind: [settingPackKvKey(worldId)] });
+  // Clean up all app_kv keys owned by this world or its child maps/entities/sessions
+  const childMaps = await dbClient.query('SELECT id FROM maps WHERE world_id = ?', [worldId]);
+  const childEntities = await dbClient.query('SELECT id FROM entities WHERE world_id = ?', [worldId]);
+  const childSessions = await dbClient.query('SELECT id FROM play_sessions WHERE world_id = ?', [
+    worldId,
+  ]);
+
+  const kvKeysToDelete: string[] = [
+    settingPackKvKey(worldId),
+    `active_branch_id:${worldId}`,
+    `oracle_bag_state:${worldId}`,
+  ];
+  for (const row of childMaps) {
+    const id = typeof row['id'] === 'string' ? row['id'] : '';
+    if (!id) continue;
+    kvKeysToDelete.push(
+      `map_terrain_recipe:${id}`,
+      `map_overlay_meta:${id}`,
+      `map_vector_data:${id}`,
+    );
+  }
+  for (const row of childEntities) {
+    const id = typeof row['id'] === 'string' ? row['id'] : '';
+    if (!id) continue;
+    kvKeysToDelete.push(`custom_name_profile:${id}`);
+  }
+  for (const row of childSessions) {
+    const id = typeof row['id'] === 'string' ? row['id'] : '';
+    if (!id) continue;
+    kvKeysToDelete.push(`play_session_meta:${id}`);
+  }
+
+  for (const key of kvKeysToDelete) {
+    statements.push({ sql: 'DELETE FROM app_kv WHERE key = ?', bind: [key] });
+  }
+  statements.push({ sql: 'DELETE FROM app_kv WHERE key LIKE ?', bind: [`sim_state:${worldId}:%`] });
   statements.push({ sql: 'DELETE FROM worlds WHERE id = ?', bind: [worldId] });
   await dbClient.batch(statements);
 

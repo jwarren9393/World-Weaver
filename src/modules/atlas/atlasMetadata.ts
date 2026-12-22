@@ -12,8 +12,8 @@ export const ZOOM_TIER_LABELS: Readonly<Record<ZoomTier, string>> = {
 };
 
 export const ZOOM_TIER_THRESHOLDS = {
-  region: 0.9,
-  local: 1.6,
+  region: 1.25,
+  local: 2.2,
 } as const;
 
 export type StampKind =
@@ -100,12 +100,15 @@ export function isZoomTierVisible(
   tier: ZoomTier | undefined,
   scale: number,
   showAllTiers: boolean,
+  fitScale = 1,
 ): boolean {
   if (showAllTiers) return true;
   if (!tier || tier === 'always' || tier === 'world') return true;
   const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
-  if (tier === 'region') return safeScale >= ZOOM_TIER_THRESHOLDS.region;
-  return safeScale >= ZOOM_TIER_THRESHOLDS.local;
+  const safeFit = Number.isFinite(fitScale) && fitScale > 0 ? fitScale : 1;
+  const relativeZoom = safeScale / safeFit;
+  if (tier === 'region') return relativeZoom >= ZOOM_TIER_THRESHOLDS.region;
+  return relativeZoom >= ZOOM_TIER_THRESHOLDS.local;
 }
 
 function sanitizePinMeta(raw: unknown): PinOverlayMeta | null {
@@ -211,11 +214,15 @@ export function setPinMeta(
   meta: MapOverlayMetadata,
   pinId: string,
   patch: PinOverlayMeta,
+  hasParentOverride = false,
 ): MapOverlayMetadata {
   const prev = meta.pins[pinId] ?? {};
   const nextEntry = sanitizePinMeta({ ...prev, ...patch });
   const nextPins = { ...meta.pins };
-  if (nextEntry && !(Object.keys(nextEntry).length === 1 && nextEntry.zoomTier === 'always')) {
+  if (
+    nextEntry &&
+    (hasParentOverride || !(Object.keys(nextEntry).length === 1 && nextEntry.zoomTier === 'always'))
+  ) {
     nextPins[pinId] = nextEntry;
   } else {
     delete nextPins[pinId];
@@ -240,9 +247,9 @@ export function setStrokeMeta(
   const nextEntry = sanitizeStrokeMeta({ ...prev, ...patch });
   const nextStrokes = { ...meta.strokes };
   if (nextEntry) {
-    // Strip empty/redundant zoomTier='always' only if nothing else is stored
+    // Strip empty/redundant zoomTier='always' only if nothing else is stored and not overriding a parent stroke
     const keys = Object.keys(nextEntry);
-    if (keys.length === 1 && nextEntry.zoomTier === 'always') {
+    if (!overridesStrokeId && keys.length === 1 && nextEntry.zoomTier === 'always') {
       delete nextStrokes[strokeId];
     } else {
       nextStrokes[strokeId] = nextEntry;

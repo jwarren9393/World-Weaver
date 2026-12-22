@@ -550,8 +550,14 @@ export function generateTerrainVectorData(
     return elevScore + coastBonus + riverBonus + moistBonus * 0.35 + (rng() - 0.5) * 0.25;
   };
 
+  const sortByPrimeScore = (candidates: readonly LandCandidate[]): LandCandidate[] =>
+    candidates
+      .map((c) => ({ c, score: scorePrimeSite(c) }))
+      .sort((a, b) => b.score - a.score)
+      .map((entry) => entry.c);
+
   // 2. Place Capitals (tier: 1)
-  const sortedForCapitals = [...landCandidates].sort((a, b) => scorePrimeSite(b) - scorePrimeSite(a));
+  const sortedForCapitals = sortByPrimeScore(landCandidates);
   const capitalNodes: VectorNode[] = [];
   for (const cand of sortedForCapitals) {
     if (capitalNodes.length >= capitalTarget) break;
@@ -587,12 +593,12 @@ export function generateTerrainVectorData(
 
   // 3. Place Cities & Coastal Ports (tier: 1–2)
   const majorNodes: VectorNode[] = [...capitalNodes];
-  const coastalCandidates = landCandidates
-    .filter((c) => c.coastal && landRel(c.elev) < 0.45)
-    .sort((a, b) => scorePrimeSite(b) - scorePrimeSite(a));
-  const inlandCityCandidates = landCandidates
-    .filter((c) => !c.coastal && landRel(c.elev) < 0.5)
-    .sort((a, b) => scorePrimeSite(b) - scorePrimeSite(a));
+  const coastalCandidates = sortByPrimeScore(
+    landCandidates.filter((c) => c.coastal && landRel(c.elev) < 0.45),
+  );
+  const inlandCityCandidates = sortByPrimeScore(
+    landCandidates.filter((c) => !c.coastal && landRel(c.elev) < 0.5),
+  );
 
   const targetPorts = Math.min(Math.ceil(cityTarget / 2), Math.max(2, Math.floor(coastalCandidates.length / 2)));
   let placedCitiesAndPorts = 0;
@@ -633,8 +639,14 @@ export function generateTerrainVectorData(
     placedPositions.push({ x: node.x, y: node.y });
   }
 
-  // 4. Place Towns, Villages & Ruins (tier: 2–3)
-  const shuffledLand = [...landCandidates].sort(() => rng() - 0.5);
+  // 4. Place Towns, Villages & Ruins (tier: 2–3) via deterministic Fisher-Yates shuffle
+  const shuffledLand = [...landCandidates];
+  for (let i = shuffledLand.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = shuffledLand[i]!;
+    shuffledLand[i] = shuffledLand[j]!;
+    shuffledLand[j] = tmp;
+  }
   let minorCount = 0;
   for (const cand of shuffledLand) {
     if (minorCount >= minorTarget) break;

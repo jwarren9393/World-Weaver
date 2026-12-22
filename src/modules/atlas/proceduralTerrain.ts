@@ -280,6 +280,13 @@ function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
 }
 
+function clampFinite(raw: unknown, min: number, max: number, fallback: number): number {
+  if (typeof raw !== 'number' && typeof raw !== 'string') return fallback;
+  if (typeof raw === 'string' && raw.trim() === '') return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? clamp(n, min, max) : fallback;
+}
+
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = clamp01((x - edge0) / (edge1 - edge0));
   return t * t * (3 - 2 * t);
@@ -695,6 +702,11 @@ function sampleTemplateMask(
       const combined = Math.max(west, east) * 0.9 - strait;
       return { bias: combined - 0.22, ridgeBoost: Math.max(west, east) * 0.48 };
     }
+    default: {
+      // Safe fallback matching 'island' for unknown template IDs
+      const falloff = 1 - smoothstep(0.26, 0.78, r);
+      return { bias: falloff * 0.86 - 0.24, ridgeBoost: falloff * 0.45 };
+    }
   }
 }
 
@@ -800,8 +812,16 @@ function traceRivers(
 
   if (candidates.length === 0) return [];
 
-  // Sort highest first, with deterministic jitter so sources spread naturally
-  candidates.sort((a, b) => b.e + (rng() - 0.5) * 0.09 - (a.e + (rng() - 0.5) * 0.09));
+  // Sort highest first, with deterministic precomputed jitter so sources spread naturally
+  const scoredCandidates = candidates.map((c) => ({
+    c,
+    score: c.e + (rng() - 0.5) * 0.09,
+  }));
+  scoredCandidates.sort((a, b) => b.score - a.score);
+  candidates.length = 0;
+  for (const item of scoredCandidates) {
+    candidates.push(item.c);
+  }
 
   const minSourceSpacing = Math.max(14, Math.min(width, height) * 0.13);
   const chosenSources: Array<{ x: number; y: number }> = [];
@@ -1377,6 +1397,18 @@ function sampleStyleColor(
       }
       return col;
     }
+
+    default: {
+      // Safe fallback matching parchment-ink for unknown style IDs
+      if (isCoastEdge) return [61, 43, 31];
+      if (isWater) return [212, 198, 172];
+      const shadeShift = (hillShade - 0.5) * 26 + grain;
+      return [
+        clamp(Math.round(228 + shadeShift), 0, 255),
+        clamp(Math.round(213 + shadeShift), 0, 255),
+        clamp(Math.round(184 + shadeShift), 0, 255),
+      ];
+    }
   }
 }
 
@@ -1719,7 +1751,7 @@ export function renderTerrainToCanvas(
       ctx.beginPath();
       ctx.moveTo(apexX, apexY);
       ctx.lineTo(apexX - w * 0.06, c.y - h * 0.08);
-      ctx.lineTo(apexX + w * 0.14, baseY * 0.99);
+      ctx.lineTo(apexX + w * 0.14, baseY - h * 0.02);
       ctx.lineWidth = Math.max(0.7, 0.9 * scaleUnit);
       ctx.stroke();
 
@@ -1770,11 +1802,13 @@ export function renderTerrainToCanvas(
 export async function bakeTerrainToBlob(
   recipe: TerrainRecipe,
   sculptMask?: TerrainSculptMask | null,
+  options?: { precomputedRivers?: RiverPath[] },
 ): Promise<{ blob: Blob; width: number; height: number }> {
   const orient = getOrientationMeta(recipe.orientation);
   // Trace rivers on the lightweight base grid, then evaluate crisp per-pixel noise at full bake resolution
   const baseRivers =
-    recipe.sliders.rivers > 2 ? generateTerrainField(recipe, sculptMask).rivers : [];
+    options?.precomputedRivers ??
+    (recipe.sliders.rivers > 2 ? generateTerrainField(recipe, sculptMask).rivers : []);
   const field = generateTerrainField(recipe, sculptMask, {
     targetWidth: orient.bakeWidth,
     targetHeight: orient.bakeHeight,
@@ -1851,47 +1885,81 @@ export function parseProceduralMapRecipe(raw: string): ProceduralMapRecipe | nul
 
     const sliders = parsed['sliders'] as Record<string, unknown>;
     const kind = parsed['generatorKind'];
+    const rawOrientation = parsed['orientation'] as string;
+    const validOrientation = TERRAIN_ORIENTATIONS.some((o) => o.id === rawOrientation)
+      ? (rawOrientation as TerrainOrientationId)
+      : 'landscape';
 
     if (kind === 'city') {
+      const validCityTemplates: readonly CityTemplateId[] = [
+        'coastal-city',
+        'river-city',
+        'grid-metro',
+        'island-city',
+      ];
+      const validCityStyles: readonly CityStyleId[] = [
+        'clean-roadmap',
+        'dark-metro',
+        'blueprint-urban',
+      ];
+      const rawTemplate = parsed['template'] as string;
+      const rawStyle = parsed['style'] as string;
+      const validCityTemplate: CityTemplateId = validCityTemplates.includes(
+        rawTemplate as CityTemplateId,
+      )
+        ? (rawTemplate as CityTemplateId)
+        : validCityTemplates[0]!;
+      const validCityStyle: CityStyleId = validCityStyles.includes(rawStyle as CityStyleId)
+        ? (rawStyle as CityStyleId)
+        : validCityStyles[0]!;
       const rawHighway = sliders['highways'];
       return {
         version: 1,
         generatorKind: 'city',
         seed: parsed['seed'],
-        template: parsed['template'] as CityTemplateId,
-        orientation: parsed['orientation'] as TerrainOrientationId,
-        style: parsed['style'] as CityStyleId,
+        template: validCityTemplate,
+        orientation: validOrientation,
+        style: validCityStyle,
         sliders: {
-          density: clamp(Number(sliders['density'] ?? 58), 0, 100),
-          gridRegularity: clamp(Number(sliders['gridRegularity'] ?? 72), 0, 100),
-          waterfront: clamp(Number(sliders['waterfront'] ?? 50), 0, 100),
-          greenSpace: clamp(Number(sliders['greenSpace'] ?? 38), 0, 100),
+          density: clampFinite(sliders['density'], 0, 100, 58),
+          gridRegularity: clampFinite(sliders['gridRegularity'], 0, 100, 72),
+          waterfront: clampFinite(sliders['waterfront'], 0, 100, 50),
+          greenSpace: clampFinite(sliders['greenSpace'], 0, 100, 38),
           ...(rawHighway !== undefined && Number.isFinite(Number(rawHighway))
-            ? { highways: clamp(Number(rawHighway), 0, 100) }
+            ? { highways: clampFinite(rawHighway, 0, 100, 50) }
             : {}),
         },
       };
     }
 
-    if (kind === 'sector') {
-      // Legacy Star Sector recipes were removed in v0.10.4; degrade gracefully.
+    if (kind !== undefined && kind !== 'terrain') {
+      // Unknown generatorKind (including legacy 'sector' removed in v0.10.4) -> degrade gracefully.
       return null;
     }
+
+    const rawTemplate = parsed['template'] as string;
+    const rawStyle = parsed['style'] as string;
+    const validTerrainTemplate = TERRAIN_TEMPLATES.some((t) => t.id === rawTemplate)
+      ? (rawTemplate as TerrainTemplateId)
+      : TERRAIN_TEMPLATES[0]!.id;
+    const validTerrainStyle = TERRAIN_STYLES.some((s) => s.id === rawStyle)
+      ? (rawStyle as TerrainStyleId)
+      : TERRAIN_STYLES[0]!.id;
 
     // Legacy v0.8.x recipes omit generatorKind -> default to 'terrain'
     return {
       version: 1,
       generatorKind: 'terrain',
       seed: parsed['seed'],
-      template: parsed['template'] as TerrainTemplateId,
-      orientation: parsed['orientation'] as TerrainOrientationId,
-      style: parsed['style'] as TerrainStyleId,
+      template: validTerrainTemplate,
+      orientation: validOrientation,
+      style: validTerrainStyle,
       sliders: {
-        seaLevel: clamp(Number(sliders['seaLevel'] ?? 48), 0, 100),
-        roughness: clamp(Number(sliders['roughness'] ?? 55), 0, 100),
-        mountains: clamp(Number(sliders['mountains'] ?? 50), 0, 100),
-        moisture: clamp(Number(sliders['moisture'] ?? 55), 0, 100),
-        rivers: clamp(Number(sliders['rivers'] ?? 50), 0, 100),
+        seaLevel: clampFinite(sliders['seaLevel'], 0, 100, 48),
+        roughness: clampFinite(sliders['roughness'], 0, 100, 55),
+        mountains: clampFinite(sliders['mountains'], 0, 100, 50),
+        moisture: clampFinite(sliders['moisture'], 0, 100, 55),
+        rivers: clampFinite(sliders['rivers'], 0, 100, 50),
       },
       sculptMask: (parsed['sculptMask'] as SerializedSculptMask | null | undefined) ?? null,
       ...(parsed['regionBounds']

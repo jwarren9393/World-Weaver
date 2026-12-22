@@ -109,6 +109,7 @@ export interface TerrainStudioModalProps {
       scaleValue?: number;
       scaleUnits?: string;
       regionBounds?: TerrainRegionBounds;
+      parentCropRect?: TerrainRegionBounds;
       vectorData?: MapVectorData | null;
     },
   ) => Promise<void>;
@@ -240,6 +241,7 @@ export function TerrainStudioModal({
     parentMapId: string | null;
     scaleOverride: { scaleValue: number; scaleUnits: string } | null;
   } | null>(null);
+  const parentCropRectRef = useRef<TerrainRegionBounds | null>(null);
 
   // Sculpt mask & undo state (stored in refs for zero-lag painting + version counter to trigger rAF redraw)
   const sculptMaskRef = useRef<TerrainSculptMask>(createEmptySculptMask(256, 160));
@@ -331,6 +333,7 @@ export function TerrainStudioModal({
     exitCropMode();
     setSessionScaleOverride(null);
     parentDraftSnapshotRef.current = null;
+    parentCropRectRef.current = null;
     setHasParentDraft(false);
     setChildDraftDirty(false);
     setConfirmBackToParent(false);
@@ -344,7 +347,21 @@ export function TerrainStudioModal({
 
       if (kind === 'city') {
         const cr = initialRecipe as CityRecipe;
+        const resetOrient = getOrientationMeta(cr.orientation);
         setCityRecipe({ ...cr, sliders: { ...cr.sliders } });
+        // Reset inactive Terrain generator state so prior edits never leak across tabs
+        setRecipe(
+          createDefaultTerrainRecipe({
+            seed: cr.seed,
+            orientation: cr.orientation,
+            ...(defaultStyle ? { style: defaultStyle } : {}),
+          }),
+        );
+        sculptMaskRef.current = createEmptySculptMask(resetOrient.gridWidth, resetOrient.gridHeight);
+        undoStackRef.current = [];
+        setUndoCount(0);
+        setHasSculptEdits(false);
+        setSculptRevision((r) => r + 1);
         setSessionParentMapId(activeMap?.parentMapId ?? null);
         setMapTitle(activeMap?.title ?? defaultMapTitle?.trim() ?? 'City Map');
         return;
@@ -357,6 +374,13 @@ export function TerrainStudioModal({
         generatorKind: 'terrain',
         sliders: { ...tr.sliders },
       });
+      // Reset inactive City generator state so prior edits never leak across tabs
+      setCityRecipe(
+        createDefaultCityRecipe({
+          seed: tr.seed,
+          orientation: tr.orientation,
+        }),
+      );
       setSessionParentMapId(tr.parentMapId ?? activeMap?.parentMapId ?? null);
       const decoded = decodeSculptMask(
         tr.sculptMask,
@@ -983,6 +1007,7 @@ export function TerrainStudioModal({
     setSessionParentMapId(snap.parentMapId);
     setSessionScaleOverride(snap.scaleOverride);
     parentDraftSnapshotRef.current = null;
+    parentCropRectRef.current = null;
     setHasParentDraft(false);
     setChildDraftDirty(false);
     setConfirmBackToParent(false);
@@ -1048,7 +1073,8 @@ export function TerrainStudioModal({
       setUndoCount(0);
       setHasSculptEdits(hasSculptMaskEdits(projectedMask));
 
-      const parentId = sessionParentMapId ?? activeMap?.id ?? null;
+      const parentId = hasParentDraft ? sessionParentMapId : (activeMap?.id ?? sessionParentMapId ?? null);
+      parentCropRectRef.current = { ...cropRect };
       setSessionParentMapId(parentId);
       setSessionScaleOverride({ scaleValue: childScaleValue, scaleUnits: currentScale.scaleUnits });
       setRecipe((prev) => ({
@@ -1080,6 +1106,15 @@ export function TerrainStudioModal({
     setError(null);
 
     try {
+      // Yield 1 animation frame so the "Baking Map…" button state paints before heavy canvas work
+      await new Promise<void>((resolve) => {
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => resolve());
+        } else {
+          resolve();
+        }
+      });
+
       let finalRecipe: ProceduralMapRecipe;
       let baked: { blob: Blob; width: number; height: number };
       let promptLabel: string;
@@ -1112,14 +1147,18 @@ export function TerrainStudioModal({
           sliders: { ...recipe.sliders },
           sculptMask: serializedMask,
         };
+        let precomputedRivers: ReturnType<typeof generateTerrainField>['rivers'] | undefined;
         if (includeVectorOverlay) {
           await preloadTerrainVectorPacks(defaultNameProfileId);
           const vectorField = generateTerrainField(finalRecipe, sculptMaskRef.current);
+          precomputedRivers = vectorField.rivers;
           generatedVectorData = generateTerrainVectorData(vectorField, finalRecipe, {
             profileId: defaultNameProfileId,
           });
         }
-        baked = await bakeTerrainToBlob(finalRecipe, sculptMaskRef.current);
+        baked = await bakeTerrainToBlob(finalRecipe, sculptMaskRef.current, {
+          precomputedRivers,
+        });
         promptLabel = `procedural:${finalRecipe.template}:${finalRecipe.style}:seed=${finalRecipe.seed}`;
       }
 
@@ -1184,7 +1223,10 @@ export function TerrainStudioModal({
             ? { vectorData: generatedVectorData }
             : {}),
           ...(generatorKind === 'terrain' && isCroppedRegion
-            ? { regionBounds: normalizeRegionBounds(recipe.regionBounds) }
+            ? {
+                regionBounds: normalizeRegionBounds(recipe.regionBounds),
+                ...(parentCropRectRef.current ? { parentCropRect: parentCropRectRef.current } : {}),
+              }
             : {}),
           ...(sessionScaleOverride
             ? {
@@ -1614,7 +1656,7 @@ export function TerrainStudioModal({
 
               {/* Top-level Generator Mode Switcher inside sidebar (always reachable on mobile & tablet) */}
               <div
-                className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-1 md:hidden"
+                className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] p-1 md:hidden"
                 role="tablist"
                 aria-label="Map generator mode"
               >

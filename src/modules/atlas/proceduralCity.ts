@@ -1253,6 +1253,9 @@ function getCityPalette(style: CityStyleId): CityPalette {
   }
 }
 
+let cityWaterScratchCanvas: HTMLCanvasElement | null = null;
+let cityEdgeScratchCanvas: HTMLCanvasElement | null = null;
+
 function drawPolygon(
   ctx: CanvasRenderingContext2D,
   poly: CityPolygon,
@@ -1340,12 +1343,17 @@ export function renderCityToCanvas(
   // 4. Unified seam-free water mask (single shoreline outline on true water-to-land edges ONLY)
   if (layout.waterPolygons.length > 0 || layout.riverPaths.length > 0) {
     const bankPx = Math.max(1.2, 2.2 * unit);
-    const waterCanvas = document.createElement('canvas');
-    waterCanvas.width = w;
-    waterCanvas.height = h;
+    if (!cityWaterScratchCanvas) {
+      cityWaterScratchCanvas = document.createElement('canvas');
+    }
+    const waterCanvas = cityWaterScratchCanvas;
+    if (waterCanvas.width !== w) waterCanvas.width = w;
+    if (waterCanvas.height !== h) waterCanvas.height = h;
     const wCtx = waterCanvas.getContext('2d');
 
     if (wCtx) {
+      wCtx.globalCompositeOperation = 'source-over';
+      wCtx.clearRect(0, 0, w, h);
       wCtx.lineCap = 'round';
       wCtx.lineJoin = 'round';
       wCtx.fillStyle = '#ffffff';
@@ -1361,11 +1369,16 @@ export function renderCityToCanvas(
       }
 
       // Single silhouette shoreline halo via offset tinted mask (zero internal river-intersection seams)
-      const edgeCanvas = document.createElement('canvas');
-      edgeCanvas.width = w;
-      edgeCanvas.height = h;
+      if (!cityEdgeScratchCanvas) {
+        cityEdgeScratchCanvas = document.createElement('canvas');
+      }
+      const edgeCanvas = cityEdgeScratchCanvas;
+      if (edgeCanvas.width !== w) edgeCanvas.width = w;
+      if (edgeCanvas.height !== h) edgeCanvas.height = h;
       const eCtx = edgeCanvas.getContext('2d');
       if (eCtx) {
+        eCtx.globalCompositeOperation = 'source-over';
+        eCtx.clearRect(0, 0, w, h);
         const offsets = 12;
         for (let i = 0; i < offsets; i++) {
           const ang = (i / offsets) * Math.PI * 2;
