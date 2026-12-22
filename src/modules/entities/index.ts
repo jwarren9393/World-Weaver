@@ -40,6 +40,5 @@ export {
 } from './types';
 export { extractWikiLinkTargets, parseWikiLinks } from './wikilinks';
 export type { WikiTextSegment } from './wikilinks';
-export { WikiPage } from './WikiPage';
 export { WikiTextRenderer } from './WikiTextRenderer';
 export type { WikiTextRendererProps } from './WikiTextRenderer';

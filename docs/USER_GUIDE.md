@@ -1,6 +1,6 @@
 # World Weaver — Complete User Guide & Tutorial
 
-> **Version:** 0.10.3 · **Last updated:** 2026-12-21 · **Live App:** [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/)  
+> **Version:** 0.10.5 · **Last updated:** 2026-12-21 · **Live App:** [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakwanwwarren.workers.dev/)  
 > **Work in Progress:** World Weaver is actively under development. Its core tools—interactive vector maps (including the **All Maps** card hub, unified visual **Regions** with tints/borders visible by default, clickable region editing/reshaping & Undo, and the 100% offline **Procedural Map Studio** for live **Terrain** & clean highway-free **City Grid** vector maps with curved river/street names, clickable landmarks & zoom LOD, plus optional AI map polish), timelines, causal history simulation, bloodline/org tree generation, branching, the Wiki, offline Markov names & Shuffle-Bag sparks, competing perspectives, AI Wands, Drop-In Play, portable `.ww-backup` exports, and optional Cloud Sync—are up and running today. A few planned features (such as map-aware AI lenses) are still on the roadmap and screens continue to be refined.
 
 > **A plain-English handbook for building living worlds, generating and illustrating interactive maps, branching timelines, and playing inside your own lore.**  
@@ -83,7 +83,9 @@ Press `Ctrl/Cmd + /` (or tap **Notebook** in the top bar) to pull out your quick
 | :--- | :--- | :--- |
 | `Ctrl/Cmd + K` | Anywhere | Open or close **Universal Search**. |
 | `Ctrl/Cmd + /` | Anywhere | Toggle the **Slide-Over Notebook**. |
-| `Ctrl/Cmd + Z` | Atlas | Context-aware **Undo** (removes your last corner point mid-draft, or undoes your last saved pin/stroke). |
+| `Ctrl/Cmd + Z` | Atlas | Context-aware **Undo** (removes your last corner point mid-draft, or undoes your last saved pin/stroke/vector edit). |
+| `Ctrl/Cmd + Shift + Z` / `Ctrl/Cmd + Y` | Atlas | **Redo** the last undone vector edit (20-step stack). |
+| `Delete` / `Backspace` | Atlas (Browse) | Remove the selected vector **place**, **road**, or **region** (undoable; ignored while typing in fields). |
 | `Enter` / `Backspace` / `Escape` | Atlas (while drawing) | Finish a multi-point Route/Region/Ruler (`Enter`), remove the last point (`Backspace`), or cancel the in-progress draft (`Escape`). |
 | `Enter` / `Shift + Enter` | Play Mode composer | Send your message (`Enter`) or insert a line break (`Shift + Enter`). |
 | `Escape` | Modals & Drawers | Close Search, Notebook, or the Proposal Sheet cleanly. |
@@ -479,13 +481,13 @@ Another tab on the same browser holds the database lock so your edits cannot col
 Open **Settings → AI Providers & Models**, confirm the right **Text / Chat Provider** is selected, paste your API key (or check your Custom Base URL), click **Save Key**, and either type a **Model ID** directly or click **Refresh Models** to pick one. If using **NanoGPT**, also verify your **Billing Mode** (`Pay-as-you-go` vs. `Subscription`). If a browser CORS error appears for a third-party provider, check whether that provider permits direct browser calls or try **OpenRouter** / **NanoGPT** / a local server.
 
 ### My "Generate Base Map", "Render Sketch", or "Art" model list is empty or shows models as Paid.
-Check **Settings → Image Provider & Catalog** to confirm an image provider (**NanoGPT** or **OpenRouter**) is selected with a saved API key. On **NanoGPT**, try unchecking **Subscription-included only** and click **Refresh**. On **OpenRouter**, all image models require a paid credit balance (none are free): **Generate Base Map (From Scratch)** and Wiki **Art** can use any text-to-image model, while **Render Sketch (Img2Img)** only enables models tagged **Img2Img**.
+Check **Settings → Image Provider & Catalog** to confirm an image provider (**NanoGPT** or **OpenRouter**) is selected with a saved API key. On **NanoGPT**, try unchecking **Subscription-included only** (the model list reloads automatically). On **OpenRouter**, all image models require a paid credit balance (none are free): **Generate Base Map (From Scratch)** and Wiki **Art** can use any text-to-image model, while **Render Sketch (Img2Img)** only enables models tagged **Img2Img**.
 
 ### On a tablet, my finger keeps drawing stray lines when I try to zoom or pan.
 Turn on **Pen only** in the Atlas style strip so single-finger touch always pans while your stylus draws. Even without **Pen only**, you can **tap and hold briefly (~320ms)** with one finger to pan on any drawing tool, and two-finger pinch-zoom automatically reverts stray first-finger points.
 
 ### Why won't the Eraser delete a Region?
-**Regions** (kingdom borders and filled territories) are intentionally protected from accidental Eraser swipes. Switch to **Browse**, click the Region to select it, and click the trash icon in the Selected Stroke Pill (or use **Clear** in the Atlas header to clear all drawings on the map).
+**Regions** (kingdom borders and filled territories) are intentionally protected from accidental Eraser swipes. Switch to **Browse**, click the Region to select it, and click **Delete Region** inside its popover (or use **Clear All Drawings** inside the **Layers** popover to clear all drawings on the map).
 
 ### I changed or deleted something in a forked branch—did I ruin Main Canon?
 No. Every edit and deletion you make in a forked branch is isolated to that branch. Use the **Branch** dropdown in the top bar (or **Return to Main Canon** in the notice banner) to verify Main Canon is intact. Changes only enter the parent branch if you open **Chronicle → Branches**, inspect the diff, and click **Confirm Merge**.

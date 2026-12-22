@@ -30,7 +30,7 @@ export const SKIN_META: readonly SkinMeta[] = [
     description: 'Cool cartographic stone with antique brass',
     swatchLight: '#eef1f4',
     swatchDark: '#15191e',
-    accentPreview: '#6b7280',
+    accentPreview: '#6d5e48',
   },
   {
     id: 'crimson',

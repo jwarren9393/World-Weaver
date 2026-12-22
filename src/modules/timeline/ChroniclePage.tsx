@@ -72,9 +72,13 @@ export function ChroniclePage(): React.JSX.Element {
     branches,
     activeBranch,
     activeSettingPack,
+    createWorld,
     selectBranch,
     refreshBranches,
   } = useWorld();
+  const [quickWorldName, setQuickWorldName] = useState('');
+  const [creatingWorld, setCreatingWorld] = useState(false);
+  const [worldCreateError, setWorldCreateError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<ChronicleTab>(() =>
     searchParams.get('tab') === 'relations' ? 'relations' : 'timeline',
@@ -493,17 +497,57 @@ export function ChroniclePage(): React.JSX.Element {
     setSearchParams(next, { replace: true });
   };
 
+  const handleQuickCreateWorld = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (creatingWorld) return;
+    setCreatingWorld(true);
+    setWorldCreateError(null);
+    try {
+      await createWorld({ name: quickWorldName.trim() || 'New World' });
+      setQuickWorldName('');
+    } catch (err) {
+      setWorldCreateError(err instanceof Error ? err.message : 'Failed to create world.');
+    } finally {
+      setCreatingWorld(false);
+    }
+  };
+
   if (!activeWorld || !activeBranch) {
     return (
       <div className="mx-auto max-w-2xl py-8">
-        <Card elevated className="space-y-3 text-center">
+        <Card elevated className="space-y-4 text-center">
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] text-[var(--ww-accent)]">
             <ScrollText className="h-5 w-5" />
           </div>
-          <h2 className="font-literary text-xl font-semibold">The Chronicle</h2>
-          <p className="text-sm text-[var(--ww-text-muted)]">
-            Create or select a world in the top bar to chart eras, parallel tracks, alternate timelines, and relationships.
-          </p>
+          <div className="space-y-1">
+            <h2 className="font-literary text-xl font-semibold">The Chronicle</h2>
+            <p className="text-sm text-[var(--ww-text-muted)]">
+              Create or select a world below to chart eras, parallel tracks, alternate timelines, and relationships.
+            </p>
+          </div>
+          {worldCreateError && (
+            <div className="mx-auto max-w-md rounded-xl border border-[var(--ww-danger)]/40 bg-[var(--ww-danger)]/10 px-4 py-2 text-sm text-[var(--ww-danger)]">
+              {worldCreateError}
+            </div>
+          )}
+          <form
+            onSubmit={(e) => void handleQuickCreateWorld(e)}
+            className="mx-auto flex max-w-md flex-col gap-2.5 sm:flex-row sm:items-center"
+          >
+            <input
+              type="text"
+              aria-label="World name"
+              value={quickWorldName}
+              onChange={(e) => setQuickWorldName(e.target.value)}
+              placeholder="World name (e.g. The Shattered Reach)"
+              disabled={creatingWorld}
+              className="min-w-0 flex-1 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-3.5 py-2 text-sm text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
+            />
+            <Button type="submit" variant="primary" disabled={creatingWorld} className="shrink-0">
+              <Plus className="h-4 w-4" />
+              {creatingWorld ? 'Creating…' : 'Create World'}
+            </Button>
+          </form>
         </Card>
       </div>
     );

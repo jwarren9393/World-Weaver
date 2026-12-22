@@ -1,4 +1,3 @@
-export { AtlasPage } from './AtlasPage';
 export { listMapPins, listMaps, searchAtlas } from './repository';
 export {
   composeRegionBounds,
@@ -37,7 +36,6 @@ export {
 export type {
   CityBlock,
   CityDistrictInfo,
-  CityHighwayPath,
   CityLayout,
   CityPoint,
   CityPolygon,

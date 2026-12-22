@@ -48,7 +48,7 @@ Your worlds stay privately on your device, there is no World Weaver account, and
 - **Vector Places, Unified Regions & Pins:** Generated **Places**, **Roads**, and **Unified Regions** (visible by default beneath pins) live inside the map's editable vector network—click any place, road, or region interior to edit, reshape corners, connect roads, or **Promote to Wiki** (stays a single clean marker with a subtle green Wiki-linked ring—no duplicate pin). Regular **Pins** are custom overlays and nested child-map links. Full **Undo/Redo** (20-step stack, `Ctrl/Cmd + Z` / `Ctrl/Cmd + Shift + Z`), **`Delete`/`Backspace`** removal, and `Esc` to cancel/deselect.
 - **Pan, zoom, and stylus drawing:** Draw borders, routes, regions (**Corners** or **Freeform** mode with draggable corner handles), freehand notes, and aspect-ratio-accurate travel rulers with mouse, touch, or pen (`Pen only` mode, tap/swipe **Eraser**, **Clear** canvas, context-aware Undo, and fullscreen mode on mobile/tablet).
 - **Optional AI Map Art ("AI Render"):** Polish any procedural map or rough sketch with **Render Sketch (Img2Img)** or create a base map **From Scratch** (text-to-image across NanoGPT/OpenRouter catalogs). Includes **9 top-down style presets**, a **Text-Free / No Labels** toggle (default ON, omitting both map title and world name so models don't bake text banners), a fullscreen pan/zoom **AI Render / Original / Side-by-Side** comparison lightbox, unsaved draft persistence (**Discard** to clear), and non-destructive saving.
-- **Layers, zoom tiers, stamps, labels, and Drop In:** Peel layers on and off in one tap with quick layer chips, auto-hide detailed pins/labels when zoomed out (**Auto Zoom** vs **All Tiers**), place **18 vector cartography stamps** and **3 styled map label presets**, hover pins for instant Wiki summaries, link drawn **Regions** to Wiki entries with clickable **Region Cards**, and click any pin or linked region to **Drop In** directly into Play Mode at that exact place and time.
+- **Layers, zoom tiers, stamps, labels, and Drop In:** Open the **Layers** popover to peel layers on and off, switch between **Auto Zoom** and **All Tiers**, filter by Era, open **Map Settings**, or **Clear All Drawings**. Place **18 vector cartography stamps** and **3 styled map label presets**, hover pins for instant Wiki summaries, link drawn **Regions** to Wiki entries with clickable **Region Cards**, and click any pin or linked region to **Drop In** directly into Play Mode at that exact place and time.
 
 ### Chronicle & Branching (Timelines & Relationships)
 - **Eras & parallel tracks:** Organize history into colored Eras and parallel event tracks, then scrub any date to filter the Atlas and see the world as it stood in that moment.
@@ -130,7 +130,7 @@ Open [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakw
 | Routing & Icons | React Router 7, Lucide React |
 | Offline & Storage | Vite PWA (Workbox), `@sqlite.org/sqlite-wasm` (`opfs-sahpool` + FTS5), OPFS media store |
 | Hosting & Sync (Optional) | Cloudflare Workers Static Assets + Cloudflare R2 Two-Lane Sync Worker |
-| Testing | Vitest 5 (`npm test` — 39 files, 194 tests) |
+| Testing | Vitest 5 (`npm test` — 44 files, 221 tests) |
 
 ### CLI Commands
 
@@ -138,11 +138,13 @@ Open [https://world-weaver.jakwanwwarren.workers.dev/](https://world-weaver.jakw
 | :--- | :--- |
 | `npm run dev` | Start local Vite dev server on `:5173` |
 | `npm test` | Run the Vitest suite |
+| `npm run test:watch` | Run Vitest in watch mode |
 | `npm run typecheck` | Run strict TypeScript checking (`tsc --noEmit`) |
 | `npm run build` | Type-check and build production `dist/` (+ PWA service worker) |
 | `npm run preview` | Preview the production build locally |
 | `npx wrangler deploy` | Deploy the static PWA Worker (`wrangler.toml`) |
 | `npm run build:seeds` | Rebuild compact offline SSA, 2010 Census, CC0 `dariusk/corpora`, GeoNames, street & USGS GNIS seed packs from gitignored `data-seeds/` |
+| `npm run docs:pdf` | Regenerate `docs/USER_GUIDE.pdf` from `docs/USER_GUIDE.md` |
 | `npm run deploy:sync` | Deploy the optional `world-weaver-sync` R2 Worker (`worker/`) |
 
 ### Deeper Documentation

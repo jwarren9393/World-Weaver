@@ -198,7 +198,7 @@ export function getDefaultProfileIdForPack(packId: SettingPackId | string | null
 }
 
 /**
- * Sort all 16 profiles so the active Setting Pack's matching profiles appear first,
+ * Sort all 13 profiles so the active Setting Pack's matching profiles appear first,
  * without ever hiding any profile from cross-genre worlds.
  */
 export function sortProfilesBySettingPack(

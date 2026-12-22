@@ -215,6 +215,9 @@ export class NanoGptClient {
   }
 
   private readNanoGptApiKey(): string {
+    if (this.getProviderApiKeyFn) {
+      return this.getProviderApiKeyFn('nanogpt').trim();
+    }
     return this.getApiKey().trim();
   }
 
@@ -499,11 +502,11 @@ export class NanoGptClient {
     callbacks: StreamCallbacks,
   ): Promise<string> {
     this.cancelActiveStream();
-    const controller = new AbortController();
-    this.activeController = controller;
-
     const settings = this.getSettings();
     const { baseUrl, apiKey, providerLabel } = this.requireTextConfig(settings);
+
+    const controller = new AbortController();
+    this.activeController = controller;
     const url = `${baseUrl}/chat/completions`;
     const model = request.model ?? settings.defaultModel;
     const temperature = request.sampling?.temperature ?? settings.sampling.temperature;

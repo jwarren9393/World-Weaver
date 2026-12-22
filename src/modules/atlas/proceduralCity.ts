@@ -41,7 +41,7 @@ export interface CityRoadSegment {
   y0: number;
   x1: number;
   y1: number;
-  kind: 'highway' | 'arterial' | 'street';
+  kind: 'arterial' | 'street';
   isBridge: boolean;
 }
 
@@ -67,13 +67,6 @@ export interface CityDistrictInfo {
   isCore: boolean;
 }
 
-export interface CityHighwayPath {
-  id: string;
-  points: CityPoint[]; // smooth Catmull-Rom spline points
-  isLoop: boolean; // closed beltway loop
-  isCShape: boolean; // coastal C-shaped beltway snapped to corridor junctions
-}
-
 export interface CityLayout {
   width: number;
   height: number;
@@ -81,7 +74,6 @@ export interface CityLayout {
   waterPolygons: CityPolygon[];
   riverPaths: CityRiverPath[];
   districts: CityDistrictInfo[];
-  highwayPolylines: CityHighwayPath[];
   blocks: CityBlock[];
   parks: CityPolygon[];
   roads: CityRoadSegment[];
@@ -669,7 +661,7 @@ interface BridgeCandidate {
   seg: CityRoadSegment;
   midpoint: CityPoint;
   spanLength: number;
-  priority: number; // higher = more important (highway > arterial)
+  priority: number; // higher = more important
 }
 
 /**
@@ -748,7 +740,7 @@ function refineWaterBoundary(
 function splitSegmentByWater(
   p0: CityPoint,
   p1: CityPoint,
-  kind: 'highway' | 'arterial' | 'street',
+  kind: 'arterial' | 'street',
   water: WaterMaskSampler,
   landOut: CityRoadSegment[],
   bridgeCandidatesOut: BridgeCandidate[],
@@ -797,7 +789,7 @@ function splitSegmentByWater(
         landOut.push({ x0, y0, x1, y1, kind, isBridge: false });
       }
     } else if (kind !== 'street') {
-      // Water run on arterial/highway: valid bridge ONLY if BOTH sides touch confirmed land
+      // Water run on arterial: valid bridge ONLY if BOTH sides touch confirmed land
       const hasLandBefore = runStart > 0 && states[runStart - 1] === false;
       const hasLandAfter = runEnd < samples && states[runEnd + 1] === false;
       if (hasLandBefore && hasLandAfter) {
@@ -824,7 +816,7 @@ function splitSegmentByWater(
         const mx = (x0 + x1) * 0.5;
         const my = (y0 + y1) * 0.5;
         const spanLength = Math.hypot((x1 - x0) * water.scaleX, (y1 - y0) * water.scaleY);
-        const maxSpan = kind === 'highway' ? 0.25 : 0.2;
+        const maxSpan = 0.2;
 
         const crossesOpenOcean = water.isOpenOcean(mx, my);
         const crossingAngleDeg = computeWaterCrossingAngleDeg(x0, y0, x1, y1, water);
@@ -841,7 +833,7 @@ function splitSegmentByWater(
             seg: { x0, y0, x1, y1, kind, isBridge: true },
             midpoint: { x: mx, y: my },
             spanLength,
-            priority: kind === 'highway' ? 2 : 1,
+            priority: 1,
           });
         }
       }
@@ -857,7 +849,7 @@ function selectWellSpacedBridges(
   minSpacing: number,
 ): CityRoadSegment[] {
   if (candidates.length === 0 || maxBridges <= 0) return [];
-  // Prioritize highways first, then cleaner/shorter crossings
+  // Prioritize shorter, cleaner crossings
   const sorted = [...candidates].sort((a, b) => {
     if (b.priority !== a.priority) return b.priority - a.priority;
     return a.spanLength - b.spanLength;
@@ -938,9 +930,6 @@ export function generateCityLayout(recipe: CityRecipe): CityLayout {
   // Build 3–6 organic districts / neighborhoods
   const districtCount = clamp(Math.round(3 + (1 - regularity) * 2 + (density > 0.55 ? 1 : 0)), 3, 6);
   const districts = generateDistricts(districtCount, regularity, rng);
-
-  // Highways / beltways removed in v0.10.3: keep empty array for CityLayout compatibility
-  const highwayPolylines: CityHighwayPath[] = [];
 
   const roads: CityRoadSegment[] = [];
   const bridgeCandidates: BridgeCandidate[] = [];
@@ -1165,7 +1154,6 @@ export function generateCityLayout(recipe: CityRecipe): CityLayout {
     waterPolygons: water.waterPolygons,
     riverPaths: water.riverPaths,
     districts: districtInfos,
-    highwayPolylines,
     blocks,
     parks,
     roads,
@@ -1185,8 +1173,6 @@ interface CityPalette {
   streetFill: string;
   arterialCasing: string;
   arterialFill: string;
-  highwayCasing: string;
-  highwayFill: string;
   bridgeDeck: string;
   bridgeAbutment: string;
   gridTick?: string;
@@ -1207,8 +1193,6 @@ function getCityPalette(style: CityStyleId): CityPalette {
         streetFill: '#3b4354',
         arterialCasing: '#11141a',
         arterialFill: '#6e7b91',
-        highwayCasing: '#291e0f',
-        highwayFill: '#d99a3b',
         bridgeDeck: '#4f5a70',
         bridgeAbutment: '#8592aa',
       };
@@ -1225,8 +1209,6 @@ function getCityPalette(style: CityStyleId): CityPalette {
         streetFill: 'rgba(56, 189, 248, 0.34)',
         arterialCasing: '#081526',
         arterialFill: 'rgba(125, 211, 252, 0.62)',
-        highwayCasing: '#0c2740',
-        highwayFill: '#38bdf8',
         bridgeDeck: '#7dd3fc',
         bridgeAbutment: '#bae6fd',
         gridTick: 'rgba(56, 189, 248, 0.22)',
@@ -1245,8 +1227,6 @@ function getCityPalette(style: CityStyleId): CityPalette {
         streetFill: '#ffffff',
         arterialCasing: '#c7beae',
         arterialFill: '#fffdf7',
-        highwayCasing: '#b6893b',
-        highwayFill: '#f4c668',
         bridgeDeck: '#e9e2d6',
         bridgeAbutment: '#8e8679',
       };
@@ -1288,7 +1268,7 @@ function traceRiverPath(
 export interface RenderCityOptions {
   /**
    * When true (Slice 2 default), renders ONLY the ground fill, parks, building footprints,
-   * and unified seam-free water mask so highways, arterials, streets & bridges render live
+   * and unified seam-free water mask so arterials, streets & bridges render live
    * as crisp zoom-independent SVG vectors.
    */
   backdropOnly?: boolean;
@@ -1448,7 +1428,6 @@ export function renderCityToCanvas(
 
     const streetW = Math.max(1.0, 2.0 * unit);
     const arterialW = Math.max(1.6, 3.9 * unit);
-    const highwayW = Math.max(2.2, 5.6 * unit);
 
     // 5. Land road hierarchy (streets -> arterials)
     strokeLayer(streets, palette.streetCasing, palette.streetFill, streetW, Math.max(0.6, 1.1 * unit));
@@ -1463,8 +1442,7 @@ export function renderCityToCanvas(
         const x1 = b.x1 * w;
         const y1 = b.y1 * h;
         const angle = Math.atan2(y1 - y0, x1 - x0);
-        const isHw = b.kind === 'highway';
-        const deckW = isHw ? highwayW + 2.2 * unit : arterialW + 1.8 * unit;
+        const deckW = arterialW + 1.8 * unit;
         const railingW = deckW + Math.max(1.4, 2.4 * unit);
 
         ctx.beginPath();
@@ -1478,8 +1456,8 @@ export function renderCityToCanvas(
         ctx.lineWidth = deckW;
         ctx.stroke();
 
-        ctx.strokeStyle = isHw ? palette.highwayFill : palette.arterialFill;
-        ctx.lineWidth = isHw ? highwayW * 0.85 : arterialW * 0.85;
+        ctx.strokeStyle = palette.arterialFill;
+        ctx.lineWidth = arterialW * 0.85;
         ctx.stroke();
 
         const abutLen = railingW * 0.62;

@@ -643,7 +643,6 @@ describe('atlas interactive vector overlay (Slice 1)', () => {
       const vec = generateCityVectorData(layout, recipe);
 
       // Highways were removed in v0.10.3
-      expect(layout.highwayPolylines).toHaveLength(0);
       expect(vec.features.filter((f) => f.kind === 'highway')).toHaveLength(0);
 
       // Arterials and streets must be stitched continuous polylines (no tiny isolated stubs)

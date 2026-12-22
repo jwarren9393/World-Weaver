@@ -98,3 +98,8 @@
 - [x] Genre-aware Name Generator, Tracery-style Spark Oracle (`characterHook`, `locationHook`, `conflictHook`, `artifactOrLead`), and Gap-Spotter **Roll Tension** matched to active Setting Pack
 - [x] Order-2 Markov + Phonotactic Conlang Name Engine (`markov.ts`, `nameProfiles.ts`, `customCultureStore.ts`, `NameStylePanel.tsx`) with **13 lazy-loaded linguistic profiles** (8 Fantasy/Historical, 5 Modern/Urban incl. `vintage-en`) and custom culture training saved in `app_kv` (`custom_name_profile:<entityId>`) with automatic inheritance across linked characters/locations
 - [x] Offline SSA, 2010 Census, CC0 `dariusk/corpora`, GeoNames, street & USGS GNIS seed-pack build pipeline (`scripts/build-seed-packs.mjs`, `npm run build:seeds`, gitignored `data-seeds/` raw dumps → 10 compact lazy-loaded packs totaling `184.4 KB`) (v0.9.5–v0.9.7)
+
+## Audit Remediation & Hardening (`docs/FULL_AUDIT_REPORT.md`)
+- [x] Batches 1–5: P0/P1/P2 data integrity, Atlas pointer/undo/race/LOD fixes, Play session-switch safety, multi-level CoW/merge completeness, backup/sync hardening, and mobile Play actions
+- [x] Batch 6A: P3 dead-code cleanup (`F-43`–`F-50`), `React.lazy()` route code-splitting (`index.js` `1.17 MB` → `649 kB`), `package.json` & `BACKUP_APP_VERSION` aligned to `0.10.5`, and full living-doc sweep (`F-51`)
+- [ ] Batch 6B: Oversized Atlas component extractions (`AtlasPage`, `TerrainStudioModal`, `AtlasCanvas`) and Playwright E2E smoke suite

@@ -268,9 +268,13 @@ export function AtlasPage(): React.JSX.Element {
 
   const requestedMapId = searchParams.get('map');
   const requestedMapIdRef = useRef<string | null>(requestedMapId);
+  const searchParamsRef = useRef(searchParams);
   useEffect(() => {
     requestedMapIdRef.current = requestedMapId;
   }, [requestedMapId]);
+  useEffect(() => {
+    searchParamsRef.current = searchParams;
+  }, [searchParams]);
   const requestedPinId = searchParams.get('pin');
   const requestedEraId = searchParams.get('era');
   const requestedDateRaw = searchParams.get('date');
@@ -310,8 +314,15 @@ export function AtlasPage(): React.JSX.Element {
     setEras(worldEras);
     setEntities(worldEntities);
 
-    setActiveMapId(resolveInitialAtlasMapId(requestedMapIdRef.current, worldMaps));
-  }, [activeWorld, activeBranch]);
+    const nextMapId = resolveInitialAtlasMapId(requestedMapIdRef.current, worldMaps);
+    setActiveMapId(nextMapId);
+    if (requestedMapIdRef.current && !nextMapId) {
+      const next = new URLSearchParams(searchParamsRef.current);
+      next.delete('map');
+      next.delete('pin');
+      setSearchParams(next, { replace: true });
+    }
+  }, [activeWorld, activeBranch, setSearchParams]);
 
   useEffect(() => {
     void loadWorldMaps();
@@ -1522,8 +1533,13 @@ export function AtlasPage(): React.JSX.Element {
       setActiveMapTerrainRecipe(null);
       vectorDataRef.current = null;
       setVectorData(null);
-      setVectorData(null);
       setSelectedVectorTarget(null);
+      setEditingVectorRegionId(null);
+      setPlacingVectorPlace(false);
+      setConnectingRoadFromId(null);
+      setVectorHistory(createVectorHistoryState());
+      setVectorUndoToast(null);
+      setUndoHistory([]);
       setSelectedPinId(null);
       setSelectedStrokeId(null);
       setLayersOpen(false);

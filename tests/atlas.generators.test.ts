@@ -167,8 +167,7 @@ describe('Procedural Terrain & Modern City Generators', () => {
 
         expect(layout.roads.length).toBeGreaterThan(20);
         expect(layout.roads.length).toBeLessThan(2500);
-        expect(layout.roads.filter((r) => r.kind === 'highway')).toHaveLength(0);
-        expect(layout.highwayPolylines).toHaveLength(0);
+        expect(layout.roads.every((r) => r.kind === 'arterial' || r.kind === 'street')).toBe(true);
         expect(layout.blocks.length).toBeGreaterThan(10);
         expect(layout.blocks.length).toBeLessThan(1200);
         expect(layout.bridges.length).toBeLessThanOrEqual(layout.roads.length);
@@ -232,8 +231,7 @@ describe('Procedural Terrain & Modern City Generators', () => {
           }),
         );
 
-        expect(layout.highwayPolylines).toHaveLength(0);
-        expect(layout.roads.filter((r) => r.kind === 'highway')).toHaveLength(0);
+        expect(layout.roads.every((r) => r.kind === 'arterial' || r.kind === 'street')).toBe(true);
         // Low density still keeps sparse arterials so map is never empty
         expect(layout.roads.filter((r) => r.kind === 'arterial').length).toBeGreaterThanOrEqual(2);
       }
@@ -250,8 +248,7 @@ describe('Procedural Terrain & Modern City Generators', () => {
           const a = generateCityLayout(recipe);
           const b = generateCityLayout(recipe);
           expect(a).toEqual(b);
-          expect(a.highwayPolylines).toHaveLength(0);
-          expect(a.roads.filter((r) => r.kind === 'highway')).toHaveLength(0);
+          expect(a.roads.every((r) => r.kind === 'arterial' || r.kind === 'street')).toBe(true);
           for (const r of a.roads) {
             expect(Number.isFinite(r.x0)).toBe(true);
             expect(Number.isFinite(r.y0)).toBe(true);

@@ -16,7 +16,7 @@ const VALID_TENSION_CATEGORIES = new Set(['diplomacy', 'family', 'org', 'persona
 
 describe('Offline Procedural Worldbuilding Kit', () => {
   describe('Genre-Aware Name Generator', () => {
-    it('returns non-empty distinct names across all 4 Setting Packs × 4 categories with zero leaks', () => {
+    it('returns non-empty distinct names across all 3 Setting Packs × 4 categories with zero leaks', () => {
       for (const packId of SETTING_PACK_IDS) {
         for (const category of NAME_CATEGORIES) {
           const batch = generateNameBatch(packId, category, 5, `seed-${packId}-${category}`);
@@ -67,7 +67,7 @@ describe('Offline Procedural Worldbuilding Kit', () => {
       expect(out).not.toMatch(/#[^#]+#/);
     });
 
-    it('expands cleanly across all 4 Setting Packs × 4 hook types with zero unresolved tokens', () => {
+    it('expands cleanly across all 3 Setting Packs × 4 hook types with zero unresolved tokens', () => {
       for (const packId of SETTING_PACK_IDS) {
         for (const category of SPARK_CATEGORIES) {
           for (let i = 0; i < 6; i++) {
@@ -86,7 +86,7 @@ describe('Offline Procedural Worldbuilding Kit', () => {
   });
 
   describe('Gap-Spotter Roll a Tension', () => {
-    it('returns valid category, label, interpolated notes, and clamped asymmetric scores for all 4 packs', () => {
+    it('returns valid category, label, interpolated notes, and clamped asymmetric scores for all 3 packs', () => {
       for (const packId of SETTING_PACK_IDS) {
         for (let i = 0; i < 6; i++) {
           const tension = generateTension({

@@ -16,17 +16,17 @@ export function parseWikiLinks(text: string): WikiTextSegment[] {
     }
 
     const rawInner = (match[1] ?? '').trim();
-    if (rawInner) {
-      const pipeIdx = rawInner.indexOf('|');
-      const target = (pipeIdx >= 0 ? rawInner.slice(0, pipeIdx) : rawInner).trim();
-      const display = (pipeIdx >= 0 ? rawInner.slice(pipeIdx + 1) : rawInner).trim();
-      if (target) {
-        segments.push({
-          type: 'link',
-          target,
-          display: display || target,
-        });
-      }
+    const pipeIdx = rawInner.indexOf('|');
+    const target = (pipeIdx >= 0 ? rawInner.slice(0, pipeIdx) : rawInner).trim();
+    const display = (pipeIdx >= 0 ? rawInner.slice(pipeIdx + 1) : rawInner).trim();
+    if (rawInner && target) {
+      segments.push({
+        type: 'link',
+        target,
+        display: display || target,
+      });
+    } else {
+      segments.push({ type: 'text', value: match[0] });
     }
 
     lastIndex = matchIndex + match[0].length;

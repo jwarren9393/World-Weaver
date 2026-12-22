@@ -224,7 +224,7 @@ export function WorldModal({
                 </select>
               </label>
             </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Setting Pack">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Setting Pack">
               {SETTING_PACK_LIST.map((pack) => {
                 const selected = settingPack === pack.id;
                 return (
@@ -247,9 +247,7 @@ export function WorldModal({
                         ? 'Balanced'
                         : pack.id === 'fantasy'
                           ? 'Medieval'
-                          : pack.id === 'modern'
-                            ? 'Urban'
-                            : 'Space'}
+                          : 'Urban'}
                     </div>
                   </button>
                 );

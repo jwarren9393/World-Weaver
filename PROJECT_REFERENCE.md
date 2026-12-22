@@ -4,7 +4,7 @@
 >
 > Day-to-day agent rules: [`AGENTS.md`](AGENTS.md) · Human overview: [`README.md`](README.md) · Active status: [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-**Last updated:** 2026-12-21 · **Version:** 0.10.5 · **Active Phase:** Atlas Rework Phase 4 Complete (**All Maps** default hub, **Terrain & City Grid** only, **City Grid** highways removed, **Unified Visual Regions** visible by default with polygon hit-testing & corner reshaping, **Place vs. Pin clarity** with Wiki-linked ring badge & zero duplicate Pins on Promote to Wiki, selectable vector roads, `Delete`/`Backspace` removal, 20-step **Undo/Redo** via `VectorHistoryState`, **18** cartography stamps across `All / Fantasy / Modern`, **9** AI map style presets, **13** Markov linguistic profiles, `SettingPackId = 'neutral' | 'fantasy' | 'modern'`; zero SQLite schema v3 migration) · **Tests:** 194 passing (39 Vitest files) · **Build:** `tsc --noEmit && vite build` passing (25 PWA precached entries)
+**Last updated:** 2026-12-21 · **Version:** 0.10.5 · **Active Phase:** Batch 6A Complete (Dead Code Cleanup, `React.lazy()` Route Code-Splitting, `APP_VERSION` sync, & Full Living-Doc Sweep; `City Grid` dead highway code & orphaned `scifi.json` removed; zero SQLite schema v3 migration) · **Tests:** 221 passing (44 Vitest files) · **Build:** `tsc --noEmit && vite build` passing (main `index.js` `648.98 kB` / `203.65 kB` gzip, 39 PWA precached entries)
 
 ---
 
@@ -46,6 +46,7 @@
 | :--- | :--- |
 | **AI Provider API Keys** | Stored **only** in `localStorage` under `ww_secret_*` (`PROVIDER_API_KEY_STORAGE_KEYS` in `src/core/ai/settings.ts`): `ww_secret_nanogpt_api_key`, `ww_secret_openrouter_api_key`, `ww_secret_openai_api_key`, `ww_secret_gemini_api_key`, `ww_secret_custom_api_key`. Never written to SQLite. |
 | **Sync Credentials (Phase 5)** | `ww_secret_sync_token` and `ww_secret_sync_passphrase` live **only** in `localStorage` (`src/core/sync/settings.ts`), never in SQLite. |
+| **Non-Secret Device `localStorage` Keys** | `ww_theme_settings` (`src/core/theme/storage.ts`), `ww_nanogpt_settings` (`src/core/ai/settings.ts`), `ww_sync_settings` (`src/core/sync/settings.ts`), `ww_notebook_draft_fallback` (`src/shared/NotebookDrawer.tsx`). None are exported in backups or synced. |
 | **Backups & Sync** | Never export or sync `localStorage` secrets, UI scale, or reading font size. |
 | **Git** | `.gitignore` excludes `node_modules/`, `dist/`, `.wrangler/`, `.env`, `.env.*`, `*.local`, `data-seeds/` (raw SSA/Census/corpora dumps). |
 
@@ -100,7 +101,7 @@ Cross-module imports MUST go through each folder's `index.ts` barrel only.
 │   │   └── memory/                  # Living Memory v2 (Now/Canon/Episodes) + canon_proposals lifecycle
 │   └── shared/                      # Button, Card, Badge, NotebookDrawer (Scratchpad + Spark Oracle + Name Roller), ProposalSheet
 ├── worker/                          # Cloudflare R2 Two-Lane Sync Worker (world-weaver-sync)
-└── tests/                           # Vitest suites (39 files, 193 tests)
+└── tests/                           # Vitest suites (44 files, 221 tests)
 ```
 
 ---
@@ -259,14 +260,14 @@ All 19 tables in `src/core/db/schema.ts`:
 - **Layers, Era Filters & Pins (`PinPopover.tsx`, `AtlasPage.tsx`):** Per-layer visibility toggles, per-layer era filters (`isLayerVisible`), global era overlap filtering (`isRangeVisibleInEra`), and clickable pins linking to Wiki entities (`/wiki?entity=<id>`) or nested child maps.
 - **Phase B — Azgaar-Style Atlas Polish (`atlasMetadata.ts`, `stamps.tsx`, `RegionCardPopover.tsx`, `AtlasCanvas.tsx`, `AtlasPage.tsx` — v0.8.1):**
   - **Zero-migration overlay metadata (`app_kv` `map_overlay_meta:<mapId>`):** Stores lightweight per-pin (`zoomTier`) and per-stroke (`zoomTier`, `entityId`, `kind: 'stamp' | 'label'`, `stampKind`, `stampSize`, `labelPreset`, `labelSize`, `labelRotation`) metadata in `app_kv` (no `ww_secret_` prefix, automatically backed up/synced, cleaned up on `deleteMap()`, with `overridesPinId`/`overridesStrokeId` fallback for forked branches). Neutral `ZOOM_TIER_LABELS`: `Always`, `Overview`, `Mid Zoom`, `Close Zoom`.
-  - **Zoom-Tiered Visibility (`always` | `world` | `region` | `local`):** Thresholds driven by canvas scale (`region` >= `0.9`, `local` >= `1.6`; `always`/`world` visible at all zooms). Toggleable between **Auto Zoom** (default) and **All Tiers** in both the quick chip row and the **Layers** popover.
+  - **Zoom-Tiered Visibility (`always` | `world` | `region` | `local`):** Thresholds driven by `fitScale`-relative zoom ratio (`scale / fitScale`: `region` >= `1.25×`, `local` >= `2.2×`; `always`/`world` visible at all zooms). Toggleable between **Auto** (default) and **All Tiers** inside the **Layers** popover.
   - **Pin Hover Tooltips & Wiki-Linked Region Cards:** Hovering a pin on desktop shows a floating tooltip with label, icon/type, status badge, and 2-sentence Index Card summary (`formatEntitySummary()`). Drawn **Region** (`polygon`) strokes can link to any Wiki entity (`entityId`), opening `RegionCardPopover` in Browse mode with the entity's Index Card summary, **Open in Wiki**, **Drop In**, label editor, Wiki link selector, Zoom Tier, and Delete.
   - **Cartography Stamps (`stamps.tsx`):** 18 flat single-color vector SVG stamps (12 fantasy/terrain: `mountain`, `peaks`, `volcano`, `forest-pine`, `forest-deciduous`, `city-walled`, `town`, `castle`, `ruins`, `port`, `compass-rose`, `danger`; 6 modern/urban: `building`, `transit`, `airport`, `park`, `industrial`, `hospital`) stored as single-point `map_strokes` on the `Annotations` layer with Size (`S/M/L`), Color (7 cartography colors), Zoom Tier, Browse drag/edit, Eraser, Undo, optional category filter chips (`All`, `Fantasy`, `Modern`), and Setting Pack priority sorting.
   - **Map Labels (`stamps.tsx`):** Cartographic typography tool on the `Annotations` layer with 3 presets (**Ocean / Sea** italic wide-tracked, **Region / Empire** uppercase wide-tracked serif, **Settlement / Landmark** crisp serif — dynamically renamed via the active world's `SettingPack.labelPresetNames`), Size (`S/M/L`), Color, Tilt/Rotation (`-45°..45°`), Zoom Tier, halo stroke for terrain legibility, Browse drag/edit, Eraser, and Undo support.
 - **Setting Packs (`src/modules/worlds/settingPacks.ts`, `WorldContext.tsx`, `WorldModal.tsx` — v0.10.4):**
   - **Zero-migration persistence (`app_kv` `world_setting_pack:<worldId>`):** Stores `'neutral' | 'fantasy' | 'modern'` (default `'neutral'`; legacy `'scifi'` degrades safely to `'neutral'`) in `app_kv` with no `ww_secret_` prefix so it syncs and backs up cleanly via Lane 1 and `.ww-backup`. Cleaned up on `deleteWorld()`.
   - **Additive-only genre defaults (`SETTING_PACKS`, `getSettingPack()`):** Each pack sets `recommendedSkin` (`slate`/`parchment`/`ink`), `defaultMapGenerator` (`'terrain' | 'city'`), `defaultTerrainStyle`, `defaultAiMapPresetId`, `labelPresetNames` (`water`, `region`, `place`), `priorityStampIds`, and `examples` (used across `WorldModal`, `WikiPage`, `EraModal`, and `DropInModal`). Exposed as `activeSettingPack` from `useWorld()`. Never hides stamps or presets from other genres.
-  - **Quick One-Tap Layer Peeling:** Horizontally scrollable row of one-tap visibility chips directly below the Atlas header (`Pins`, `Borders`, `Routes`, `Annotations`, + custom layers) alongside the **Auto Zoom / All Tiers** toggle chip.
+  - **Header Vector Quick Bar & `Layers` Popover:** The strip below the Atlas header displays **`Vector`** and **`Add Place`** (when `vectorData` exists). Per-layer visibility toggles (`Pins`, `Borders`, `Routes`, `Annotations`, + custom layers), **Auto / All Tiers**, **Era Filter**, **Map Settings**, and **Clear All Drawings** live inside the **Layers** popover.
 - **Universal Search (`SearchModal.tsx`, `AppShell.tsx`):** `searchAtlas()` queries matching maps and pins in the active world/branch and navigates to `/atlas?map=<id>` or `/atlas?map=<id>&pin=<id>`.
 - **AI Map Generation — From Scratch & Sketch-to-Map (`sketchRender.ts`, `RenderSketchModal.tsx`, `MapModal.tsx`, `AtlasPage.tsx`):**
   - **Dual modes & procedural polish:** Switch cleanly between **From Scratch (Text-to-Image)** and **Render Sketch (Img2Img)**. Any saved procedural map automatically works as a crisp, flat base image for **Render Sketch (Img2Img)** polish; the Atlas header **AI Render** button auto-opens Sketch mode when a base image or non-ruler strokes exist, or Scratch mode on blank maps.
@@ -310,8 +311,8 @@ All 19 tables in `src/core/db/schema.ts`:
 ## 11. Testing & Verification
 
 ```powershell
-npm test          # Vitest: 39 files, 194 tests
-npm run build     # tsc --noEmit && vite build (+ Workbox SW)
+npm test          # Vitest: 44 files, 221 tests
+npm run build     # tsc --noEmit && vite build (+ Workbox SW, route code-splitting)
 ```
 
 | Suite | Coverage |
@@ -340,11 +341,11 @@ npm run build     # tsc --noEmit && vite build (+ Workbox SW)
 | `tests/atlas.phaseB.test.ts` | Zoom tier visibility thresholds & override, `app_kv` `map_overlay_meta:<mapId>` save/load/delete/cleanup & CoW fallback, invalid JSON sanitization, all 18 stamp definitions & 3 label typography presets, Region-to-Wiki linking & `formatEntitySummary()` (`node:sqlite`) |
 | `tests/branches.isolation.test.ts` | Multi-level branch lineage cutoffs, entity/FTS5/backlink/spatial/era/event/perspective CoW isolation, `Main Canon` protection, branch discard, diff, and atomic merge (`node:sqlite`) |
 | `tests/relations.test.ts` | Score clamping, sentiment mapping, circular layout, Gap-Spotter, asymmetric two-way relationships, and branch CoW isolation (`node:sqlite`) |
-| `tests/generators.offline.test.ts` | Offline Procedural Worldbuilding Kit: 4 Setting Packs × 4 Name categories (distinct, zero leaks, deterministic seeds, entityType mapping), Tracery-style Spark Oracle grammar & modifiers (`.a`, `.capitalize`, `.s`) across 4 packs × 4 hooks, and Gap-Spotter Roll Tension valid categories, interpolated notes, faction diplomacy promotion, and clamped asymmetric `-100..+100` scores |
+| `tests/generators.offline.test.ts` | Offline Procedural Worldbuilding Kit: 3 Setting Packs × 4 Name categories (distinct, zero leaks, deterministic seeds, entityType mapping), Tracery-style Spark Oracle grammar & modifiers (`.a`, `.capitalize`, `.s`) across 3 packs × 4 hooks, and Gap-Spotter Roll Tension valid categories, interpolated notes, faction diplomacy promotion, and clamped asymmetric `-100..+100` scores |
 | `tests/generators.markov.test.ts` | Order-2 Markov & Phonetic Conlang Name Engine: determinism across seeds, all 13 built-in linguistic profiles × 4 categories (zero leaks/`NaN`/`undefined`), tiny-corpus order-1 fallback, `app_kv` mock round-trip (`custom_name_profile:*`, no `ww_secret_`), linked-culture resolution, and phonotactic rejection of `aaa`/`xxxx` runs & `minLen`/`maxLen` clamping |
 | `tests/generators.oracleAndTruth.test.ts` | Context-Aware Shuffle-Bag Spark Oracle & Competing Truth: deck exhaustion/reshuffle/persistence/reset (`oracle_bag_state:<worldId>`), standalone & canon-bound `[[Entity Name]]` sparks, sparse-world fallback, branch isolation, `Action/Theme` & `Descriptor/Focus` oracle pairs, and entity/event Competing Truth `ProposalItem[]` generation |
 | `tests/generators.historyAndLineage.test.ts` | Causal History Simulator & Stateful Bloodline / Org Tree Generator: deterministic seeded simulation, mortality (`birth_order`/`death_order`/`is_deceased`) & causal ordering invariants, clamped asymmetric score shifts, starter cast seeding, bloodline temporal sanity & `bloodlineFlag` constraints, org hierarchy tiers, and `node:sqlite` branch isolation |
-| `tests/generators.seedPacks.test.ts` | Offline SSA, 2010 Census & CC0 `dariusk/corpora` seed packs: clean lazy-load of `ssa-vintage-en.json`, `ssa-modern-en.json`, `census-surnames.json`, and all 4 `corpora-*.json` packs (`corpora-names`, `corpora-world`, `corpora-items`, `corpora-oracle`), alpha-only Title Case & `McDonald` casing, zero blanks/duplicates/`#` leaks, `vintage-en` profile registration (17 total), and deterministic enriched profile/spark/oracle output |
+| `tests/generators.seedPacks.test.ts` | Offline SSA, 2010 Census, CC0 `dariusk/corpora`, GeoNames, street & USGS GNIS seed packs: clean lazy-load of `ssa-vintage-en.json`, `ssa-modern-en.json`, `census-surnames.json`, all 4 `corpora-*.json` packs (`corpora-names`, `corpora-world`, `corpora-items`, `corpora-oracle`), and 3 geo packs (`places-cities`, `streets-en`, `terrain-features`), alpha-only Title Case & `McDonald` casing, zero blanks/duplicates/`#` leaks, `vintage-en` profile registration (13 total profiles), and deterministic enriched profile/spark/oracle output |
 | `tests/dropin.scoping.test.ts` | Temporal boundaries, strict secret/perspective gating, branch cutoff + 1-hop neighborhood slicing, prompt budget, and Librarian FTS fallback (`node:sqlite`) |
 | `tests/memory.service.test.ts` | Living Memory sliding-window folding, JSON parsing/caps, `living_memory_states` upsert, and `canon_proposals` lifecycle (`node:sqlite`) |
 | `tests/play.repository.test.ts` | Play session CRUD + `app_kv` cleanup, swipes, `forkPlaySessionAtMessage`, 4D prompt building, and `applyPlayProposals` (`node:sqlite`) |

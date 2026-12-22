@@ -1,7 +1,8 @@
+import { APP_VERSION } from '../version';
 import type { WorldLedgerV1 } from '../sync';
 
 export const BACKUP_FORMAT = 'ww_backup_v1' as const;
-export const BACKUP_APP_VERSION = '0.7.3' as const;
+export const BACKUP_APP_VERSION = APP_VERSION;
 
 export interface BackupManifest {
   format: typeof BACKUP_FORMAT;

@@ -614,15 +614,14 @@ export function generateCityVectorData(
     const b = layout.bridges[i]!;
     const pts = clampSegmentToUnit(b);
     if (!pts) continue;
-    const isHw = b.kind === 'highway';
     const bridgeName = names.pickStreetName(true).replace(/\b(Ave|Blvd|Pkwy|Rd|Ln|Way|Dr|St)\b$/i, 'Bridge');
     features.push({
       id: `vfeat-br-${i + 1}`,
       name: /\bbridge\b/i.test(bridgeName) ? bridgeName : `${bridgeName} Bridge`,
       kind: 'bridge',
       points: pts,
-      width: isHw ? 5.2 : 3.6,
-      tier: isHw ? 1 : 2,
+      width: 3.6,
+      tier: 2,
     });
   }
 
