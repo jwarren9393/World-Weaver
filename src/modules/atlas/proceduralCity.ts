@@ -280,29 +280,6 @@ function clipPolygonHalfPlane(
   return out;
 }
 
-/**
- * Clip a single segment [a, b] against the half-plane (p - origin) · normal <= 0.
- */
-function clipSegmentHalfPlane(
-  a: CityPoint,
-  b: CityPoint,
-  originX: number,
-  originY: number,
-  normalX: number,
-  normalY: number,
-): [CityPoint, CityPoint] | null {
-  const dA = (a.x - originX) * normalX + (a.y - originY) * normalY;
-  const dB = (b.x - originX) * normalX + (b.y - originY) * normalY;
-  if (dA > 0 && dB > 0) return null;
-  if (dA <= 0 && dB <= 0) return [a, b];
-  const t = dA / (dA - dB + 1e-12);
-  const hit: CityPoint = {
-    x: a.x + t * (b.x - a.x),
-    y: a.y + t * (b.y - a.y),
-  };
-  return dA <= 0 ? [a, hit] : [hit, b];
-}
-
 interface WaterMaskSampler {
   hasWater: boolean;
   isWater(x: number, y: number): boolean;
@@ -946,169 +923,216 @@ export function generateCityLayout(recipe: CityRecipe): CityLayout {
   const parks: CityPolygon[] = [];
   const warpAmp = regularity >= 0.99 ? 0 : (1 - regularity) * 0.016;
 
-  // Generate oriented street lattices inside each district's Voronoi cell
+  // One unified, city-wide street grid (no clipping or shearing against Voronoi district seams).
+  // Districts are assigned to each block afterward by centroid -> nearest district seed.
   const baseBlockStep = 0.082 - density * 0.036; // ~0.046..0.082
+  const cityAngle = regularity >= 0.99 ? 0 : (rng() - 0.5) * (1 - regularity) * 0.32;
+  const cosA = Math.cos(cityAngle);
+  const sinA = Math.sin(cityAngle);
+  const originX = 0.5;
+  const originY = 0.5;
+  const stepX = Math.max(0.036, baseBlockStep);
+  const stepY = Math.max(0.036, baseBlockStep * (0.88 + rng() * 0.22));
 
-  for (let dIdx = 0; dIdx < districts.length; dIdx++) {
-    const dist = districts[dIdx]!;
-    const cell = buildDistrictVoronoiCell(dIdx, districts);
-    if (cell.length < 3) continue;
+  // Project the oversized city bounding box [-0.06, 1.06]^2 into grid-local (u, v) coordinates
+  const frameCorners: CityPoint[] = [
+    { x: -0.06, y: -0.06 },
+    { x: 1.06, y: -0.06 },
+    { x: 1.06, y: 1.06 },
+    { x: -0.06, y: 1.06 },
+  ];
+  let minU = Infinity;
+  let maxU = -Infinity;
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (const p of frameCorners) {
+    const dx = p.x - originX;
+    const dy = p.y - originY;
+    const u = dx * cosA + dy * sinA;
+    const v = -dx * sinA + dy * cosA;
+    if (u < minU) minU = u;
+    if (u > maxU) maxU = u;
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
 
-    const cosA = Math.cos(dist.angle);
-    const sinA = Math.sin(dist.angle);
-    const stepX = Math.max(0.034, baseBlockStep * dist.blockScale);
-    const stepY = Math.max(0.034, baseBlockStep * dist.blockScale * (0.86 + rng() * 0.24));
-    const localDensity = clamp01(density + dist.densityBias);
+  const toWorld = (u: number, v: number): CityPoint => {
+    const wx = originX + u * cosA - v * sinA;
+    const wy = originY + u * sinA + v * cosA;
+    if (warpAmp < 1e-4) return { x: wx, y: wy };
+    return {
+      x: wx + warpNoise.fbm(wx * 3.1, wy * 3.1, 2) * warpAmp,
+      y: wy + warpNoise.fbm(wx * 3.1 + 4.3, wy * 3.1 - 1.9, 2) * warpAmp,
+    };
+  };
 
-    // Compute cell extent in district-local coordinates
-    let minU = Infinity;
-    let maxU = -Infinity;
-    let minV = Infinity;
-    let maxV = -Infinity;
-    for (const p of cell) {
-      const dx = p.x - dist.cx;
-      const dy = p.y - dist.cy;
-      const u = dx * cosA + dy * sinA;
-      const v = -dx * sinA + dy * cosA;
-      if (u < minU) minU = u;
-      if (u > maxU) maxU = u;
-      if (v < minV) minV = v;
-      if (v > maxV) maxV = v;
+  const uLines: number[] = [];
+  for (let u = Math.floor(minU / stepX) * stepX; u <= maxU + stepX; u += stepX) {
+    uLines.push(u);
+  }
+  const vLines: number[] = [];
+  for (let v = Math.floor(minV / stepY) * stepY; v <= maxV + stepY; v += stepY) {
+    vLines.push(v);
+  }
+
+  // Emit unified city-wide streets & arterials clipped only against water / waterways.
+  // When warpAmp is zero (gridRegularity = 100), clip full straight lines so river crossings
+  // are detected continuously across the entire city with zero diagonal seam breaks.
+  const artEvery = 3;
+  if (warpAmp < 1e-4 && uLines.length >= 2 && vLines.length >= 2) {
+    const uMin = uLines[0]!;
+    const uMax = uLines[uLines.length - 1]!;
+    const vMin = vLines[0]!;
+    const vMax = vLines[vLines.length - 1]!;
+    for (let r = 0; r < vLines.length; r++) {
+      const kind: 'arterial' | 'street' = r % artEvery === 0 ? 'arterial' : 'street';
+      const v = vLines[r]!;
+      splitSegmentByWater(toWorld(uMin, v), toWorld(uMax, v), kind, water, roads, bridgeCandidates);
     }
+    for (let c = 0; c < uLines.length; c++) {
+      const kind: 'arterial' | 'street' = c % artEvery === 0 ? 'arterial' : 'street';
+      const u = uLines[c]!;
+      splitSegmentByWater(toWorld(u, vMin), toWorld(u, vMax), kind, water, roads, bridgeCandidates);
+    }
+  } else {
+    const collectBridgesAlongPolyline = (pts: CityPoint[], kind: 'arterial' | 'street') => {
+      if (!water.hasWater || kind === 'street' || pts.length < 2) return;
+      // Sample the whole continuous warped line so crossings wider than one block still form bridges
+      const samplesPerSeg = 6;
+      const flat: CityPoint[] = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i]!;
+        const b = pts[i + 1]!;
+        for (let s = 0; s < samplesPerSeg; s++) {
+          const t = s / samplesPerSeg;
+          flat.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+        }
+      }
+      flat.push(pts[pts.length - 1]!);
+      const states = flat.map((p) => water.isWater(p.x, p.y));
 
-    const toWorld = (u: number, v: number): CityPoint => {
-      const wx = dist.cx + u * cosA - v * sinA;
-      const wy = dist.cy + u * sinA + v * cosA;
-      if (warpAmp < 1e-4) return { x: wx, y: wy };
-      return {
-        x: wx + warpNoise.fbm(wx * 3.1, wy * 3.1, 2) * warpAmp,
-        y: wy + warpNoise.fbm(wx * 3.1 + 4.3, wy * 3.1 - 1.9, 2) * warpAmp,
-      };
+      let runStart = 0;
+      while (runStart < states.length) {
+        if (!states[runStart]) {
+          runStart++;
+          continue;
+        }
+        let runEnd = runStart;
+        while (runEnd + 1 < states.length && states[runEnd + 1]) {
+          runEnd++;
+        }
+        const hasLandBefore = runStart > 0 && !states[runStart - 1];
+        const hasLandAfter = runEnd + 1 < states.length && !states[runEnd + 1];
+        if (hasLandBefore && hasLandAfter) {
+          const leftA = flat[runStart - 1]!;
+          const leftB = flat[runStart]!;
+          const rightA = flat[runEnd + 1]!;
+          const rightB = flat[runEnd]!;
+          const leftRef = refineWaterBoundary(leftA, leftB, 0, 1, water);
+          const rightRef = refineWaterBoundary(rightA, rightB, 0, 1, water);
+          const x0 = leftA.x + (leftB.x - leftA.x) * leftRef.landT;
+          const y0 = leftA.y + (leftB.y - leftA.y) * leftRef.landT;
+          const x1 = rightA.x + (rightB.x - rightA.x) * rightRef.landT;
+          const y1 = rightA.y + (rightB.y - rightA.y) * rightRef.landT;
+          const mx = (x0 + x1) * 0.5;
+          const my = (y0 + y1) * 0.5;
+          const spanLength = Math.hypot((x1 - x0) * water.scaleX, (y1 - y0) * water.scaleY);
+          const crossingAngleDeg = computeWaterCrossingAngleDeg(x0, y0, x1, y1, water);
+          if (
+            !water.isOpenOcean(mx, my) &&
+            crossingAngleDeg >= 35 &&
+            spanLength >= 0.012 &&
+            spanLength <= 0.2 &&
+            !water.isWater(x0, y0) &&
+            !water.isWater(x1, y1) &&
+            water.isWater(mx, my)
+          ) {
+            bridgeCandidates.push({
+              seg: { x0, y0, x1, y1, kind, isBridge: true },
+              midpoint: { x: mx, y: my },
+              spanLength,
+              priority: 1,
+            });
+          }
+        }
+        runStart = runEnd + 1;
+      }
     };
 
-    const uLines: number[] = [];
-    for (let u = Math.floor(minU / stepX) * stepX; u <= maxU + stepX; u += stepX) {
-      uLines.push(u);
-    }
-    const vLines: number[] = [];
-    for (let v = Math.floor(minV / stepY) * stepY; v <= maxV + stepY; v += stepY) {
-      vLines.push(v);
-    }
-
-    // Clip a segment to the district Voronoi cell
-    const clipToCell = (a: CityPoint, b: CityPoint): [CityPoint, CityPoint] | null => {
-      let p0 = a;
-      let p1 = b;
-      for (let j = 0; j < districts.length; j++) {
-        if (j === dIdx) continue;
-        const o = districts[j]!;
-        const res = clipSegmentHalfPlane(
-          p0,
-          p1,
-          (dist.cx + o.cx) * 0.5,
-          (dist.cy + o.cy) * 0.5,
-          o.cx - dist.cx,
-          o.cy - dist.cy,
-        );
-        if (!res) return null;
-        p0 = res[0];
-        p1 = res[1];
-      }
-      return [p0, p1];
-    };
-
-    // Emit district streets clipped cleanly to Voronoi boundary & water
-    // When warpAmp is zero (high regularity), clip full straight lines so river crossings
-    // are detected continuously across the whole district instead of breaking at block edges.
-    const artEvery = 3;
-    if (warpAmp < 1e-4 && uLines.length >= 2 && vLines.length >= 2) {
-      const uMin = uLines[0]!;
-      const uMax = uLines[uLines.length - 1]!;
-      const vMin = vLines[0]!;
-      const vMax = vLines[vLines.length - 1]!;
-      for (let r = 0; r < vLines.length; r++) {
-        const kind: 'arterial' | 'street' = r % artEvery === 0 ? 'arterial' : 'street';
-        const v = vLines[r]!;
-        const clipped = clipToCell(toWorld(uMin, v), toWorld(uMax, v));
-        if (!clipped) continue;
-        splitSegmentByWater(clipped[0], clipped[1], kind, water, roads, bridgeCandidates);
-      }
+    const dummyBridges: BridgeCandidate[] = [];
+    for (let r = 0; r < vLines.length; r++) {
+      const kind: 'arterial' | 'street' = r % artEvery === 0 ? 'arterial' : 'street';
+      const v = vLines[r]!;
+      const linePts: CityPoint[] = [];
       for (let c = 0; c < uLines.length; c++) {
-        const kind: 'arterial' | 'street' = c % artEvery === 0 ? 'arterial' : 'street';
-        const u = uLines[c]!;
-        const clipped = clipToCell(toWorld(u, vMin), toWorld(u, vMax));
-        if (!clipped) continue;
-        splitSegmentByWater(clipped[0], clipped[1], kind, water, roads, bridgeCandidates);
+        linePts.push(toWorld(uLines[c]!, v));
       }
-    } else {
+      for (let c = 0; c < linePts.length - 1; c++) {
+        splitSegmentByWater(linePts[c]!, linePts[c + 1]!, kind, water, roads, dummyBridges);
+      }
+      collectBridgesAlongPolyline(linePts, kind);
+    }
+    for (let c = 0; c < uLines.length; c++) {
+      const kind: 'arterial' | 'street' = c % artEvery === 0 ? 'arterial' : 'street';
+      const u = uLines[c]!;
+      const linePts: CityPoint[] = [];
       for (let r = 0; r < vLines.length; r++) {
-        const kind: 'arterial' | 'street' = r % artEvery === 0 ? 'arterial' : 'street';
-        const v = vLines[r]!;
-        for (let c = 0; c < uLines.length - 1; c++) {
-          const clipped = clipToCell(toWorld(uLines[c]!, v), toWorld(uLines[c + 1]!, v));
-          if (!clipped) continue;
-          splitSegmentByWater(clipped[0], clipped[1], kind, water, roads, bridgeCandidates);
-        }
+        linePts.push(toWorld(u, vLines[r]!));
       }
-      for (let c = 0; c < uLines.length; c++) {
-        const kind: 'arterial' | 'street' = c % artEvery === 0 ? 'arterial' : 'street';
-        const u = uLines[c]!;
-        for (let r = 0; r < vLines.length - 1; r++) {
-          const clipped = clipToCell(toWorld(u, vLines[r]!), toWorld(u, vLines[r + 1]!));
-          if (!clipped) continue;
-          splitSegmentByWater(clipped[0], clipped[1], kind, water, roads, bridgeCandidates);
-        }
+      for (let r = 0; r < linePts.length - 1; r++) {
+        splitSegmentByWater(linePts[r]!, linePts[r + 1]!, kind, water, roads, dummyBridges);
+      }
+      collectBridgesAlongPolyline(linePts, kind);
+    }
+  }
+
+  // Helper: assign each generated block to its owning district by nearest Voronoi seed
+  const findNearestDistrict = (x: number, y: number): District => {
+    let best = districts[0]!;
+    let bestDistSq = Infinity;
+    for (let i = 0; i < districts.length; i++) {
+      const d = districts[i]!;
+      const dx = d.cx - x;
+      const dy = d.cy - y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = d;
       }
     }
+    return best;
+  };
 
-    // Emit blocks clipped cleanly to district cell & dry land
-    for (let r = 0; r < vLines.length - 1; r++) {
-      for (let c = 0; c < uLines.length - 1; c++) {
-        const rawQuad: CityPolygon = [
-          toWorld(uLines[c]!, vLines[r]!),
-          toWorld(uLines[c + 1]!, vLines[r]!),
-          toWorld(uLines[c + 1]!, vLines[r + 1]!),
-          toWorld(uLines[c]!, vLines[r + 1]!),
-        ];
+  // Emit clean rectangular city blocks on the unified grid (clipped only by water & perimeter)
+  for (let r = 0; r < vLines.length - 1; r++) {
+    for (let c = 0; c < uLines.length - 1; c++) {
+      const rawQuad: CityPolygon = [
+        toWorld(uLines[c]!, vLines[r]!),
+        toWorld(uLines[c + 1]!, vLines[r]!),
+        toWorld(uLines[c + 1]!, vLines[r + 1]!),
+        toWorld(uLines[c]!, vLines[r + 1]!),
+      ];
 
-        // Clip block against every neighboring district bisector
-        let poly = rawQuad;
-        for (let j = 0; j < districts.length; j++) {
-          if (j === dIdx) continue;
-          const o = districts[j]!;
-          poly = clipPolygonHalfPlane(
-            poly,
-            (dist.cx + o.cx) * 0.5,
-            (dist.cy + o.cy) * 0.5,
-            o.cx - dist.cx,
-            o.cy - dist.cy,
-          );
-          if (poly.length < 3) break;
-        }
-        if (poly.length < 3) continue;
+      const insetPoly = shrinkPolygon(rawQuad, 0.84);
+      if (!isBlockDryAndClear(insetPoly, water)) continue;
 
-        const insetPoly = shrinkPolygon(poly, 0.84);
-        if (!isBlockDryAndClear(insetPoly, water)) continue;
+      const center = polygonCenter(insetPoly);
+      const ownerDistrict = findNearestDistrict(center.x, center.y);
+      const localDensity = clamp01(density + ownerDistrict.densityBias);
 
-        const center = polygonCenter(insetPoly);
-        const distPark = Math.hypot(center.x - parkCenterX, center.y - parkCenterY);
-        const noisePark = warpNoise.fbm(center.x * 5.2, center.y * 5.2, 2);
-        const isCentralPark = distPark < bigParkRadius && greenSpace > 0.2;
-        const isPocketPark =
-          !isCentralPark &&
-          (rng() < greenSpace * 0.34 || noisePark > 0.72 - greenSpace * 0.36);
+      const distPark = Math.hypot(center.x - parkCenterX, center.y - parkCenterY);
+      const noisePark = warpNoise.fbm(center.x * 5.2, center.y * 5.2, 2);
+      const isCentralPark = distPark < bigParkRadius && greenSpace > 0.2;
+      const isPocketPark =
+        !isCentralPark &&
+        (rng() < greenSpace * 0.34 || noisePark > 0.72 - greenSpace * 0.36);
 
-        if (isCentralPark || isPocketPark) {
-          parks.push(insetPoly);
-          blocks.push({ polygon: insetPoly, isPark: true, buildings: [] });
-        } else {
-          const buildings = buildBuildingsInsidePolygon(
-            insetPoly,
-            localDensity,
-            rng,
-          );
-          blocks.push({ polygon: insetPoly, isPark: false, buildings });
-        }
+      if (isCentralPark || isPocketPark) {
+        parks.push(insetPoly);
+        blocks.push({ polygon: insetPoly, isPark: true, buildings: [] });
+      } else {
+        const buildings = buildBuildingsInsidePolygon(insetPoly, localDensity, rng);
+        blocks.push({ polygon: insetPoly, isPark: false, buildings });
       }
     }
   }

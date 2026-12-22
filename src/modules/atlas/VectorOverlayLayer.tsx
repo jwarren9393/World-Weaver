@@ -119,6 +119,7 @@ interface CityVectorPalette {
   highwayCasing: string;
   highwayFill: string;
   bridgeDeck: string;
+  bridgeRoadFill: string;
   bridgeAbutment: string;
   labelFill: string;
   labelHalo: string;
@@ -129,28 +130,30 @@ function getCityVectorPalette(styleHint?: VectorStyleHint): CityVectorPalette {
   switch (styleHint) {
     case 'dark-metro':
       return {
-        streetCasing: '#12151b',
-        streetFill: '#404a5e',
-        arterialCasing: '#151a24',
-        arterialFill: '#8b9ab2',
+        streetCasing: 'rgba(18, 21, 27, 0.18)',
+        streetFill: 'rgba(64, 74, 94, 0.16)',
+        arterialCasing: 'rgba(21, 26, 36, 0.24)',
+        arterialFill: 'rgba(139, 154, 178, 0.22)',
         highwayCasing: '#291e0f',
         highwayFill: '#e0a243',
-        bridgeDeck: '#4a556a',
-        bridgeAbutment: '#75849c',
+        bridgeDeck: '#d6dce6',
+        bridgeRoadFill: '#edf1f7',
+        bridgeAbutment: 'rgba(148, 163, 184, 0.45)',
         labelFill: '#e2e8f0',
         labelHalo: '#0f172a',
         districtFill: '#cbd5e1',
       };
     case 'blueprint-urban':
       return {
-        streetCasing: '#071221',
-        streetFill: 'rgba(56, 189, 248, 0.42)',
-        arterialCasing: '#0a1d33',
-        arterialFill: 'rgba(125, 211, 252, 0.85)',
+        streetCasing: 'rgba(7, 18, 33, 0.20)',
+        streetFill: 'rgba(56, 189, 248, 0.16)',
+        arterialCasing: 'rgba(10, 29, 51, 0.26)',
+        arterialFill: 'rgba(125, 211, 252, 0.24)',
         highwayCasing: '#0c2740',
         highwayFill: '#38bdf8',
-        bridgeDeck: 'rgba(56, 189, 248, 0.55)',
-        bridgeAbutment: '#7dd3fc',
+        bridgeDeck: '#e0f2fe',
+        bridgeRoadFill: '#f0f9ff',
+        bridgeAbutment: 'rgba(125, 211, 252, 0.50)',
         labelFill: '#e0f2fe',
         labelHalo: '#08182b',
         districtFill: '#bae6fd',
@@ -158,14 +161,15 @@ function getCityVectorPalette(styleHint?: VectorStyleHint): CityVectorPalette {
     case 'clean-roadmap':
     default:
       return {
-        streetCasing: '#cfc7b9',
-        streetFill: '#ffffff',
-        arterialCasing: '#b9ae9b',
-        arterialFill: '#fffdf7',
+        streetCasing: 'rgba(185, 174, 155, 0.20)',
+        streetFill: 'rgba(255, 255, 255, 0.16)',
+        arterialCasing: 'rgba(165, 154, 136, 0.26)',
+        arterialFill: 'rgba(255, 253, 247, 0.20)',
         highwayCasing: '#b6893b',
         highwayFill: '#f4c668',
-        bridgeDeck: '#e2dacb',
-        bridgeAbutment: '#a89f90',
+        bridgeDeck: '#f5f2ec',
+        bridgeRoadFill: '#ffffff',
+        bridgeAbutment: 'rgba(130, 124, 114, 0.42)',
         labelFill: '#3c2e22',
         labelHalo: '#f8f3e8',
         districtFill: '#3c291b',
@@ -557,7 +561,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
         {/* 2. Named Rivers, Roads, City Streets, Arterials, Highways & Bridges */}
         {visibility.waterwaysAndRoads && (
           <g>
-            {/* 2a. Local streets (tier 3 — Close zoom >= 2.2x fit) */}
+            {/* 2a. Local streets (tier 3 — Close zoom >= 2.2x fit, subtle overlay over baked PNG) */}
             {vectorData.features.map((feat) => {
               if (feat.kind !== 'street') return null;
               const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers, fitScale);
@@ -570,7 +574,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                     d={d}
                     fill="none"
                     stroke={cityPalette.streetCasing}
-                    strokeWidth={w + 0.9 * invScaleStroke}
+                    strokeWidth={w + 0.5 * invScaleStroke}
                     strokeLinecap="round"
                   />
                   <path
@@ -584,21 +588,21 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               );
             })}
 
-            {/* 2b. Core City Arterials (always visible at Overview >= 1.0x fit) */}
+            {/* 2b. Core City Arterials (subtle overlay over baked PNG so labels & geometry stay aligned) */}
             {vectorData.features.map((feat) => {
               if (feat.kind !== 'arterial') return null;
               const visible =
                 isCity || isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers, fitScale);
               const d = pointsToSvgPath(feat.points, mapWidth, mapHeight, false);
               if (!d) return null;
-              const w = Math.max(1.6, feat.width) * invScaleStroke;
+              const w = Math.max(1.4, feat.width) * invScaleStroke;
               return (
                 <g key={feat.id} style={{ opacity: visible ? 1 : 0, transition: 'opacity 200ms ease' }}>
                   <path
                     d={d}
                     fill="none"
                     stroke={cityPalette.arterialCasing}
-                    strokeWidth={w + 1.8 * invScaleStroke}
+                    strokeWidth={w + 0.8 * invScaleStroke}
                     strokeLinecap="round"
                   />
                   <path
@@ -750,7 +754,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               );
             })}
 
-            {/* 2e. City Bridges (rendered above water & arterials, connecting both banks cleanly) */}
+            {/* 2e. City Bridges (clean pale deck with subtle edge casing matching Studio preview) */}
             {vectorData.features.map((feat) => {
               if (feat.kind !== 'bridge' || feat.points.length < 2) return null;
               const visible =
@@ -775,10 +779,10 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
               const isHw = feat.width >= 4.2;
               const roadW = Math.max(1.8, feat.width) * invScaleStroke;
-              const deckW = roadW + 1.6 * invScaleStroke;
-              const railW = deckW + 1.6 * invScaleStroke;
-              const abutLen = railW * 0.52;
-              const abutThick = 1.25 * invScaleStroke;
+              const deckW = roadW + 0.9 * invScaleStroke;
+              const railW = deckW + 0.9 * invScaleStroke;
+              const abutLen = railW * 0.48;
+              const abutThick = 0.85 * invScaleStroke;
 
               return (
                 <g
@@ -809,7 +813,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                     y1={oy0}
                     x2={ox1}
                     y2={oy1}
-                    stroke={isHw ? cityPalette.highwayFill : cityPalette.arterialFill}
+                    stroke={isHw ? cityPalette.highwayFill : cityPalette.bridgeRoadFill}
                     strokeWidth={roadW}
                     strokeLinecap="round"
                   />
