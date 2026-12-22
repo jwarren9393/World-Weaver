@@ -202,9 +202,16 @@ export function VectorNodePopover({
     <div className="absolute top-3 left-3 right-3 z-20 flex max-h-[calc(100%-5rem)] flex-col overflow-hidden rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 shadow-xl backdrop-blur-sm sm:left-auto sm:w-76">
       <div className="flex items-center justify-between border-b border-[var(--ww-border)] px-3.5 py-2.5">
         <div className="min-w-0">
-          <span className="block truncate font-literary text-sm font-semibold text-[var(--ww-text)]">
-            {item.name}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="block truncate font-literary text-sm font-semibold text-[var(--ww-text)]">
+              {item.name}
+            </span>
+            {resolvedLinkedEntity && (
+              <span className="shrink-0 rounded-full bg-[var(--ww-success)]/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[var(--ww-success)]">
+                Wiki Linked
+              </span>
+            )}
+          </div>
           <span className="block text-[10px] text-[var(--ww-text-muted)]">
             {formatKindTitle(node, region)}
             {regionName ? ` · ${regionName}` : ''}
@@ -242,6 +249,7 @@ export function VectorNodePopover({
             variant="secondary"
             disabled={promoting}
             onClick={() => void handlePromote()}
+            title="Creates a Wiki entry linked to this vector marker (no duplicate pin added)"
           >
             <Plus className="h-3.5 w-3.5" />
             {promoting ? 'Creating…' : 'Promote to Wiki'}
@@ -483,22 +491,29 @@ export function VectorNodePopover({
           </div>
         )}
 
-        <div className="flex items-center justify-between border-t border-[var(--ww-border)] pt-2">
-          <span className="text-[10px] text-[var(--ww-text-muted)]">
-            LOD Tier {item.tier}
-          </span>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => void onDelete()}
-            title={region ? 'Delete this region (Undoable)' : 'Hide / Delete this generated place'}
-          >
-            <Trash2 className="h-3.5 w-3.5 text-[var(--ww-danger)]" />
-            <span className="text-[var(--ww-danger)]">
-              {region ? 'Delete Region' : 'Remove'}
+        <div className="space-y-1.5 border-t border-[var(--ww-border)] pt-2">
+          <p className="text-[10px] leading-snug text-[var(--ww-text-muted)]">
+            {region
+              ? 'Vector region — editable boundary inside this map. Use Pins for custom overlays or child-map links.'
+              : 'Vector place — part of the editable road & region network. Use Pins for custom overlays or child-map links.'}
+          </p>
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] text-[var(--ww-text-muted)]">
+              LOD Tier {item.tier} · Del to remove
             </span>
-          </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => void onDelete()}
+              title={region ? 'Delete this region (Delete / Undoable)' : 'Delete this place (Delete / Undoable)'}
+            >
+              <Trash2 className="h-3.5 w-3.5 text-[var(--ww-danger)]" />
+              <span className="text-[var(--ww-danger)]">
+                {region ? 'Delete Region' : 'Remove'}
+              </span>
+            </Button>
+          </div>
         </div>
       </div>
     </div>

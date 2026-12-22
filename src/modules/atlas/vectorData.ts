@@ -746,6 +746,70 @@ export function removeVectorRegion(
   };
 }
 
+// --- Immutable Vector Undo / Redo History (20-step capped stack) ---
+
+export const VECTOR_HISTORY_LIMIT = 20;
+
+export interface VectorHistoryState {
+  past: MapVectorData[];
+  future: MapVectorData[];
+}
+
+export function createVectorHistoryState(): VectorHistoryState {
+  return { past: [], future: [] };
+}
+
+export function pushVectorHistory(
+  history: VectorHistoryState,
+  snapshot: MapVectorData,
+  limit = VECTOR_HISTORY_LIMIT,
+): VectorHistoryState {
+  const safeLimit = Math.max(1, Math.floor(limit));
+  return {
+    past: [...history.past.slice(-(safeLimit - 1)), snapshot],
+    // Any new edit clears the redo branch
+    future: [],
+  };
+}
+
+export function stepVectorUndo(
+  history: VectorHistoryState,
+  current: MapVectorData,
+  limit = VECTOR_HISTORY_LIMIT,
+): { next: MapVectorData | null; history: VectorHistoryState } {
+  if (history.past.length === 0) {
+    return { next: null, history };
+  }
+  const previous = history.past[history.past.length - 1]!;
+  const safeLimit = Math.max(1, Math.floor(limit));
+  return {
+    next: previous,
+    history: {
+      past: history.past.slice(0, -1),
+      future: [current, ...history.future].slice(0, safeLimit),
+    },
+  };
+}
+
+export function stepVectorRedo(
+  history: VectorHistoryState,
+  current: MapVectorData,
+  limit = VECTOR_HISTORY_LIMIT,
+): { next: MapVectorData | null; history: VectorHistoryState } {
+  if (history.future.length === 0) {
+    return { next: null, history };
+  }
+  const next = history.future[0]!;
+  const safeLimit = Math.max(1, Math.floor(limit));
+  return {
+    next,
+    history: {
+      past: [...history.past.slice(-(safeLimit - 1)), current],
+      future: history.future.slice(1),
+    },
+  };
+}
+
 // --- app_kv Persistence (Zero Schema Migration, Syncs via Lane 1 & .ww-backup) ---
 
 export async function saveMapVectorData(

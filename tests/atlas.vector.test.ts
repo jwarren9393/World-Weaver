@@ -45,7 +45,15 @@ import {
   createDefaultTerrainRecipe,
   generateTerrainField,
 } from '../src/modules/atlas/proceduralTerrain';
-import { createMap, createMapLayer, createMapStroke, deleteMap, listMapStrokes } from '../src/modules/atlas/repository';
+import { resolveInitialAtlasMapId } from '../src/modules/atlas/mapHub';
+import {
+  createMap,
+  createMapLayer,
+  createMapStroke,
+  deleteMap,
+  listMapPins,
+  listMapStrokes,
+} from '../src/modules/atlas/repository';
 import { generateTerrainVectorData } from '../src/modules/atlas/terrainVectorGen';
 import { generateCityVectorData } from '../src/modules/atlas/cityVectorGen';
 import {
@@ -57,6 +65,7 @@ import {
   addVectorRegion,
   connectVectorNodesWithRoad,
   createEmptyMapVectorData,
+  createVectorHistoryState,
   deleteMapVectorData,
   findVectorRegionAtPoint,
   getMaxVisibleVectorTier,
@@ -66,13 +75,17 @@ import {
   MAP_VECTOR_DATA_KV_PREFIX,
   parseMapVectorData,
   pointInVectorPolygon,
+  pushVectorHistory,
   REGION_COLOR_PALETTE,
   removeVectorFeature,
   removeVectorNode,
   removeVectorRegion,
   saveMapVectorData,
+  stepVectorRedo,
+  stepVectorUndo,
   updateVectorNode,
   updateVectorRegion,
+  VECTOR_HISTORY_LIMIT,
   vectorDataKvKey,
 } from '../src/modules/atlas/vectorData';
 
@@ -732,5 +745,145 @@ describe('atlas interactive vector overlay (Slice 1)', () => {
     expect(strokes.length).toBe(1);
     expect(strokes[0]?.tool).toBe('polygon');
     expect(strokes[0]?.label).toBe('Legacy Realm');
+  });
+
+  it('tracks Wiki-linked vector nodes cleanly without spawning duplicate pins (v0.10.5)', async () => {
+    const now = Date.now();
+    memDb
+      .prepare('INSERT INTO timeline_branches (id, world_id, name, status, created_at) VALUES (?, ?, ?, ?, ?);')
+      .run('branch-main', WORLD_ID, 'Main Canon', 'active', now);
+
+    const map = await createMap({
+      worldId: WORLD_ID,
+      title: 'Single Marker Realm',
+      width: 1600,
+      height: 1000,
+    });
+
+    const base = createEmptyMapVectorData('terrain');
+    const added = addVectorNode(base, {
+      id: 'vnode-port',
+      name: 'Westport',
+      kind: 'port',
+      x: 0.42,
+      y: 0.58,
+      tier: 2,
+      summary: 'A salt-worn harbor.',
+    });
+    expect(added.node.entityId).toBeUndefined();
+
+    // Promote to Wiki links entityId on the vector node itself (zero map_pins created)
+    const promoted = updateVectorNode(added.data, 'vnode-port', { entityId: 'ent-westport' });
+    await saveMapVectorData(map.id, promoted);
+
+    const loaded = await loadMapVectorData(map.id);
+    const node = loaded?.nodes.find((n) => n.id === 'vnode-port');
+    expect(node?.entityId).toBe('ent-westport');
+
+    const pins = await listMapPins(map.id, 'branch-main');
+    expect(pins).toHaveLength(0);
+  });
+
+  it('supports 20-step vector Undo/Redo round-trips and clears redo on new edits (v0.10.5)', () => {
+    let history = createVectorHistoryState();
+    let current = createEmptyMapVectorData('terrain');
+
+    // Step 1: add place A
+    history = pushVectorHistory(history, current);
+    const addA = addVectorNode(current, {
+      id: 'n-a',
+      name: 'Ashford',
+      kind: 'town',
+      x: 0.25,
+      y: 0.35,
+      tier: 2,
+    });
+    current = addA.data;
+
+    // Step 2: add place B
+    history = pushVectorHistory(history, current);
+    const addB = addVectorNode(current, {
+      id: 'n-b',
+      name: 'Briarhold',
+      kind: 'city',
+      x: 0.65,
+      y: 0.45,
+      tier: 1,
+    });
+    current = addB.data;
+
+    // Step 3: connect road
+    history = pushVectorHistory(history, current);
+    const conn = connectVectorNodesWithRoad(current, 'n-a', 'n-b', 'King Road');
+    expect(conn.feature).not.toBeNull();
+    current = conn.data;
+    expect(current.features).toHaveLength(1);
+
+    // Step 4: delete node A (auto-cleans anchored road)
+    history = pushVectorHistory(history, current);
+    current = removeVectorNode(current, 'n-a');
+    expect(current.nodes.some((n) => n.id === 'n-a')).toBe(false);
+    expect(current.features).toHaveLength(0);
+
+    // Undo restores node A + anchored road
+    const undo1 = stepVectorUndo(history, current);
+    expect(undo1.next).not.toBeNull();
+    history = undo1.history;
+    current = undo1.next!;
+    expect(current.nodes.some((n) => n.id === 'n-a')).toBe(true);
+    expect(current.features).toHaveLength(1);
+    expect(history.future).toHaveLength(1);
+
+    // Redo re-applies delete
+    const redo1 = stepVectorRedo(history, current);
+    expect(redo1.next).not.toBeNull();
+    history = redo1.history;
+    current = redo1.next!;
+    expect(current.nodes.some((n) => n.id === 'n-a')).toBe(false);
+    expect(current.features).toHaveLength(0);
+    expect(history.future).toHaveLength(0);
+
+    // Undo again, then make a NEW edit -> future (redo stack) MUST clear
+    const undo2 = stepVectorUndo(history, current);
+    history = undo2.history;
+    current = undo2.next!;
+    expect(history.future).toHaveLength(1);
+
+    history = pushVectorHistory(history, current);
+    current = addVectorNode(current, {
+      id: 'n-c',
+      name: 'Cinderkeep',
+      kind: 'capital',
+      x: 0.5,
+      y: 0.5,
+      tier: 1,
+    }).data;
+    expect(history.future).toHaveLength(0);
+
+    // Cap enforcement at VECTOR_HISTORY_LIMIT (20)
+    for (let i = 0; i < VECTOR_HISTORY_LIMIT + 8; i++) {
+      history = pushVectorHistory(history, current);
+      current = addVectorNode(current, {
+        id: `n-cap-${i}`,
+        name: `Place ${i}`,
+        kind: 'village',
+        x: 0.1 + (i % 5) * 0.1,
+        y: 0.1 + Math.floor(i / 5) * 0.05,
+        tier: 3,
+      }).data;
+    }
+    expect(history.past).toHaveLength(VECTOR_HISTORY_LIMIT);
+  });
+
+  it('defaults Atlas navigation to All Maps hub unless ?map=<id> matches a real map (v0.10.5)', async () => {
+    const m1 = await createMap({ worldId: WORLD_ID, title: 'Alpha Realm', width: 1200, height: 800 });
+    const m2 = await createMap({ worldId: WORLD_ID, title: 'Beta City', width: 1200, height: 800 });
+    const allMaps = [m1, m2];
+
+    expect(resolveInitialAtlasMapId(null, allMaps)).toBeNull();
+    expect(resolveInitialAtlasMapId('', allMaps)).toBeNull();
+    expect(resolveInitialAtlasMapId('missing-id', allMaps)).toBeNull();
+    expect(resolveInitialAtlasMapId(m1.id, allMaps)).toBe(m1.id);
+    expect(resolveInitialAtlasMapId(m2.id, allMaps)).toBe(m2.id);
   });
 });

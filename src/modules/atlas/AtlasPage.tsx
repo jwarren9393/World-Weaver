@@ -15,6 +15,7 @@ import {
   MousePointer2,
   PenTool,
   Plus,
+  Redo2,
   Route,
   Ruler,
   Settings2,
@@ -94,17 +95,22 @@ import {
   addVectorRegion,
   connectVectorNodesWithRoad,
   createEmptyMapVectorData,
+  createVectorHistoryState,
   DEFAULT_VECTOR_LAYER_VISIBILITY,
   deleteMapVectorData,
   listRoadsForNode,
   loadMapVectorData,
+  pushVectorHistory,
   removeVectorFeature,
   removeVectorNode,
   removeVectorRegion,
   saveMapVectorData,
+  stepVectorRedo,
+  stepVectorUndo,
   updateVectorNode,
   updateVectorRegion,
   type MapVectorData,
+  type VectorHistoryState,
   type VectorLayerVisibility,
   type VectorNode,
   type VectorPoint,
@@ -184,7 +190,9 @@ export function AtlasPage(): React.JSX.Element {
   const [editingVectorRegionId, setEditingVectorRegionId] = useState<string | null>(null);
   const [placingVectorPlace, setPlacingVectorPlace] = useState(false);
   const [connectingRoadFromId, setConnectingRoadFromId] = useState<string | null>(null);
-  const [vectorUndoStack, setVectorUndoStack] = useState<MapVectorData[]>([]);
+  const [vectorHistory, setVectorHistory] = useState<VectorHistoryState>(() =>
+    createVectorHistoryState(),
+  );
   const [vectorUndoToast, setVectorUndoToast] = useState<string | null>(null);
   const vectorToastTimerRef = useRef<number | null>(null);
   const [activeStampKind, setActiveStampKind] = useState<StampKind>('mountain');
@@ -302,7 +310,7 @@ export function AtlasPage(): React.JSX.Element {
       setEditingVectorRegionId(null);
       setPlacingVectorPlace(false);
       setConnectingRoadFromId(null);
-      setVectorUndoStack([]);
+      setVectorHistory(createVectorHistoryState());
       setVectorUndoToast(null);
       setUndoHistory([]);
       const next = new URLSearchParams(searchParams);
@@ -324,7 +332,7 @@ export function AtlasPage(): React.JSX.Element {
     setSelectedVectorTarget(null);
     setPlacingVectorPlace(false);
     setConnectingRoadFromId(null);
-    setVectorUndoStack([]);
+    setVectorHistory(createVectorHistoryState());
     setVectorUndoToast(null);
     setUndoHistory([]);
     setLayersOpen(false);
@@ -375,7 +383,7 @@ export function AtlasPage(): React.JSX.Element {
       setEditingVectorRegionId(null);
       setPlacingVectorPlace(false);
       setConnectingRoadFromId(null);
-      setVectorUndoStack([]);
+      setVectorHistory(createVectorHistoryState());
       setVectorUndoToast(null);
       overlayMetaRef.current = savedMeta;
       setOverlayMeta(savedMeta);
@@ -514,7 +522,7 @@ export function AtlasPage(): React.JSX.Element {
       if (!activeMap) return;
       if (recordUndo) {
         const snapshot = vectorData ?? createEmptyMapVectorData(next.generatorKind);
-        setVectorUndoStack((prev) => [...prev.slice(-19), snapshot]);
+        setVectorHistory((prev) => pushVectorHistory(prev, snapshot));
         setUndoHistory((prev) => [
           ...prev,
           { kind: 'vector', id: `vec-${Date.now().toString(36)}` },
@@ -530,10 +538,10 @@ export function AtlasPage(): React.JSX.Element {
   );
 
   const handleUndoVector = useCallback(async () => {
-    if (!activeMap || vectorUndoStack.length === 0) return;
-    const previous = vectorUndoStack[vectorUndoStack.length - 1];
-    if (!previous) return;
-    setVectorUndoStack((prev) => prev.slice(0, -1));
+    if (!activeMap || !vectorData || vectorHistory.past.length === 0) return;
+    const { next, history } = stepVectorUndo(vectorHistory, vectorData);
+    if (!next) return;
+    setVectorHistory(history);
     setUndoHistory((prev) => {
       const idx = [...prev].reverse().findIndex((u) => u.kind === 'vector');
       if (idx === -1) return prev;
@@ -545,9 +553,26 @@ export function AtlasPage(): React.JSX.Element {
       window.clearTimeout(vectorToastTimerRef.current);
       vectorToastTimerRef.current = null;
     }
-    setVectorData(previous);
-    await saveMapVectorData(activeMap.id, previous);
-  }, [activeMap, vectorUndoStack]);
+    setSelectedVectorTarget(null);
+    setConnectingRoadFromId(null);
+    setVectorData(next);
+    await saveMapVectorData(activeMap.id, next);
+  }, [activeMap, vectorData, vectorHistory]);
+
+  const handleRedoVector = useCallback(async () => {
+    if (!activeMap || !vectorData || vectorHistory.future.length === 0) return;
+    const { next, history } = stepVectorRedo(vectorHistory, vectorData);
+    if (!next) return;
+    setVectorHistory(history);
+    setUndoHistory((prev) => [
+      ...prev,
+      { kind: 'vector', id: `vec-redo-${Date.now().toString(36)}` },
+    ]);
+    setSelectedVectorTarget(null);
+    setConnectingRoadFromId(null);
+    setVectorData(next);
+    await saveMapVectorData(activeMap.id, next);
+  }, [activeMap, vectorData, vectorHistory]);
 
   const selectedVectorNode = useMemo(
     () =>
@@ -561,6 +586,14 @@ export function AtlasPage(): React.JSX.Element {
     () =>
       selectedVectorTarget?.kind === 'region' && vectorData
         ? vectorData.regions.find((r) => r.id === selectedVectorTarget.id) ?? null
+        : null,
+    [selectedVectorTarget, vectorData],
+  );
+
+  const selectedVectorFeature = useMemo(
+    () =>
+      selectedVectorTarget?.kind === 'feature' && vectorData
+        ? vectorData.features.find((f) => f.id === selectedVectorTarget.id) ?? null
         : null,
     [selectedVectorTarget, vectorData],
   );
@@ -755,12 +788,16 @@ export function AtlasPage(): React.JSX.Element {
   const handleDeleteVectorTarget = useCallback(async () => {
     if (!vectorData || !selectedVectorTarget) return;
     const label =
-      (selectedVectorNode ?? selectedVectorRegion)?.name ??
-      (selectedVectorTarget.kind === 'node' ? 'place' : 'region');
+      selectedVectorTarget.kind === 'feature'
+        ? selectedVectorFeature?.name ?? 'road'
+        : (selectedVectorNode ?? selectedVectorRegion)?.name ??
+          (selectedVectorTarget.kind === 'node' ? 'place' : 'region');
     const next =
       selectedVectorTarget.kind === 'node'
         ? removeVectorNode(vectorData, selectedVectorTarget.id)
-        : removeVectorRegion(vectorData, selectedVectorTarget.id);
+        : selectedVectorTarget.kind === 'feature'
+          ? removeVectorFeature(vectorData, selectedVectorTarget.id)
+          : removeVectorRegion(vectorData, selectedVectorTarget.id);
     setSelectedVectorTarget(null);
     setConnectingRoadFromId(null);
     await persistVectorData(next, {
@@ -771,6 +808,7 @@ export function AtlasPage(): React.JSX.Element {
     selectedVectorTarget,
     selectedVectorNode,
     selectedVectorRegion,
+    selectedVectorFeature,
     persistVectorData,
   ]);
 
@@ -1057,6 +1095,7 @@ export function AtlasPage(): React.JSX.Element {
     tool === 'polyline' || (tool === 'polygon' && regionMode === 'corners') || tool === 'ruler';
   const isDraftingPoints = isMultiPointToolActive && draftVertexCount > 0;
   const canUndo = isDraftingPoints || undoHistory.length > 0;
+  const canRedo = vectorHistory.future.length > 0;
 
   const handleUndo = useCallback(async () => {
     if (isDraftingPoints) {
@@ -1091,17 +1130,65 @@ export function AtlasPage(): React.JSX.Element {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+      const isEditable =
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        Boolean(target?.isContentEditable);
+      if (isEditable) return;
+
+      const lowerKey = e.key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+
+      // Redo: Ctrl/Cmd + Shift + Z or Ctrl/Cmd + Y
+      if (mod && ((lowerKey === 'z' && e.shiftKey) || lowerKey === 'y')) {
+        if (canRedo) {
+          e.preventDefault();
+          void handleRedoVector();
+        }
+        return;
+      }
+
+      // Undo: Ctrl/Cmd + Z
+      if (mod && lowerKey === 'z' && !e.shiftKey) {
         if (canUndo) {
           e.preventDefault();
           void handleUndo();
         }
+        return;
+      }
+
+      // Escape: clear active Browse selection cleanly
+      if (e.key === 'Escape' && tool === 'select') {
+        if (selectedVectorTarget || selectedPinId || selectedStrokeId) {
+          e.preventDefault();
+          setSelectedVectorTarget(null);
+          setSelectedPinId(null);
+          setSelectedStrokeId(null);
+          setConnectingRoadFromId(null);
+        }
+        return;
+      }
+
+      // Delete / Backspace: remove selected vector node, road, or region (undoable)
+      if ((e.key === 'Delete' || e.key === 'Backspace') && tool === 'select' && selectedVectorTarget) {
+        e.preventDefault();
+        void handleDeleteVectorTarget();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [canUndo, handleUndo]);
+  }, [
+    canUndo,
+    canRedo,
+    handleUndo,
+    handleRedoVector,
+    tool,
+    selectedVectorTarget,
+    selectedPinId,
+    selectedStrokeId,
+    handleDeleteVectorTarget,
+  ]);
 
   const handleSavePin = async (pinId: string, patch: UpdateMapPinInput, zoomTier: ZoomTier) => {
     const updated = await updateMapPin(pinId, patch, activeBranch?.id);
@@ -1926,7 +2013,7 @@ export function AtlasPage(): React.JSX.Element {
                 setVectorVisibility((prev) => ({ ...prev, enabled: true, settlements: true }));
               }
             }}
-            title="Click the map to place a new vector settlement or landmark"
+            title="Click the map to place a new vector settlement or landmark inside the road & region network"
             className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
               placingVectorPlace
                 ? 'border-[var(--ww-accent)] bg-[var(--ww-accent)] text-[var(--ww-accent-contrast)]'
@@ -2037,7 +2124,7 @@ export function AtlasPage(): React.JSX.Element {
         )}
 
         {/* Vector Edit Undo Toast */}
-        {vectorUndoToast && vectorUndoStack.length > 0 && (
+        {vectorUndoToast && vectorHistory.past.length > 0 && (
           <div className="pointer-events-auto absolute bottom-24 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)]/95 px-3.5 py-1.5 text-xs text-[var(--ww-text)] shadow-xl backdrop-blur-sm">
             <span>{vectorUndoToast}</span>
             <button
@@ -2155,6 +2242,35 @@ export function AtlasPage(): React.JSX.Element {
 
         {/* Bottom Floating Dock & Contextual Strip */}
         <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3">
+          {/* Selected Vector Road Pill */}
+          {selectedVectorFeature && tool === 'select' && (
+            <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur-sm">
+              <Badge tone="neutral">Road</Badge>
+              <span className="max-w-48 truncate font-medium text-[var(--ww-text)]">
+                {selectedVectorFeature.name}
+              </span>
+              <span className="hidden text-[10px] text-[var(--ww-text-muted)] sm:inline">
+                Del to remove
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleDeleteVectorTarget()}
+                title="Remove Road (Delete / Undoable)"
+                className="rounded-lg p-1 text-[var(--ww-danger)] hover:bg-[var(--ww-danger)]/10 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedVectorTarget(null)}
+                title="Deselect Road (Esc)"
+                className="rounded-lg p-1 text-[var(--ww-text-muted)] hover:text-[var(--ww-text)] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
           {/* Selected Stamp Pill */}
           {selectedStroke && tool === 'select' && selectedStrokeMeta?.kind === 'stamp' && (
             <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur-sm">
@@ -2668,22 +2784,23 @@ export function AtlasPage(): React.JSX.Element {
           <div className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)]/95 p-1.5 shadow-xl backdrop-blur-sm">
             {(
               [
-                { id: 'select', label: 'Browse', icon: MousePointer2 },
-                { id: 'pin', label: 'Pin', icon: MapPin },
-                { id: 'stamp', label: 'Stamp', icon: Stamp },
-                { id: 'label', label: 'Label', icon: Type },
-                { id: 'freehand', label: 'Draw', icon: PenTool },
-                { id: 'polyline', label: 'Route', icon: Route },
-                { id: 'polygon', label: 'Region', icon: Hexagon },
-                { id: 'ruler', label: 'Ruler', icon: Ruler },
-                { id: 'eraser', label: 'Eraser', icon: Eraser },
+                { id: 'select', label: 'Browse', icon: MousePointer2, title: 'Browse, pan, zoom & select places, roads, regions, or pins' },
+                { id: 'pin', label: 'Pin', icon: MapPin, title: 'Add a custom map pin overlay or nested child-map link' },
+                { id: 'stamp', label: 'Stamp', icon: Stamp, title: 'Place decorative cartographic stamps' },
+                { id: 'label', label: 'Label', icon: Type, title: 'Place custom typography labels' },
+                { id: 'freehand', label: 'Draw', icon: PenTool, title: 'Freehand ink stroke' },
+                { id: 'polyline', label: 'Route', icon: Route, title: 'Draw a multi-point route line' },
+                { id: 'polygon', label: 'Region', icon: Hexagon, title: 'Draw an editable unified map region' },
+                { id: 'ruler', label: 'Ruler', icon: Ruler, title: 'Measure distance using map scale' },
+                { id: 'eraser', label: 'Eraser', icon: Eraser, title: 'Erase freehand strokes, routes, stamps, or labels' },
               ] as const
-            ).map(({ id, label, icon: Icon }) => {
+            ).map(({ id, label, icon: Icon, title }) => {
               const active = tool === id;
               return (
                 <button
                   key={id}
                   type="button"
+                  title={title}
                   onClick={() => setTool(id)}
                   className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                     active
@@ -2697,23 +2814,37 @@ export function AtlasPage(): React.JSX.Element {
               );
             })}
 
-            {canUndo && (
+            {(canUndo || canRedo) && (
               <>
                 <span className="mx-0.5 h-5 w-px bg-[var(--ww-border)]" />
-                <button
-                  type="button"
-                  onClick={() => void handleUndo()}
-                  title={
-                    isDraftingPoints
-                      ? 'Undo Last Point (Ctrl + Z)'
-                      : undoHistory[undoHistory.length - 1]?.kind === 'pin'
-                        ? 'Undo Last Pin (Ctrl + Z)'
-                        : 'Undo Last Shape (Ctrl + Z)'
-                  }
-                  className="flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-text)] cursor-pointer"
-                >
-                  <Undo2 className="h-3.5 w-3.5" />
-                </button>
+                {canUndo && (
+                  <button
+                    type="button"
+                    onClick={() => void handleUndo()}
+                    title={
+                      isDraftingPoints
+                        ? 'Undo Last Point (Ctrl + Z)'
+                        : undoHistory[undoHistory.length - 1]?.kind === 'pin'
+                          ? 'Undo Last Pin (Ctrl + Z)'
+                          : undoHistory[undoHistory.length - 1]?.kind === 'vector'
+                            ? 'Undo Vector Edit (Ctrl + Z)'
+                            : 'Undo Last Shape (Ctrl + Z)'
+                    }
+                    className="flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-text)] cursor-pointer"
+                  >
+                    <Undo2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                {canRedo && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRedoVector()}
+                    title="Redo Vector Edit (Ctrl + Shift + Z)"
+                    className="flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-text)] cursor-pointer"
+                  >
+                    <Redo2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </>
             )}
           </div>

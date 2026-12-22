@@ -32,20 +32,21 @@
 - [x] Update `PROJECT_REFERENCE.md` → checkpoint review in Gemini
 
 ## Phase 2 — The Atlas (Interactive Maps & Stylus Cartography)
-- [x] Offline Procedural Map Studio (zero AI, zero API key: **`Terrain` | `City Grid` | `Star Sector`** mode switcher auto-selected by Setting Pack; Terrain: 7 landmass templates, 5 sliders, 5 styles, dual-res preview + `2048px` bake, 4 sculpt brushes, dynamic scale bar, **Crop & Generate Child Map**; City Grid: 4 templates, 5 sliders, 3 vector styles, building footprints & bridges; Star Sector: 4 templates, 5 sliders, 3 styles, Poisson stars, connected MST jump lanes & hazards; discriminated `app_kv` recipe restore with zero schema v3 migration)
+- [x] Offline Procedural Map Studio (zero AI, zero API key: **`Terrain` | `City Grid`** mode switcher auto-selected by Setting Pack; Terrain: 7 landmass templates, 5 sliders, 5 styles, dual-res preview + `2048px` bake, 4 sculpt brushes, dynamic scale bar, **Crop & Generate Child Map**; City Grid: 4 templates, 4 sliders, 3 vector styles, building footprints, unified water mask, arterials & bridges — highways removed in v0.10.3; discriminated `app_kv` recipe restore with zero schema v3 migration; unused Star Sector generator removed in v0.10.4)
+- [x] **All Maps** default hub (`AllMapsView.tsx`, `?map=<id>` deep links), decluttered map header, **Unified Visual Regions** visible by default with polygon hit-testing & corner reshaping, **Place vs. Pin clarity** (Wiki-linked ring badge, single clean marker on Promote to Wiki), selectable vector roads, `Delete`/`Backspace` removal, and 20-step **Undo/Redo** (`v0.10.2–v0.10.5`)
 - [x] Map import (shared map library, zero duplicate uploads) + blank cartographic canvas
 - [x] Optional AI map generation from scratch (multi-provider text-to-image via NanoGPT or OpenRouter) & Sketch-to-Map / procedural AI polish (10 style presets, Text-Free default toggle omitting map title & world name, pin guide dots, fullscreen pan/zoom preview lightbox)
 - [x] Pan/zoom canvas + Pointer Events API stylus drawing (Pin, Freehand, Polyline, Polygon, Travel Ruler)
 - [x] Nested maps with breadcrumbs
 - [x] Layer toggles + Era filters + Quick one-tap layer peeling chips
-- [x] Azgaar-style polish (Phase B): zoom-tiered pins/labels (`always`/`world`/`region`/`local` + Auto/All toggle), pin hover tooltips, Wiki-linked Region Cards, 24 flat SVG cartography stamps (Fantasy, Modern, Sci-Fi) & 3 map label typography presets
-- [x] Lightweight Setting Packs (`neutral`, `fantasy`, `modern`, `scifi`) stored in `app_kv` (`world_setting_pack:<worldId>`) driving default skin, terrain style, AI map preset, label preset names, stamp ordering, and UI placeholders
+- [x] Azgaar-style polish (Phase B): zoom-tiered pins/labels (`always`/`world`/`region`/`local` + Auto/All toggle), pin hover tooltips, Wiki-linked Region Cards, **18 flat SVG cartography stamps** (`All / Fantasy / Modern`) & 3 map label typography presets
+- [x] Lightweight Setting Packs (`neutral`, `fantasy`, `modern`) stored in `app_kv` (`world_setting_pack:<worldId>`) driving default skin, terrain style, AI map preset, label preset names, stamp ordering, and UI placeholders
 - [ ] Map-aware AI Lenses (all via reviewable Proposals)
 
 ## Phase 3 — The Chronicle, Branching & Relations `[CORE PLUMBING]` ✅
 - [x] Offline **Context-Aware Shuffle-Bag Spark Oracle** (`oracle_bag_state:<worldId>`, canon-bound `[[wikilink]]` injection, `Action/Theme` & `Descriptor/Focus` oracle pairs, **Reset Deck**) and **Auto-Generated Competing Truth Perspectives** routed through `ProposalSheet` on both Wiki entities and Chronicle events (v0.9.3)
 - [x] Offline **Causal History ("Advance Time") Simulator** & **Stateful Bloodline / Org Tree Generator** (`historySim.ts`, `lineageGen.ts`, `SimulateHistoryModal`, `GenerateLineageModal`, mortality/causality invariants, strict branch isolation, `ProposalSheet`-gated commits) (v0.9.4)
-- [x] Offline **SSA, 2010 Census & CC0 `dariusk/corpora` Seed-Pack Pipeline** (`scripts/build-seed-packs.mjs`, 7 lazy-loaded JSON packs totaling 104.3 KB, 17 linguistic profiles incl. `vintage-en`, enriched sparks/oracle pairs/history sim/lineages, zero API calls, zero schema migration) (v0.9.5–v0.9.6)
+- [x] Offline **SSA, 2010 Census & CC0 `dariusk/corpora` Seed-Pack Pipeline** (`scripts/build-seed-packs.mjs`, 10 lazy-loaded JSON packs totaling 184.4 KB, **13 focused linguistic profiles** incl. `vintage-en`, enriched sparks/oracle pairs/history sim/lineages, zero API calls, zero schema migration) (v0.9.5–v0.9.7, focused in v0.10.4)
 - [x] Eras & parallel event tracks
 - [x] Timeline Branching (fork from `Main Canon`, diff, merge back into `Main Canon`, archive)
 - [x] Two-Way Chronicle sync (Timeline scrubbing filters Atlas; pin click filters Chronicle)
@@ -95,5 +96,5 @@
 ## Offline Procedural Worldbuilding & Conlang Name Engine ✅
 - [x] Sealed-room `src/modules/generators/` module (zero AI, zero API keys, zero SQLite schema v3 migration)
 - [x] Genre-aware Name Generator, Tracery-style Spark Oracle (`characterHook`, `locationHook`, `conflictHook`, `artifactOrLead`), and Gap-Spotter **Roll Tension** matched to active Setting Pack
-- [x] Order-2 Markov + Phonotactic Conlang Name Engine (`markov.ts`, `nameProfiles.ts`, `customCultureStore.ts`, `NameStylePanel.tsx`) with **17 lazy-loaded linguistic profiles** (8 Fantasy, 5 Modern incl. `vintage-en`, 4 Sci-Fi) and custom culture training saved in `app_kv` (`custom_name_profile:<entityId>`) with automatic inheritance across linked characters/locations
-- [x] Offline SSA, 2010 Census & CC0 `dariusk/corpora` seed-pack build pipeline (`scripts/build-seed-packs.mjs`, `npm run build:seeds`, gitignored `data-seeds/` raw dumps → 7 compact lazy-loaded packs totaling `104.3 KB`: `ssa-vintage-en.json`, `ssa-modern-en.json`, `census-surnames.json`, `corpora-names.json`, `corpora-world.json`, `corpora-items.json`, `corpora-oracle.json`) (v0.9.5–v0.9.6)
+- [x] Order-2 Markov + Phonotactic Conlang Name Engine (`markov.ts`, `nameProfiles.ts`, `customCultureStore.ts`, `NameStylePanel.tsx`) with **13 lazy-loaded linguistic profiles** (8 Fantasy/Historical, 5 Modern/Urban incl. `vintage-en`) and custom culture training saved in `app_kv` (`custom_name_profile:<entityId>`) with automatic inheritance across linked characters/locations
+- [x] Offline SSA, 2010 Census, CC0 `dariusk/corpora`, GeoNames, street & USGS GNIS seed-pack build pipeline (`scripts/build-seed-packs.mjs`, `npm run build:seeds`, gitignored `data-seeds/` raw dumps → 10 compact lazy-loaded packs totaling `184.4 KB`) (v0.9.5–v0.9.7)

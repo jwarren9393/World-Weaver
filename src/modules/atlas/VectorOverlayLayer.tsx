@@ -13,7 +13,7 @@ import {
 } from './vectorData';
 
 export interface SelectedVectorTarget {
-  kind: 'node' | 'region';
+  kind: 'node' | 'region' | 'feature';
   id: string;
 }
 
@@ -370,7 +370,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
   onStartRegionVertexDrag,
 }: VectorOverlayLayerProps): React.JSX.Element | null {
   const [hovered, setHovered] = useState<{
-    kind: 'node' | 'region';
+    kind: 'node' | 'region' | 'feature';
     id: string;
     xPx: number;
     yPx: number;
@@ -401,6 +401,20 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
           : formatNodeKindLabel(node.kind),
         summary: formatEntitySummary(entity) || node.summary || '',
         status: entity?.status ?? null,
+        isWikiLinked: Boolean(node.entityId),
+        xPx: hovered.xPx,
+        yPx: hovered.yPx,
+      };
+    }
+    if (hovered.kind === 'feature') {
+      const feat = vectorData.features.find((f) => f.id === hovered.id);
+      if (!feat) return null;
+      return {
+        name: feat.name,
+        subtitle: 'Vector Road · Click to select',
+        summary: '',
+        status: null,
+        isWikiLinked: false,
         xPx: hovered.xPx,
         yPx: hovered.yPx,
       };
@@ -413,10 +427,11 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
       subtitle: formatRegionKindLabel(region.kind),
       summary: formatEntitySummary(entity) || region.summary || '',
       status: entity?.status ?? null,
+      isWikiLinked: Boolean(region.entityId),
       xPx: hovered.xPx,
       yPx: hovered.yPx,
     };
-  }, [hovered, interactive, selectedTarget, vectorData.nodes, regionsById, entitiesById]);
+  }, [hovered, interactive, selectedTarget, vectorData.nodes, vectorData.features, regionsById, entitiesById]);
 
   if (!visibility.enabled) return null;
 
@@ -621,23 +636,71 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               }
 
               if (feat.kind === 'road') {
+                const isSelectedRoad =
+                  selectedTarget?.kind === 'feature' && selectedTarget.id === feat.id;
+                const roadVisible = isSelectedRoad || visible;
+                const midIdx = Math.floor(feat.points.length / 2);
+                const midPt = feat.points[midIdx] ?? feat.points[0]!;
                 return (
-                  <path
-                    key={feat.id}
-                    d={d}
-                    fill="none"
-                    stroke="#6b4d33"
-                    strokeOpacity={visible ? 0.72 : 0}
-                    strokeWidth={Math.max(1.1, feat.width * 1.15) * invScaleStroke}
-                    strokeDasharray={
-                      feat.tier === 3
-                        ? `${3.2 * invScaleStroke} ${3.2 * invScaleStroke}`
-                        : `${5.5 * invScaleStroke} ${3.5 * invScaleStroke}`
-                    }
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    style={{ transition: 'stroke-opacity 200ms ease' }}
-                  />
+                  <g key={feat.id} style={{ opacity: roadVisible ? 1 : 0, transition: 'opacity 200ms ease' }}>
+                    {isSelectedRoad && (
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke="var(--ww-accent)"
+                        strokeOpacity={0.42}
+                        strokeWidth={Math.max(7, feat.width * 1.15 + 6) * invScaleStroke}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    )}
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke={isSelectedRoad ? 'var(--ww-accent)' : '#6b4d33'}
+                      strokeOpacity={isSelectedRoad ? 0.96 : 0.72}
+                      strokeWidth={Math.max(1.1, feat.width * 1.15) * invScaleStroke}
+                      strokeDasharray={
+                        feat.tier === 3
+                          ? `${3.2 * invScaleStroke} ${3.2 * invScaleStroke}`
+                          : `${5.5 * invScaleStroke} ${3.5 * invScaleStroke}`
+                      }
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    {interactive && roadVisible && (
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke="transparent"
+                        strokeWidth={Math.max(12, feat.width + 10) * invScaleStroke}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                        onMouseEnter={() => {
+                          setHovered({
+                            kind: 'feature',
+                            id: feat.id,
+                            xPx: midPt[0] * mapWidth,
+                            yPx: midPt[1] * mapHeight,
+                          });
+                        }}
+                        onMouseLeave={() => {
+                          setHovered((prev) =>
+                            prev?.kind === 'feature' && prev.id === feat.id ? null : prev,
+                          );
+                        }}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setHovered(null);
+                          onSelectTarget({ kind: 'feature', id: feat.id });
+                        }}
+                      />
+                    )}
+                  </g>
                 );
               }
 
@@ -947,6 +1010,19 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                     )}
                     {/* Generous invisible hit area for touch/desktop clicks */}
                     <circle cx={0} cy={0} r={11} fill="transparent" />
+                    {/* Subtle ring distinguishing Wiki-promoted canon places from unlinked map flavor */}
+                    {hasWikiLink && !isSelected && (
+                      <circle
+                        cx={0}
+                        cy={0}
+                        r={7.8}
+                        fill="var(--ww-success)"
+                        fillOpacity={0.1}
+                        stroke="var(--ww-success)"
+                        strokeOpacity={0.65}
+                        strokeWidth={1.15}
+                      />
+                    )}
                     {renderNodeGlyph(node, isSelected)}
                     {hasWikiLink && (
                       <circle
@@ -1135,7 +1211,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
             <span className="truncate font-literary text-xs font-semibold text-[var(--ww-text)]">
               {hoveredInfo.name}
             </span>
-            {hoveredInfo.status && (
+            {hoveredInfo.status ? (
               <span
                 className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
                   hoveredInfo.status === 'canon'
@@ -1145,7 +1221,11 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               >
                 {hoveredInfo.status}
               </span>
-            )}
+            ) : hoveredInfo.isWikiLinked ? (
+              <span className="shrink-0 rounded-full bg-[var(--ww-success)]/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[var(--ww-success)]">
+                Wiki
+              </span>
+            ) : null}
           </div>
           <div className="mt-0.5 text-[10px] text-[var(--ww-text-muted)]">
             {hoveredInfo.subtitle}
