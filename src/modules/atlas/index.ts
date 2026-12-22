@@ -92,6 +92,7 @@ export {
   addVectorRegion,
   computePolygonArea,
   computePolygonCentroid,
+  computeRelativeZoom,
   connectVectorNodesWithRoad,
   createEmptyMapVectorData,
   createVectorHistoryState,

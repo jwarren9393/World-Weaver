@@ -44,6 +44,7 @@ vi.mock('../src/core/db', async (importOriginal) => {
 import {
   createDefaultTerrainRecipe,
   generateTerrainField,
+  getDefaultScaleForTemplate,
 } from '../src/modules/atlas/proceduralTerrain';
 import { resolveInitialAtlasMapId } from '../src/modules/atlas/mapHub';
 import {
@@ -59,6 +60,7 @@ import { generateCityVectorData } from '../src/modules/atlas/cityVectorGen';
 import {
   createDefaultCityRecipe,
   generateCityLayout,
+  getDefaultScaleForCityTemplate,
 } from '../src/modules/atlas/proceduralCity';
 import {
   addVectorNode,
@@ -199,26 +201,46 @@ describe('atlas interactive vector overlay (Slice 1)', () => {
     }
   });
 
-  it('enforces Azgaar-style LOD visibility thresholds (< 0.9, 0.9..1.6, >= 1.6)', () => {
-    expect(getMaxVisibleVectorTier(0.6)).toBe(1);
-    expect(getMaxVisibleVectorTier(0.89)).toBe(1);
-    expect(isVectorTierVisible(1, 0.7)).toBe(true);
-    expect(isVectorTierVisible(2, 0.7)).toBe(false);
-    expect(isVectorTierVisible(3, 0.7)).toBe(false);
+  it('enforces relative-zoom LOD thresholds (< 1.25, 1.25..2.2, >= 2.2) with fitScale baseline', () => {
+    // Default fitScale = 1.0
+    expect(getMaxVisibleVectorTier(0.8)).toBe(1);
+    expect(getMaxVisibleVectorTier(1.24)).toBe(1);
+    expect(isVectorTierVisible(1, 1.0)).toBe(true);
+    expect(isVectorTierVisible(2, 1.0)).toBe(false);
+    expect(isVectorTierVisible(3, 1.0)).toBe(false);
 
-    expect(getMaxVisibleVectorTier(0.9)).toBe(2);
     expect(getMaxVisibleVectorTier(1.25)).toBe(2);
-    expect(getMaxVisibleVectorTier(1.59)).toBe(2);
-    expect(isVectorTierVisible(1, 1.2)).toBe(true);
-    expect(isVectorTierVisible(2, 1.2)).toBe(true);
-    expect(isVectorTierVisible(3, 1.2)).toBe(false);
+    expect(getMaxVisibleVectorTier(1.8)).toBe(2);
+    expect(getMaxVisibleVectorTier(2.19)).toBe(2);
+    expect(isVectorTierVisible(1, 1.5)).toBe(true);
+    expect(isVectorTierVisible(2, 1.5)).toBe(true);
+    expect(isVectorTierVisible(3, 1.5)).toBe(false);
 
-    expect(getMaxVisibleVectorTier(1.6)).toBe(3);
-    expect(getMaxVisibleVectorTier(3.0)).toBe(3);
-    expect(isVectorTierVisible(3, 1.6)).toBe(true);
+    expect(getMaxVisibleVectorTier(2.2)).toBe(3);
+    expect(getMaxVisibleVectorTier(3.5)).toBe(3);
+    expect(isVectorTierVisible(3, 2.2)).toBe(true);
+
+    // Realistic 2048px map fitting desktop viewport at fitScale = 0.45
+    const fitScale = 0.45;
+    expect(getMaxVisibleVectorTier(0.45, false, fitScale)).toBe(1); // 1.0x overview
+    expect(getMaxVisibleVectorTier(0.55, false, fitScale)).toBe(1); // ~1.22x
+    expect(getMaxVisibleVectorTier(0.57, false, fitScale)).toBe(2); // ~1.27x mid zoom
+    expect(isVectorTierVisible(2, 0.72, false, fitScale)).toBe(true); // 1.6x mid zoom
+    expect(isVectorTierVisible(3, 0.72, false, fitScale)).toBe(false); // still < 2.2x
+    expect(getMaxVisibleVectorTier(fitScale * 2.2, false, fitScale)).toBe(3); // exact 2.2x close zoom
+    expect(isVectorTierVisible(3, 1.0, false, fitScale)).toBe(true); // ~2.22x
 
     // Override toggle reveals all tiers regardless of zoom
-    expect(isVectorTierVisible(3, 0.4, true)).toBe(true);
+    expect(isVectorTierVisible(3, 0.4, true, fitScale)).toBe(true);
+  });
+
+  it('defaults new Terrain and City Grid map scale units to miles (mi)', () => {
+    for (const tpl of ['continents', 'twin-continents', 'inland-sea', 'peninsula', 'archipelago', 'island', 'volcano-island'] as const) {
+      expect(getDefaultScaleForTemplate(tpl).scaleUnits).toBe('mi');
+    }
+    for (const tpl of ['grid-metro', 'river-city', 'coastal-city', 'island-city'] as const) {
+      expect(getDefaultScaleForCityTemplate(tpl).scaleUnits).toBe('mi');
+    }
   });
 
   it('round-trips through app_kv without ww_secret_ prefix and cleans up on deleteMap()', async () => {
@@ -679,10 +701,10 @@ describe('atlas interactive vector overlay (Slice 1)', () => {
     // Point-in-polygon hit testing selects smallest nested region and respects LOD tiers
     expect(pointInVectorPolygon(0.5, 0.5, innerAdded.region.polygon!)).toBe(true);
     expect(pointInVectorPolygon(0.02, 0.02, outerAdded.region.polygon!)).toBe(false);
-    expect(findVectorRegionAtPoint(innerAdded.data, 0.5, 0.5, { zoomScale: 1.2 })?.id).toBe('reg-inner');
-    expect(findVectorRegionAtPoint(innerAdded.data, 0.5, 0.5, { zoomScale: 0.6, showAllTiers: false })?.id).toBe('reg-outer');
-    expect(findVectorRegionAtPoint(innerAdded.data, 0.2, 0.2, { zoomScale: 1.2 })?.id).toBe('reg-outer');
-    expect(findVectorRegionAtPoint(innerAdded.data, 0.05, 0.05, { zoomScale: 1.2 })).toBeNull();
+    expect(findVectorRegionAtPoint(innerAdded.data, 0.5, 0.5, { zoomScale: 1.5 })?.id).toBe('reg-inner');
+    expect(findVectorRegionAtPoint(innerAdded.data, 0.5, 0.5, { zoomScale: 0.9, showAllTiers: false })?.id).toBe('reg-outer');
+    expect(findVectorRegionAtPoint(innerAdded.data, 0.2, 0.2, { zoomScale: 1.5 })?.id).toBe('reg-outer');
+    expect(findVectorRegionAtPoint(innerAdded.data, 0.05, 0.05, { zoomScale: 1.5 })).toBeNull();
 
     // Update name, summary, color, and reshape polygon (auto-recomputes centroid)
     const reshaped = updateVectorRegion(innerAdded.data, 'reg-inner', {

@@ -21,6 +21,7 @@ export interface VectorOverlayLayerProps {
   vectorData: MapVectorData;
   visibility: VectorLayerVisibility;
   zoomScale: number;
+  fitScale?: number;
   showAllZoomTiers: boolean;
   mapWidth: number;
   mapHeight: number;
@@ -356,6 +357,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
   vectorData,
   visibility,
   zoomScale,
+  fitScale = 1,
   showAllZoomTiers,
   mapWidth,
   mapHeight,
@@ -502,7 +504,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                 selectedTarget?.kind === 'region' && selectedTarget.id === region.id;
               const isHoveredRegion = hoveredRegionId === region.id;
               const visible =
-                isSelected || isVectorTierVisible(region.tier, zoomScale, showAllZoomTiers);
+                isSelected || isVectorTierVisible(region.tier, zoomScale, showAllZoomTiers, fitScale);
               const d = pointsToSvgPath(effectivePolygon, mapWidth, mapHeight, true);
               if (!d) return null;
               const color = region.color ?? getDefaultRegionColor(region.id, idx);
@@ -555,10 +557,10 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
         {/* 2. Named Rivers, Roads, City Streets, Arterials, Highways & Bridges */}
         {visibility.waterwaysAndRoads && (
           <g>
-            {/* 2a. Local streets (tier 3) */}
+            {/* 2a. Local streets (tier 3 — Close zoom >= 2.2x fit) */}
             {vectorData.features.map((feat) => {
               if (feat.kind !== 'street') return null;
-              const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers);
+              const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers, fitScale);
               const d = pointsToSvgPath(feat.points, mapWidth, mapHeight, false);
               if (!d) return null;
               const w = Math.max(0.9, feat.width) * invScaleStroke;
@@ -582,10 +584,11 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               );
             })}
 
-            {/* 2b. Arterials (tier 2) */}
+            {/* 2b. Core City Arterials (always visible at Overview >= 1.0x fit) */}
             {vectorData.features.map((feat) => {
               if (feat.kind !== 'arterial') return null;
-              const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers);
+              const visible =
+                isCity || isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers, fitScale);
               const d = pointsToSvgPath(feat.points, mapWidth, mapHeight, false);
               if (!d) return null;
               const w = Math.max(1.6, feat.width) * invScaleStroke;
@@ -612,7 +615,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
             {/* 2c. Terrain Rivers & Roads */}
             {vectorData.features.map((feat) => {
               if (feat.kind !== 'river' && feat.kind !== 'road' && feat.kind !== 'border') return null;
-              const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers);
+              const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers, fitScale);
               const d =
                 feat.kind === 'river'
                   ? pointsToSmoothSvgPath(feat.points, mapWidth, mapHeight)
@@ -718,10 +721,10 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               );
             })}
 
-            {/* 2d. Smooth City Highways (tier 1) */}
+            {/* 2d. Smooth City Highways (legacy compatibility) */}
             {vectorData.features.map((feat) => {
               if (feat.kind !== 'highway') return null;
-              const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers);
+              const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers, fitScale);
               const d = pointsToSmoothSvgPath(feat.points, mapWidth, mapHeight);
               if (!d) return null;
               const w = Math.max(2.4, feat.width) * invScaleStroke;
@@ -747,10 +750,11 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               );
             })}
 
-            {/* 2e. City Bridges (inline deck + abutments overlapping ~5px onto both banks) */}
+            {/* 2e. City Bridges (always visible at Overview alongside arterials) */}
             {vectorData.features.map((feat) => {
               if (feat.kind !== 'bridge' || feat.points.length < 2) return null;
-              const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers);
+              const visible =
+                isCity || isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers, fitScale);
               const a = feat.points[0]!;
               const b = feat.points[feat.points.length - 1]!;
               const x0 = a[0] * mapWidth;
@@ -842,7 +846,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
               if (!feat.name || feat.name.startsWith('Arterial ') || feat.name.startsWith('Street ')) {
                 return null;
               }
-              const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers);
+              const visible = isVectorTierVisible(feat.tier, zoomScale, showAllZoomTiers, fitScale);
               if (!visible) return null;
 
               const lenPx = polylineLengthPx(feat.points, mapWidth, mapHeight);
@@ -939,7 +943,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                 isSelected ||
                 isConnectSource ||
                 isConnectCandidate ||
-                isVectorTierVisible(node.tier, zoomScale, showAllZoomTiers);
+                isVectorTierVisible(node.tier, zoomScale, showAllZoomTiers, fitScale);
               const cx = node.x * mapWidth;
               const cy = node.y * mapHeight;
               const hasWikiLink = Boolean(node.entityId);
@@ -1072,7 +1076,7 @@ export const VectorOverlayLayer = React.memo(function VectorOverlayLayer({
                 selectedTarget?.kind === 'region' && selectedTarget.id === region.id;
               const isHoveredLabel = hoveredRegionId === region.id || (hovered?.kind === 'region' && hovered.id === region.id);
               const visible =
-                isSelected || isVectorTierVisible(region.tier, zoomScale, showAllZoomTiers);
+                isSelected || isVectorTierVisible(region.tier, zoomScale, showAllZoomTiers, fitScale);
               const cx = region.centerX * mapWidth;
               const cy = region.centerY * mapHeight;
 

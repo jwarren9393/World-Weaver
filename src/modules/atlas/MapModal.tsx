@@ -59,7 +59,7 @@ export function MapModal({
   const [title, setTitle] = useState('');
   const [parentMapId, setParentMapId] = useState<string>('');
   const [scaleValue, setScaleValue] = useState('100');
-  const [scaleUnits, setScaleUnits] = useState('km');
+  const [scaleUnits, setScaleUnits] = useState('mi');
   const [mode, setMode] = useState<BaseImageMode>('upload');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [libraryAssets, setLibraryAssets] = useState<MediaAssetRecord[]>([]);
@@ -92,7 +92,7 @@ export function MapModal({
       setTitle('');
       setParentMapId(defaultParentMapId ?? '');
       setScaleValue('100');
-      setScaleUnits('km');
+      setScaleUnits('mi');
       setSelectedLibraryId(null);
       setBlankSize({ width: DEFAULT_MAP_WIDTH, height: DEFAULT_MAP_HEIGHT });
       setMode('upload');

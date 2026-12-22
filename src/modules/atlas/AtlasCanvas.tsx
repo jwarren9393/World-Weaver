@@ -556,6 +556,8 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
   const [bgImageUrl, setBgImageUrl] = useState<string | null>(null);
   const [rulerActive, setRulerActive] = useState(false);
   const [zoomScale, setZoomScale] = useState(1);
+  const [fitScale, setFitScale] = useState(1);
+  const fitScaleRef = useRef(1);
 
   const viewportRef = useRef<ViewportState>({ x: 0, y: 0, scale: 1 });
   const wheelSyncTimerRef = useRef<number | null>(null);
@@ -687,7 +689,10 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
     const container = containerRef.current;
     if (!container) return;
     const rect = container.getBoundingClientRect();
-    viewportRef.current = computeFitViewport(rect.width, rect.height, mapWidth, mapHeight, 28);
+    const fitVp = computeFitViewport(rect.width, rect.height, mapWidth, mapHeight, 28);
+    viewportRef.current = fitVp;
+    fitScaleRef.current = fitVp.scale;
+    setFitScale(fitVp.scale);
     applyViewportDom();
     syncZoomDisplay();
   }, [applyViewportDom, mapHeight, mapWidth, syncZoomDisplay]);
@@ -1453,6 +1458,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
       if (norm) {
         const hit = findVectorRegionAtPoint(vectorData, norm.x, norm.y, {
           zoomScale: viewportRef.current.scale,
+          fitScale: fitScaleRef.current,
           showAllTiers: showAllZoomTiers,
           selectedRegionId: selectedVectorTarget?.kind === 'region' ? selectedVectorTarget.id : null,
         });
@@ -1585,6 +1591,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
           if (norm) {
             const hitRegion = findVectorRegionAtPoint(vectorData, norm.x, norm.y, {
               zoomScale: viewportRef.current.scale,
+              fitScale: fitScaleRef.current,
               showAllTiers: showAllZoomTiers,
               selectedRegionId:
                 selectedVectorTarget?.kind === 'region' ? selectedVectorTarget.id : null,
@@ -1734,6 +1741,7 @@ export const AtlasCanvas = forwardRef<AtlasCanvasHandle, AtlasCanvasProps>(funct
             vectorData={vectorData}
             visibility={vectorVisibility}
             zoomScale={zoomScale}
+            fitScale={fitScale}
             showAllZoomTiers={showAllZoomTiers}
             mapWidth={mapWidth}
             mapHeight={mapHeight}

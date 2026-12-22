@@ -360,9 +360,9 @@ export function VectorNodePopover({
                 }
                 className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
               >
-                <option value={1}>Tier 1 (World)</option>
-                <option value={2}>Tier 2 (Region)</option>
-                <option value={3}>Tier 3 (Local)</option>
+                <option value={1}>Tier 1 (Always / Overview)</option>
+                <option value={2}>Tier 2 (Mid Zoom)</option>
+                <option value={3}>Tier 3 (Close Zoom)</option>
               </select>
             </div>
             {regions.length > 0 && (
@@ -430,9 +430,9 @@ export function VectorNodePopover({
                 }
                 className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1.5 text-xs text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
               >
-                <option value={1}>Tier 1 (World)</option>
-                <option value={2}>Tier 2 (Region)</option>
-                <option value={3}>Tier 3 (Local)</option>
+                <option value={1}>Tier 1 (Always / Overview)</option>
+                <option value={2}>Tier 2 (Mid Zoom)</option>
+                <option value={3}>Tier 3 (Close Zoom)</option>
               </select>
             </div>
           </div>

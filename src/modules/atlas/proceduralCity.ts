@@ -173,13 +173,13 @@ export function getDefaultScaleForCityTemplate(template: CityTemplateId): {
 } {
   switch (template) {
     case 'grid-metro':
-      return { scaleValue: 20, scaleUnits: 'km' };
+      return { scaleValue: 20, scaleUnits: 'mi' };
     case 'river-city':
-      return { scaleValue: 15, scaleUnits: 'km' };
+      return { scaleValue: 15, scaleUnits: 'mi' };
     case 'coastal-city':
-      return { scaleValue: 12, scaleUnits: 'km' };
+      return { scaleValue: 12, scaleUnits: 'mi' };
     case 'island-city':
-      return { scaleValue: 10, scaleUnits: 'km' };
+      return { scaleValue: 10, scaleUnits: 'mi' };
   }
 }
 

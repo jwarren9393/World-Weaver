@@ -109,8 +109,8 @@ export const DEFAULT_VECTOR_LAYER_VISIBILITY: Readonly<VectorLayerVisibility> = 
 };
 
 export const VECTOR_LOD_THRESHOLDS = {
-  mid: 0.9,
-  high: 1.6,
+  mid: 1.25,
+  high: 2.2,
 } as const;
 
 export const MAP_VECTOR_DATA_KV_PREFIX = 'map_vector_data:';
@@ -119,14 +119,21 @@ export function vectorDataKvKey(mapId: string): string {
   return `${MAP_VECTOR_DATA_KV_PREFIX}${mapId}`;
 }
 
+export function computeRelativeZoom(scale: number, fitScale = 1): number {
+  const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  const safeFit = Number.isFinite(fitScale) && fitScale > 0 ? fitScale : 1;
+  return safeScale / safeFit;
+}
+
 export function getMaxVisibleVectorTier(
   scale: number,
   showAllTiers = false,
+  fitScale = 1,
 ): VectorTier {
   if (showAllTiers) return 3;
-  const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
-  if (safeScale >= VECTOR_LOD_THRESHOLDS.high) return 3;
-  if (safeScale >= VECTOR_LOD_THRESHOLDS.mid) return 2;
+  const relativeZoom = computeRelativeZoom(scale, fitScale);
+  if (relativeZoom >= VECTOR_LOD_THRESHOLDS.high) return 3;
+  if (relativeZoom >= VECTOR_LOD_THRESHOLDS.mid) return 2;
   return 1;
 }
 
@@ -134,8 +141,9 @@ export function isVectorTierVisible(
   tier: VectorTier,
   scale: number,
   showAllTiers = false,
+  fitScale = 1,
 ): boolean {
-  return tier <= getMaxVisibleVectorTier(scale, showAllTiers);
+  return tier <= getMaxVisibleVectorTier(scale, showAllTiers, fitScale);
 }
 
 const VALID_REGION_KINDS = new Set<string>([
@@ -630,11 +638,13 @@ export function findVectorRegionAtPoint(
   yNorm: number,
   options?: {
     zoomScale?: number;
+    fitScale?: number;
     showAllTiers?: boolean;
     selectedRegionId?: string | null;
   },
 ): VectorRegion | null {
   const zoomScale = options?.zoomScale ?? 1;
+  const fitScale = options?.fitScale ?? 1;
   const showAllTiers = options?.showAllTiers ?? true;
   const selectedRegionId = options?.selectedRegionId ?? null;
 
@@ -644,7 +654,7 @@ export function findVectorRegionAtPoint(
   for (const region of data.regions) {
     if (!region.polygon || region.polygon.length < 3) continue;
     const isSelected = selectedRegionId === region.id;
-    if (!isSelected && !isVectorTierVisible(region.tier, zoomScale, showAllTiers)) continue;
+    if (!isSelected && !isVectorTierVisible(region.tier, zoomScale, showAllTiers, fitScale)) continue;
     if (!pointInVectorPolygon(xNorm, yNorm, region.polygon)) continue;
     const area = computePolygonArea(region.polygon);
     if (area < bestArea) {

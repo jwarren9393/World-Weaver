@@ -342,14 +342,14 @@ export function getDefaultScaleForTemplate(template: TerrainTemplateId): {
     case 'continents':
     case 'twin-continents':
     case 'inland-sea':
-      return { scaleValue: 2000, scaleUnits: 'km' };
+      return { scaleValue: 2000, scaleUnits: 'mi' };
     case 'peninsula':
-      return { scaleValue: 1000, scaleUnits: 'km' };
+      return { scaleValue: 1000, scaleUnits: 'mi' };
     case 'archipelago':
-      return { scaleValue: 600, scaleUnits: 'km' };
+      return { scaleValue: 600, scaleUnits: 'mi' };
     case 'island':
     case 'volcano-island':
-      return { scaleValue: 400, scaleUnits: 'km' };
+      return { scaleValue: 400, scaleUnits: 'mi' };
   }
 }
 
