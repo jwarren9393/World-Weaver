@@ -7,9 +7,10 @@
 **Verification:** `npm test` — **39 files, 194 tests passing** · `npm run typecheck` — **passing** · `npm run build` — **passing** (`tsc --noEmit && vite build` + PWA `sw.js`, 25 precached entries)
 
 ## What Was Just Completed (Atlas Rework Phase 4 — Selection, Undo/Redo, Place vs. Pin Clarity & Docs — v0.10.5)
-- **Atlas UX Polish (Post-v0.10.5):**
+- **Atlas UX & Visual Polish (Post-v0.10.5):**
   - Default `scaleUnits` for newly created maps changed from `'km'` to `'mi'` in `MapModal.tsx`, `proceduralTerrain.ts` (`getDefaultScaleForTemplate`), and `proceduralCity.ts` (`getDefaultScaleForCityTemplate`). Existing saved maps remain untouched; `'km'` and all other units remain selectable.
-  - Zoom LOD thresholds (`VECTOR_LOD_THRESHOLDS` in `vectorData.ts`) converted to a **relative zoom ratio** (`scale / fitScale` where fit-to-screen = `1.0x`: Overview `< 1.25x` = Tier 1 + core `City Grid` arterials & bridges, Mid `1.25x–2.2x` = Tier 2, Close `>= 2.2x` = Tier 3) with `fitScale` tracked in `AtlasCanvas.tsx` and clearer LOD labels in `VectorNodePopover.tsx` (`Tier 1 (Always / Overview)`, `Tier 2 (Mid Zoom)`, `Tier 3 (Close Zoom)`).
+  - Zoom LOD thresholds (`VECTOR_LOD_THRESHOLDS` in `vectorData.ts`) converted to a **relative zoom ratio** (`scale / fitScale` where fit-to-screen = `1.0x`: Overview `< 1.25x` = Tier 1 + core `City Grid` arterials & bridges, Mid `1.25x–2.2x` = Tier 2, Close `>= 2.2x` = Tier 3) with `fitScale` tracked in `AtlasCanvas.tsx` and neutral tier labels (`Always`, `Overview`, `Mid Zoom`, `Close Zoom`) in `atlasMetadata.ts` and `VectorNodePopover.tsx`.
+  - Clustered `City Grid` district regions around actual dry city blocks (`buildConvexHull` + `simplifyAndPadHull` in `cityVectorGen.ts`), removed the stray diagonal boulevard in `proceduralCity.ts`, balanced bridge/arterial weights (`3.6` base width, softer rails/abutments), sharpened zoomed-in street `<textPath>` labels (`9.8`/`8.8` font, `1.4` halo), and added a dismissible **Blank canvas** hint banner with **Open Studio** button in `AtlasPage.tsx`.
 - **Place vs. Pin Clarity (Single Clean Marker, Zero Duplicate Pins):**
   - Wiki-linked vector places (`node.entityId` set) now render with a subtle crisp outer success ring alongside the Wiki-link badge dot and a `Wiki` / `Wiki Linked` pill in hover tooltips and `VectorNodePopover.tsx`, making canon vs. map-flavor immediately scannable.
   - Confirmed **Promote to Wiki** links the new `location` entity directly to the vector node/region with **zero** overlapping red `Pin` created.
