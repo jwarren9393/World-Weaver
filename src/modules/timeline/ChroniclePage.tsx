@@ -10,8 +10,10 @@ import {
   Pencil,
   Plus,
   ScrollText,
+  Trash2,
   X,
 } from 'lucide-react';
+import { dbClient, type BatchStatement } from '../../core/db';
 import { listMaps, type MapRecord } from '../atlas';
 import {
   createEntity,
@@ -25,7 +27,13 @@ import {
   generateCompetingTruthProposals,
   simulateHistory,
 } from '../generators';
-import { createPerspective } from '../knowledge';
+import {
+  createPerspective,
+  deletePerspective,
+  listPerspectivesForEvent,
+  updatePerspective,
+  type EntityPerspectiveRecord,
+} from '../knowledge';
 import {
   createRelationship,
   listRelationships,
@@ -90,6 +98,30 @@ export function ChroniclePage(): React.JSX.Element {
   const [truthProposalOpen, setTruthProposalOpen] = useState(false);
   const [truthProposalItems, setTruthProposalItems] = useState<ProposalItem[]>([]);
   const [truthNotice, setTruthNotice] = useState<string | null>(null);
+  const [expandedEventPerspId, setExpandedEventPerspId] = useState<string | null>(null);
+  const [eventPerspectives, setEventPerspectives] = useState<EntityPerspectiveRecord[]>([]);
+  const [eventPerspLoading, setEventPerspLoading] = useState(false);
+  const [editingPerspId, setEditingPerspId] = useState<string | null>(null);
+  const [editingPerspSummary, setEditingPerspSummary] = useState('');
+  const [editingPerspBody, setEditingPerspBody] = useState('');
+
+  const loadEventPerspectives = useCallback(
+    async (canonicalEventId: string) => {
+      if (!activeWorld || !activeBranch) return;
+      setEventPerspLoading(true);
+      try {
+        const list = await listPerspectivesForEvent(
+          activeWorld.id,
+          activeBranch.id,
+          canonicalEventId,
+        );
+        setEventPerspectives(list);
+      } finally {
+        setEventPerspLoading(false);
+      }
+    },
+    [activeWorld, activeBranch],
+  );
   const [simModalOpen, setSimModalOpen] = useState(false);
   const [simProposalOpen, setSimProposalOpen] = useState(false);
   const [simProposalItems, setSimProposalItems] = useState<ProposalItem[]>([]);
@@ -820,6 +852,28 @@ export function ChroniclePage(): React.JSX.Element {
                               <button
                                 type="button"
                                 onClick={() => {
+                                  const canonicalEvId = ev.overridesEventId ?? ev.id;
+                                  if (expandedEventPerspId === canonicalEvId) {
+                                    setExpandedEventPerspId(null);
+                                    setEditingPerspId(null);
+                                  } else {
+                                    setExpandedEventPerspId(canonicalEvId);
+                                    setEditingPerspId(null);
+                                    void loadEventPerspectives(canonicalEvId);
+                                  }
+                                }}
+                                title="View competing truth perspectives for this event"
+                                className={`rounded-lg p-1.5 cursor-pointer ${
+                                  expandedEventPerspId === (ev.overridesEventId ?? ev.id)
+                                    ? 'bg-[var(--ww-accent)]/15 text-[var(--ww-accent)]'
+                                    : 'text-[var(--ww-text-muted)] hover:bg-[var(--ww-surface-elevated)] hover:text-[var(--ww-accent)]'
+                                }`}
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
                                   const items = generateCompetingTruthProposals({
                                     subject: {
                                       id: ev.overridesEventId ?? ev.id,
@@ -843,7 +897,7 @@ export function ChroniclePage(): React.JSX.Element {
                                 title="Generate offline competing perspectives for this event"
                                 className="rounded-lg p-1.5 text-[var(--ww-text-muted)] hover:bg-[var(--ww-surface-elevated)] hover:text-[var(--ww-accent)] cursor-pointer"
                               >
-                                <Eye className="h-3.5 w-3.5" />
+                                <Plus className="h-3.5 w-3.5" />
                               </button>
                               <button
                                 type="button"
@@ -858,6 +912,164 @@ export function ChroniclePage(): React.JSX.Element {
                               </button>
                             </div>
                           </div>
+
+                          {expandedEventPerspId === (ev.overridesEventId ?? ev.id) && (
+                            <div className="mt-3 space-y-2 rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)]/60 p-3 text-xs">
+                              <div className="flex items-center justify-between">
+                                <span className="font-semibold uppercase tracking-wide text-[11px] text-[var(--ww-text-muted)]">
+                                  Competing Truths &amp; Perspectives
+                                </span>
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => {
+                                    const items = generateCompetingTruthProposals({
+                                      subject: {
+                                        id: ev.overridesEventId ?? ev.id,
+                                        name: ev.title,
+                                        kind: 'event',
+                                        summary: ev.summary,
+                                      },
+                                      packId: activeSettingPack.id,
+                                      holders: entities.map((e) => ({
+                                        id: e.overridesEntityId ?? e.id,
+                                        name: e.name,
+                                        entityType: e.entityType,
+                                        summary: e.summary,
+                                        aliases: e.aliases,
+                                      })),
+                                      count: 4,
+                                    });
+                                    setTruthProposalItems(items);
+                                    setTruthProposalOpen(true);
+                                  }}
+                                >
+                                  Generate
+                                </Button>
+                              </div>
+                              {eventPerspLoading ? (
+                                <p className="text-[var(--ww-text-muted)]">Loading perspectives…</p>
+                              ) : eventPerspectives.length === 0 ? (
+                                <p className="text-[var(--ww-text-muted)]">
+                                  No perspectives recorded for this event yet.
+                                </p>
+                              ) : (
+                                <div className="space-y-2">
+                                  {eventPerspectives.map((p) => {
+                                    const holder = p.holderEntityId
+                                      ? entityMap.get(p.holderEntityId)
+                                      : undefined;
+                                    const isEditingP = editingPerspId === p.id;
+                                    return (
+                                      <div
+                                        key={p.id}
+                                        className="rounded-lg border border-[var(--ww-border)] bg-[var(--ww-surface)] p-2.5 space-y-1.5"
+                                      >
+                                        <div className="flex items-center justify-between gap-2">
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            <Badge tone="neutral">{p.perspectiveKind}</Badge>
+                                            <Badge tone="accent">{p.confidence}</Badge>
+                                            {holder && (
+                                              <span className="font-medium text-[var(--ww-text)]">
+                                                by {holder.name}
+                                              </span>
+                                            )}
+                                          </div>
+                                          <div className="flex items-center gap-1">
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setEditingPerspId(p.id);
+                                                setEditingPerspSummary(p.claimSummary);
+                                                setEditingPerspBody(p.claimBody);
+                                              }}
+                                              aria-label="Edit perspective"
+                                              className="rounded p-1 text-[var(--ww-text-muted)] hover:text-[var(--ww-text)] cursor-pointer"
+                                            >
+                                              <Pencil className="h-3 w-3" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                void deletePerspective(p.id, activeBranch.id).then(
+                                                  () =>
+                                                    loadEventPerspectives(
+                                                      ev.overridesEventId ?? ev.id,
+                                                    ),
+                                                );
+                                              }}
+                                              aria-label="Delete perspective"
+                                              className="rounded p-1 text-[var(--ww-text-muted)] hover:text-[var(--ww-danger)] cursor-pointer"
+                                            >
+                                              <Trash2 className="h-3 w-3" />
+                                            </button>
+                                          </div>
+                                        </div>
+                                        {isEditingP ? (
+                                          <div className="space-y-1.5">
+                                            <input
+                                              type="text"
+                                              value={editingPerspSummary}
+                                              onChange={(e) =>
+                                                setEditingPerspSummary(e.target.value)
+                                              }
+                                              className="w-full rounded border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2 py-1 text-xs text-[var(--ww-text)]"
+                                            />
+                                            <textarea
+                                              rows={2}
+                                              value={editingPerspBody}
+                                              onChange={(e) => setEditingPerspBody(e.target.value)}
+                                              className="w-full rounded border border-[var(--ww-border)] bg-[var(--ww-bg)] p-2 text-xs text-[var(--ww-text)]"
+                                            />
+                                            <div className="flex justify-end gap-1">
+                                              <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                onClick={() => setEditingPerspId(null)}
+                                              >
+                                                Cancel
+                                              </Button>
+                                              <Button
+                                                size="sm"
+                                                onClick={() => {
+                                                  void updatePerspective(
+                                                    p.id,
+                                                    {
+                                                      claimSummary: editingPerspSummary,
+                                                      claimBody: editingPerspBody,
+                                                    },
+                                                    activeBranch.id,
+                                                  ).then(async () => {
+                                                    setEditingPerspId(null);
+                                                    await loadEventPerspectives(
+                                                      ev.overridesEventId ?? ev.id,
+                                                    );
+                                                  });
+                                                }}
+                                              >
+                                                Save
+                                              </Button>
+                                            </div>
+                                          </div>
+                                        ) : (
+                                          <>
+                                            <p className="font-medium text-[var(--ww-text)]">
+                                              {p.claimSummary}
+                                            </p>
+                                            {p.claimBody && (
+                                              <p className="text-[var(--ww-text-muted)] whitespace-pre-wrap">
+                                                {p.claimBody}
+                                              </p>
+                                            )}
+                                          </>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          )}
 
                           {ev.participantEntityIds.length > 0 && (
                             <div className="mt-2.5 flex flex-wrap gap-1.5 pt-1">
@@ -952,27 +1164,34 @@ export function ChroniclePage(): React.JSX.Element {
         items={truthProposalItems}
         onClose={() => setTruthProposalOpen(false)}
         onApply={async (resolved) => {
-          let savedCount = 0;
+          const stmts: BatchStatement[] = [];
           for (const item of resolved) {
             if (item.status !== 'accepted' && item.status !== 'edited') continue;
             const pp = item.perspectivePayload;
             if (!pp || !pp.claimSummary.trim()) continue;
-            await createPerspective({
-              worldId: activeWorld.id,
-              branchId: activeBranch.id,
-              subjectEntityId: null,
-              subjectEventId: pp.subjectEventId ?? item.targetEventId ?? null,
-              perspectiveKind: pp.perspectiveKind,
-              holderEntityId:
+            stmts.push({
+              sql: `INSERT INTO entity_perspectives
+                    (id, world_id, branch_id, overrides_perspective_id, is_deleted, subject_entity_id, subject_event_id, perspective_kind, holder_entity_id, valid_from_order, valid_to_order, claim_summary, claim_body, confidence)
+                    VALUES (?, ?, ?, NULL, 0, NULL, ?, ?, ?, NULL, NULL, ?, ?, ?)`,
+              bind: [
+                crypto.randomUUID(),
+                activeWorld.id,
+                activeBranch.id,
+                pp.subjectEventId ?? item.targetEventId ?? null,
+                pp.perspectiveKind,
                 pp.perspectiveKind === 'objective' ? null : (pp.holderEntityId ?? null),
-              claimSummary: pp.claimSummary,
-              claimBody: pp.claimBody,
-              confidence: pp.confidence,
+                pp.claimSummary.trim(),
+                pp.claimBody.trim(),
+                pp.confidence,
+              ],
             });
-            savedCount += 1;
           }
-          if (savedCount > 0) {
-            setTruthNotice(`Saved ${savedCount} competing truth perspective${savedCount === 1 ? '' : 's'}.`);
+          if (stmts.length > 0) {
+            await dbClient.batch(stmts);
+            if (expandedEventPerspId) {
+              await loadEventPerspectives(expandedEventPerspId);
+            }
+            setTruthNotice(`Saved ${stmts.length} competing truth perspective${stmts.length === 1 ? '' : 's'}.`);
             window.setTimeout(() => setTruthNotice(null), 3000);
           }
         }}

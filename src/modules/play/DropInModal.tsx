@@ -27,6 +27,7 @@ export interface DropInModalProps {
   entities: readonly EntityRecord[];
   initialMapId?: string | null;
   initialPinId?: string | null;
+  initialEntityId?: string | null;
   initialDateOrder?: number | null;
   onClose: () => void;
   onCreate: (draft: DropInDraft) => Promise<void>;
@@ -41,6 +42,7 @@ export function DropInModal({
   entities,
   initialMapId = null,
   initialPinId = null,
+  initialEntityId = null,
   initialDateOrder = null,
   onClose,
   onCreate,
@@ -77,11 +79,29 @@ export function DropInModal({
     setPinId(initialPinId ?? '');
     setDateStr(initialDateOrder !== null ? String(initialDateOrder) : '');
     const defaultPersona = entities.find((e) => e.isPlayerPersona);
-    setPersonaId(defaultPersona ? (defaultPersona.overridesEntityId ?? defaultPersona.id) : '');
-    setCastIds([]);
+    const defaultPersonaId = defaultPersona ? (defaultPersona.overridesEntityId ?? defaultPersona.id) : '';
+    setPersonaId(defaultPersonaId);
+    if (initialEntityId) {
+      const target = entities.find(
+        (e) => e.id === initialEntityId || e.overridesEntityId === initialEntityId,
+      );
+      if (target) {
+        const canonicalId = target.overridesEntityId ?? target.id;
+        if (target.entityType === 'character' || target.entityType === 'faction') {
+          setCastIds(canonicalId === defaultPersonaId ? [] : [canonicalId]);
+        } else {
+          setCastIds([]);
+        }
+        setTitle((prev) => prev || `Scene at ${target.name}`);
+      } else {
+        setCastIds([]);
+      }
+    } else {
+      setCastIds([]);
+    }
     setSceneMood('balanced');
     setOpeningPremise('');
-  }, [open, initialMapId, initialPinId, initialDateOrder, entities]);
+  }, [open, initialMapId, initialPinId, initialEntityId, initialDateOrder, entities]);
 
   useEffect(() => {
     if (!open || !mapId) {
@@ -92,17 +112,31 @@ export function DropInModal({
     void listMapPins(mapId, branchId).then((loaded) => {
       if (cancelled) return;
       setPins(loaded);
-      if (initialPinId && loaded.some((p) => p.id === initialPinId || p.overridesPinId === initialPinId)) {
-        const matched = loaded.find((p) => p.id === initialPinId || p.overridesPinId === initialPinId);
+      if (initialPinId) {
+        const matched = loaded.find(
+          (p) => p.id === initialPinId || p.overridesPinId === initialPinId,
+        );
         if (matched) {
+          setPinId(matched.id);
           setTitle((prev) => prev || (matched.label ? `Scene at ${matched.label}` : 'Drop-In Scene'));
+          return;
+        }
+      }
+      if (initialEntityId) {
+        const matchedByEntity = loaded.find((p) => p.entityId === initialEntityId);
+        if (matchedByEntity) {
+          setPinId(matchedByEntity.id);
+          setTitle(
+            (prev) =>
+              prev || (matchedByEntity.label ? `Scene at ${matchedByEntity.label}` : 'Drop-In Scene'),
+          );
         }
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [open, mapId, branchId, initialPinId]);
+  }, [open, mapId, branchId, initialPinId, initialEntityId]);
 
   if (!open) return null;
 
@@ -298,7 +332,13 @@ export function DropInModal({
             </label>
             <select
               value={personaId}
-              onChange={(e) => setPersonaId(e.target.value)}
+              onChange={(e) => {
+                const nextPersonaId = e.target.value;
+                setPersonaId(nextPersonaId);
+                if (nextPersonaId) {
+                  setCastIds((prev) => prev.filter((id) => id !== nextPersonaId));
+                }
+              }}
               className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-bg)] px-3 py-2 text-sm text-[var(--ww-text)] focus:border-[var(--ww-accent)] focus:outline-none"
             >
               <option value="">Narrator / Unbound POV</option>

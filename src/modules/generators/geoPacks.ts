@@ -59,7 +59,10 @@ export function loadPlacesCitiesPack(): Promise<PlacesCitiesPack> {
         cachedPlaces = pack;
         return pack;
       })
-      .catch(() => EMPTY_PLACES_PACK);
+      .catch(() => {
+        placesPromise = null;
+        return EMPTY_PLACES_PACK;
+      });
   }
   return placesPromise;
 }
@@ -73,7 +76,10 @@ export function loadStreetsEnPack(): Promise<StreetsEnPack> {
         cachedStreets = pack;
         return pack;
       })
-      .catch(() => EMPTY_STREETS_PACK);
+      .catch(() => {
+        streetsPromise = null;
+        return EMPTY_STREETS_PACK;
+      });
   }
   return streetsPromise;
 }
@@ -87,7 +93,10 @@ export function loadTerrainFeaturesPack(): Promise<TerrainFeaturesPack> {
         cachedTerrain = pack;
         return pack;
       })
-      .catch(() => EMPTY_TERRAIN_PACK);
+      .catch(() => {
+        terrainPromise = null;
+        return EMPTY_TERRAIN_PACK;
+      });
   }
   return terrainPromise;
 }

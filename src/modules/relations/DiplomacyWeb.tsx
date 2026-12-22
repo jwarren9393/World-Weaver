@@ -52,14 +52,27 @@ export function DiplomacyWeb({
     return map;
   }, [entities]);
 
+  const validRelationships = useMemo(
+    () =>
+      relationships.filter(
+        (rel) => entityMap.has(rel.sourceEntityId) && entityMap.has(rel.targetEntityId),
+      ),
+    [relationships, entityMap],
+  );
+
   const nodeIds = useMemo(() => {
     const set = new Set<string>();
-    for (const rel of relationships) {
-      set.add(rel.sourceEntityId);
-      set.add(rel.targetEntityId);
+    for (const rel of validRelationships) {
+      const srcEnt = entityMap.get(rel.sourceEntityId);
+      const tgtEnt = entityMap.get(rel.targetEntityId);
+      if (srcEnt) set.add(srcEnt.overridesEntityId ?? srcEnt.id);
+      if (tgtEnt) set.add(tgtEnt.overridesEntityId ?? tgtEnt.id);
     }
     return Array.from(set);
-  }, [relationships]);
+  }, [validRelationships, entityMap]);
+
+  const effectiveFocusedId =
+    focusedEntityId && nodeIds.includes(focusedEntityId) ? focusedEntityId : null;
 
   const positions = useMemo(
     () => computeCircularLayout(nodeIds, SVG_WIDTH, SVG_HEIGHT, 64),
@@ -67,13 +80,17 @@ export function DiplomacyWeb({
   );
 
   const visibleRelationships = useMemo(() => {
-    if (!focusedEntityId) return relationships;
-    return relationships.filter(
-      (r) => r.sourceEntityId === focusedEntityId || r.targetEntityId === focusedEntityId,
-    );
-  }, [relationships, focusedEntityId]);
+    if (!effectiveFocusedId) return validRelationships;
+    return validRelationships.filter((r) => {
+      const s = entityMap.get(r.sourceEntityId);
+      const t = entityMap.get(r.targetEntityId);
+      const sId = s ? (s.overridesEntityId ?? s.id) : r.sourceEntityId;
+      const tId = t ? (t.overridesEntityId ?? t.id) : r.targetEntityId;
+      return sId === effectiveFocusedId || tId === effectiveFocusedId;
+    });
+  }, [validRelationships, effectiveFocusedId, entityMap]);
 
-  if (relationships.length === 0) {
+  if (validRelationships.length === 0) {
     return (
       <div className="space-y-3 rounded-2xl border border-dashed border-[var(--ww-border)] p-8 text-center text-sm text-[var(--ww-text-muted)]">
         <p>No relationships in this view yet. Add a link to map alliances, rivalries, and loyalties.</p>
@@ -93,7 +110,7 @@ export function DiplomacyWeb({
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ww-text-muted)]">
           <span>Click a node to focus its connections.</span>
           <div className="flex items-center gap-2">
-            {focusedEntityId && (
+            {effectiveFocusedId && (
               <button
                 type="button"
                 onClick={() => setFocusedEntityId(null)}
@@ -117,15 +134,19 @@ export function DiplomacyWeb({
           aria-label="Diplomacy and relationship web"
         >
           {/* Directional edges */}
-          {relationships.map((rel) => {
-            const p1 = positions.get(rel.sourceEntityId);
-            const p2 = positions.get(rel.targetEntityId);
+          {validRelationships.map((rel) => {
+            const sEnt = entityMap.get(rel.sourceEntityId);
+            const tEnt = entityMap.get(rel.targetEntityId);
+            const sId = sEnt ? (sEnt.overridesEntityId ?? sEnt.id) : rel.sourceEntityId;
+            const tId = tEnt ? (tEnt.overridesEntityId ?? tEnt.id) : rel.targetEntityId;
+            const p1 = positions.get(sId);
+            const p2 = positions.get(tId);
             if (!p1 || !p2) return null;
 
             const isHighlighted =
-              !focusedEntityId ||
-              rel.sourceEntityId === focusedEntityId ||
-              rel.targetEntityId === focusedEntityId;
+              !effectiveFocusedId ||
+              sId === effectiveFocusedId ||
+              tId === effectiveFocusedId;
             const opacity = isHighlighted ? 0.85 : 0.16;
             const s2t = scoreToSentiment(rel.sourceToTargetScore);
             const t2s = scoreToSentiment(rel.targetToSourceScore);
@@ -154,7 +175,7 @@ export function DiplomacyWeb({
             const pos = positions.get(id);
             if (!pos) return null;
             const ent = entityMap.get(id);
-            const isSelected = focusedEntityId === id;
+            const isSelected = effectiveFocusedId === id;
             const label = ent?.name ?? 'Unknown';
             const shortLabel = label.length > 16 ? `${label.slice(0, 15)}…` : label;
 

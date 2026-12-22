@@ -298,7 +298,12 @@ describe('play repository, prompt builder & proposal application', () => {
       existingRelationships: [],
     });
 
-    expect(res).toEqual({ appliedCount: 3, rejectedCount: 1 });
+    expect(res).toEqual({
+      appliedCount: 3,
+      rejectedCount: 1,
+      skippedCount: 0,
+      unresolvedSummaries: [],
+    });
 
     const entitiesAfter = await listEntities(WORLD_ID, CANON_ID);
     expect(entitiesAfter.map((e) => e.name)).toContain('Master Kael');

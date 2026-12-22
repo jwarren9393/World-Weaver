@@ -157,6 +157,7 @@ export function isActorAliveAt(actor: SimActorSnapshot, order: number): boolean 
   const statusRaw = (actor.status ?? '').trim().toLowerCase();
   if (statusRaw === 'deceased' || statusRaw === 'retired') return false;
   const lifespan = parseEntityLifespan(actor.fields, actor.status);
+  if (lifespan.birthOrder !== null && lifespan.birthOrder > order) return false;
   if (lifespan.deathOrder !== null && lifespan.deathOrder <= order) return false;
   const flagRaw = (actor.fields?.['is_deceased'] ?? '').trim().toLowerCase();
   if ((flagRaw === 'true' || flagRaw === '1' || flagRaw === 'yes') && lifespan.deathOrder === null) {
@@ -918,7 +919,6 @@ export function simulateHistory(input: HistorySimInput): HistorySimResult {
             });
             entityUpdatesCount += 1;
           }
-          break;
         }
       }
     }
@@ -927,6 +927,7 @@ export function simulateHistory(input: HistorySimInput): HistorySimResult {
     const alivePool = Array.from(actors.values()).filter(
       (a) =>
         a.isAlive &&
+        (a.birthOrder === null || a.birthOrder <= cursorOrder) &&
         (a.deathOrder === null || a.deathOrder > cursorOrder) &&
         (a.entityType === 'character' ||
           a.entityType === 'persona' ||
@@ -988,28 +989,41 @@ export function simulateHistory(input: HistorySimInput): HistorySimResult {
       });
 
       const worldPack = getCachedCorporaWorldPack();
-      if (worldPack && rng() < 0.35) {
-        const notes: string[] = [];
-        if (worldPack.weatherConditions.length > 0 && rng() < 0.45) {
-          notes.push(`Conditions: ${pickOne(worldPack.weatherConditions, rng).toLowerCase()}.`);
-        }
-        if (worldPack.environmentalHazards.length > 0 && rng() < 0.35) {
-          notes.push(`Local disruption: ${pickOne(worldPack.environmentalHazards, rng)}.`);
-        }
-        if (packId === 'fantasy' && worldPack.monsters.length > 0 && rng() < 0.25) {
-          notes.push(`Witnesses also claimed a ${pickOne(worldPack.monsters, rng)} stalked the border.`);
-        } else if (
-          packId === 'modern' &&
-          worldPack.toxicChemicals.length > 0 &&
-          rng() < 0.25
-        ) {
-          notes.push(`Investigators flagged traces of ${pickOne(worldPack.toxicChemicals, rng)}.`);
-        }
-        if (step.track === 'politics' && worldPack.governmentForms.length > 0 && rng() < 0.3) {
-          notes.push(`Factions debated shifting toward a ${pickOne(worldPack.governmentForms, rng)}.`);
-        }
-        if (notes.length > 0) {
-          body = `${body} ${notes.join(' ')}`;
+      if (worldPack) {
+        const flavorRng = createMulberry32(
+          hashSeedString(`${seedStr}:flavor:${chainIdx}:${stepIdx}:${step.track}`),
+        );
+        if (flavorRng() < 0.35) {
+          const notes: string[] = [];
+          if (worldPack.weatherConditions.length > 0 && flavorRng() < 0.45) {
+            notes.push(
+              `Conditions: ${pickOne(worldPack.weatherConditions, flavorRng).toLowerCase()}.`,
+            );
+          }
+          if (worldPack.environmentalHazards.length > 0 && flavorRng() < 0.35) {
+            notes.push(`Local disruption: ${pickOne(worldPack.environmentalHazards, flavorRng)}.`);
+          }
+          if (packId === 'fantasy' && worldPack.monsters.length > 0 && flavorRng() < 0.25) {
+            notes.push(
+              `Witnesses also claimed a ${pickOne(worldPack.monsters, flavorRng)} stalked the border.`,
+            );
+          } else if (
+            packId === 'modern' &&
+            worldPack.toxicChemicals.length > 0 &&
+            flavorRng() < 0.25
+          ) {
+            notes.push(
+              `Investigators flagged traces of ${pickOne(worldPack.toxicChemicals, flavorRng)}.`,
+            );
+          }
+          if (step.track === 'politics' && worldPack.governmentForms.length > 0 && flavorRng() < 0.3) {
+            notes.push(
+              `Factions debated shifting toward a ${pickOne(worldPack.governmentForms, flavorRng)}.`,
+            );
+          }
+          if (notes.length > 0) {
+            body = `${body} ${notes.join(' ')}`;
+          }
         }
       }
 

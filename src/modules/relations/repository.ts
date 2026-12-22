@@ -140,15 +140,37 @@ export async function updateRelationship(
   const isCow = Boolean(activeBranchId && existing.branchId !== activeBranchId);
   const rootId = existing.overridesRelationshipId ?? existing.id;
   let existingOverride: RelationshipRecord | null = null;
+  let nearestAncestor: RelationshipRecord | null = null;
   if (isCow && activeBranchId) {
-    const overrideRows = await dbClient.query(
-      'SELECT * FROM relationships WHERE branch_id = ? AND overrides_relationship_id = ? LIMIT 1',
-      [activeBranchId, rootId],
+    const lineage = await getBranchLineage(existing.worldId, activeBranchId, (sql, bind) =>
+      dbClient.query(sql, bind),
     );
-    existingOverride = overrideRows[0] ? mapRelationshipRow(overrideRows[0]) : null;
+    const lineageIds = lineage.map((n) => n.id);
+    if (lineageIds.length > 0) {
+      const candidateRows = await dbClient.query(
+        `SELECT * FROM relationships
+         WHERE branch_id IN (${buildInPlaceholders(lineageIds.length)})
+           AND (id = ? OR overrides_relationship_id = ?)`,
+        [...lineageIds, rootId, rootId],
+      );
+      const candidates = candidateRows.map(mapRelationshipRow);
+      existingOverride =
+        candidates.find(
+          (c) => c.branchId === activeBranchId && c.overridesRelationshipId === rootId,
+        ) ?? null;
+      for (let i = lineage.length - 1; i >= 0; i -= 1) {
+        const nodeId = lineage[i]?.id;
+        if (!nodeId || nodeId === activeBranchId) continue;
+        const hit = candidates.find((c) => c.branchId === nodeId);
+        if (hit) {
+          nearestAncestor = hit;
+          break;
+        }
+      }
+    }
   }
 
-  const base = existingOverride ?? existing;
+  const base = existingOverride ?? nearestAncestor ?? existing;
   const nextCategory = patch.category ?? base.category;
   const nextRecord: RelationshipRecord = {
     ...base,

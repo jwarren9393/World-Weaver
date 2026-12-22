@@ -170,10 +170,20 @@ export async function assembleDropInContext(
     if (!srcRoot || !tgtRoot) continue;
     const srcEnt = entityByRootId.get(srcRoot);
     const tgtEnt = entityByRootId.get(tgtRoot);
-    if (accessCastIds.has(srcRoot) && tgtEnt?.entityType === 'faction') {
+    if (
+      accessCastIds.has(srcRoot) &&
+      tgtEnt?.entityType === 'faction' &&
+      rel.targetToSourceScore >= 0 &&
+      rel.sourceToTargetScore >= 0
+    ) {
       accessFactionIds.add(tgtRoot);
     }
-    if (accessCastIds.has(tgtRoot) && srcEnt?.entityType === 'faction') {
+    if (
+      accessCastIds.has(tgtRoot) &&
+      srcEnt?.entityType === 'faction' &&
+      rel.sourceToTargetScore >= 0 &&
+      rel.targetToSourceScore >= 0
+    ) {
       accessFactionIds.add(srcRoot);
     }
   }

@@ -44,9 +44,9 @@ const STOP_WORDS = new Set([
   'than',
 ]);
 
-export function parseLibrarianQueries(raw: string): string[] {
+export function parseLibrarianQueries(raw: string): string[] | null {
   const trimmed = raw.trim();
-  if (!trimmed) return [];
+  if (!trimmed) return null;
 
   const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenceMatch?.[1]?.trim() ?? trimmed;
@@ -72,10 +72,10 @@ export function parseLibrarianQueries(raw: string): string[] {
         .slice(0, 3);
     }
   } catch {
-    // Fall through to line-based extraction
+    // Fall through to null so caller can fall back to keyword FTS
   }
 
-  return [];
+  return null;
 }
 
 export function extractDeterministicKeywords(text: string, maxTerms = 3): string[] {
@@ -112,7 +112,7 @@ export async function runLibrarianRetrieval(
   const trimmed = input.queryText.trim();
   if (!trimmed) return [];
 
-  let queries: string[] = [];
+  let queries: string[] | null = null;
   const hasApiKey = hasActiveTextAiConfig();
 
   if (input.useAi && hasApiKey) {
@@ -139,13 +139,14 @@ export async function runLibrarianRetrieval(
       });
       queries = parseLibrarianQueries(raw);
     } catch {
-      queries = [];
+      queries = null;
     }
   }
 
-  if (queries.length === 0) {
+  if (queries === null) {
     queries = extractDeterministicKeywords(trimmed, 3);
   }
+  if (queries.length === 0) return [];
 
   const results: EntityDossier[] = [];
   const seenRootIds = new Set<string>(input.alreadyIncludedRootIds);

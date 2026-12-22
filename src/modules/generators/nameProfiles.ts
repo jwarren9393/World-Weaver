@@ -423,7 +423,10 @@ async function importCorpusGroup(
 export async function preloadCorpusGroup(group: NameProfileGroup): Promise<void> {
   let promise = groupLoadPromises.get(group);
   if (!promise) {
-    promise = importCorpusGroup(group);
+    promise = importCorpusGroup(group).catch((err) => {
+      groupLoadPromises.delete(group);
+      throw err;
+    });
     groupLoadPromises.set(group, promise);
   }
   const data = await promise;

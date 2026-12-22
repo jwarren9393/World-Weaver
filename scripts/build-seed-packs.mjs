@@ -32,6 +32,7 @@ const MODERN_TOP_PER_SEX = 350;
 const CENSUS_TOP_SURNAMES = 1800;
 
 const ALPHA_ONLY_RE = /^[A-Za-z]+$/;
+const enCompare = new Intl.Collator('en').compare;
 
 /**
  * Known Census surnames beginning with "Mc" that should NOT capitalize the 3rd letter
@@ -91,8 +92,8 @@ function parseSsaYearFile(filePath, limitPerSex) {
     else if (sex === 'F') females.push(entry);
   }
 
-  males.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  females.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  males.sort((a, b) => b.count - a.count || enCompare(a.name, b.name));
+  females.sort((a, b) => b.count - a.count || enCompare(a.name, b.name));
 
   return {
     firstMale: males.slice(0, limitPerSex).map((e) => e.name),
@@ -125,8 +126,8 @@ function buildSsaPack(filenames, limitPerSex) {
     }
   }
 
-  firstMale.sort((a, b) => a.localeCompare(b));
-  firstFemale.sort((a, b) => a.localeCompare(b));
+  firstMale.sort((a, b) => enCompare(a, b));
+  firstFemale.sort((a, b) => enCompare(a, b));
 
   return { firstMale, firstFemale };
 }
@@ -163,7 +164,7 @@ function parseCensusSurnames(filePath, limit) {
   }
 
   // Census CSV is already ordered by rank/count, sort defensively.
-  rows.sort((a, b) => b.count - a.count || a.rank - b.rank || a.name.localeCompare(b.name));
+  rows.sort((a, b) => b.count - a.count || a.rank - b.rank || enCompare(a.name, b.name));
 
   return rows.slice(0, limit).map((r) => r.name);
 }
@@ -648,7 +649,7 @@ function buildPlacesCitiesPack() {
     }
   }
 
-  const all = Array.from(byName.values()).sort((a, b) => b.pop - a.pop || a.name.localeCompare(b.name));
+  const all = Array.from(byName.values()).sort((a, b) => b.pop - a.pop || enCompare(a.name, b.name));
 
   const english = [];
   const european = [];
@@ -683,7 +684,7 @@ function buildStreetsPack() {
   const csvFiles = fs
     .readdirSync(STREETS_DIR)
     .filter((f) => f.toLowerCase().endsWith('.csv'))
-    .sort((a, b) => a.localeCompare(b));
+    .sort((a, b) => enCompare(a, b));
   if (csvFiles.length === 0) {
     console.warn(`  [warn] No CSV files found in ${STREETS_DIR}`);
     return empty;
@@ -764,8 +765,8 @@ function buildStreetsPack() {
   ].filter((t) => observedTypes.has(t));
 
   return {
-    streets: cleanAndCapList(fullStreets, 700, { sampleSpread: true }).sort((a, b) => a.localeCompare(b)),
-    stems: cleanAndCapList(stemList, 900, { sampleSpread: true }).sort((a, b) => a.localeCompare(b)),
+    streets: cleanAndCapList(fullStreets, 700, { sampleSpread: true }).sort((a, b) => enCompare(a, b)),
+    stems: cleanAndCapList(stemList, 900, { sampleSpread: true }).sort((a, b) => enCompare(a, b)),
     types: orderedTypes,
   };
 }
@@ -788,7 +789,7 @@ function buildTerrainFeaturesPack() {
   const files = fs
     .readdirSync(TERRAIN_DIR)
     .filter((f) => f.toLowerCase().endsWith('.txt'))
-    .sort((a, b) => a.localeCompare(b));
+    .sort((a, b) => enCompare(a, b));
 
   if (files.length === 0) {
     console.warn(`  [warn] No GNIS .txt files found in ${TERRAIN_DIR}`);
@@ -829,7 +830,7 @@ function buildTerrainFeaturesPack() {
     }
   }
 
-  const sortAlpha = (arr) => [...arr].sort((a, b) => a.localeCompare(b));
+  const sortAlpha = (arr) => [...arr].sort((a, b) => enCompare(a, b));
 
   return {
     streams: sortAlpha(cleanAndCapList(buckets.streams, 400, { sampleSpread: true })),

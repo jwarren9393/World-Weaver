@@ -150,15 +150,36 @@ export async function updateEra(
   const isCow = Boolean(activeBranchId && existing.branchId !== activeBranchId);
   const rootId = existing.overridesEraId ?? existing.id;
   let existingOverride: EraRecord | null = null;
+  let nearestAncestor: EraRecord | null = null;
   if (isCow && activeBranchId) {
-    const overrideRows = await dbClient.query(
-      'SELECT * FROM eras WHERE branch_id = ? AND overrides_era_id = ? LIMIT 1',
-      [activeBranchId, rootId],
+    const lineage = await getBranchLineage(existing.worldId, activeBranchId, (sql, bind) =>
+      dbClient.query(sql, bind),
     );
-    existingOverride = overrideRows[0] ? mapEraRow(overrideRows[0]) : null;
+    const lineageIds = lineage.map((n) => n.id);
+    if (lineageIds.length > 0) {
+      const candidateRows = await dbClient.query(
+        `SELECT * FROM eras
+         WHERE branch_id IN (${buildInPlaceholders(lineageIds.length)})
+           AND (id = ? OR overrides_era_id = ?)`,
+        [...lineageIds, rootId, rootId],
+      );
+      const candidates = candidateRows.map(mapEraRow);
+      existingOverride =
+        candidates.find((c) => c.branchId === activeBranchId && c.overridesEraId === rootId) ??
+        null;
+      for (let i = lineage.length - 1; i >= 0; i -= 1) {
+        const nodeId = lineage[i]?.id;
+        if (!nodeId || nodeId === activeBranchId) continue;
+        const hit = candidates.find((c) => c.branchId === nodeId);
+        if (hit) {
+          nearestAncestor = hit;
+          break;
+        }
+      }
+    }
   }
 
-  const base = existingOverride ?? existing;
+  const base = existingOverride ?? nearestAncestor ?? existing;
   const nextName = patch.name !== undefined ? patch.name.trim() || base.name : base.name;
   const nextStart =
     patch.startOrder !== undefined ? Math.round(patch.startOrder) : base.startOrder;
@@ -307,9 +328,24 @@ export async function listEvents(
     getOrderValue: (r) => r.sortOrder,
   });
 
+  let canonicalFilterEraId: string | null = null;
+  if (filters?.eraId && filters.eraId !== 'all') {
+    const eraRows = await dbClient.query(
+      'SELECT id, overrides_era_id FROM eras WHERE id = ? LIMIT 1',
+      [filters.eraId],
+    );
+    const eraRow = eraRows[0];
+    canonicalFilterEraId =
+      eraRow && typeof eraRow['overrides_era_id'] === 'string'
+        ? eraRow['overrides_era_id']
+        : filters.eraId;
+  }
+
   return resolved
     .filter((ev) => {
-      if (filters?.eraId && filters.eraId !== 'all' && ev.eraId !== filters.eraId) return false;
+      if (canonicalFilterEraId && ev.eraId !== canonicalFilterEraId && ev.eraId !== filters?.eraId) {
+        return false;
+      }
       if (filters?.track && filters.track !== 'all' && ev.track !== filters.track) return false;
       return true;
     })
@@ -378,15 +414,36 @@ export async function updateEvent(
   const isCow = Boolean(activeBranchId && existing.branchId !== activeBranchId);
   const rootId = existing.overridesEventId ?? existing.id;
   let existingOverride: EventRecord | null = null;
+  let nearestAncestor: EventRecord | null = null;
   if (isCow && activeBranchId) {
-    const overrideRows = await dbClient.query(
-      'SELECT * FROM events WHERE branch_id = ? AND overrides_event_id = ? LIMIT 1',
-      [activeBranchId, rootId],
+    const lineage = await getBranchLineage(existing.worldId, activeBranchId, (sql, bind) =>
+      dbClient.query(sql, bind),
     );
-    existingOverride = overrideRows[0] ? mapEventRow(overrideRows[0]) : null;
+    const lineageIds = lineage.map((n) => n.id);
+    if (lineageIds.length > 0) {
+      const candidateRows = await dbClient.query(
+        `SELECT * FROM events
+         WHERE branch_id IN (${buildInPlaceholders(lineageIds.length)})
+           AND (id = ? OR overrides_event_id = ?)`,
+        [...lineageIds, rootId, rootId],
+      );
+      const candidates = candidateRows.map(mapEventRow);
+      existingOverride =
+        candidates.find((c) => c.branchId === activeBranchId && c.overridesEventId === rootId) ??
+        null;
+      for (let i = lineage.length - 1; i >= 0; i -= 1) {
+        const nodeId = lineage[i]?.id;
+        if (!nodeId || nodeId === activeBranchId) continue;
+        const hit = candidates.find((c) => c.branchId === nodeId);
+        if (hit) {
+          nearestAncestor = hit;
+          break;
+        }
+      }
+    }
   }
 
-  const base = existingOverride ?? existing;
+  const base = existingOverride ?? nearestAncestor ?? existing;
   const nextRecord: EventRecord = {
     ...base,
     isDeleted: false,
@@ -569,6 +626,9 @@ export async function forkBranch(input: ForkBranchInput): Promise<TimelineBranch
   const parent = await getBranch(input.parentBranchId);
   if (!parent || parent.worldId !== input.worldId) {
     throw new Error('Parent timeline branch not found.');
+  }
+  if (parent.status !== 'canon' && parent.status !== 'active') {
+    throw new Error('Cannot fork from an archived or merged timeline branch.');
   }
 
   const record: TimelineBranchRecord = {
@@ -1506,11 +1566,25 @@ export async function mergeBranch(sourceBranchId: string): Promise<BranchDiffSum
     }
   }
 
-  // 8. Mark source branch merged
-  statements.push({
-    sql: "UPDATE timeline_branches SET status = 'merged' WHERE id = ?",
-    bind: [sourceBranchId],
-  });
+  // 8. Rehome play_sessions & canon_proposals, reparent child branches, and mark source merged (F-27)
+  statements.push(
+    {
+      sql: 'UPDATE play_sessions SET branch_id = ? WHERE branch_id = ?',
+      bind: [targetBranchId, sourceBranchId],
+    },
+    {
+      sql: 'UPDATE canon_proposals SET branch_id = ? WHERE branch_id = ?',
+      bind: [targetBranchId, sourceBranchId],
+    },
+    {
+      sql: 'UPDATE timeline_branches SET parent_branch_id = ? WHERE parent_branch_id = ?',
+      bind: [targetBranchId, sourceBranchId],
+    },
+    {
+      sql: "UPDATE timeline_branches SET status = 'merged' WHERE id = ?",
+      bind: [sourceBranchId],
+    },
+  );
 
   await dbClient.batch(statements);
   return diff;

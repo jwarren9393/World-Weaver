@@ -152,7 +152,7 @@ describe('historySim — causal history simulator', () => {
   it('preserves causal ordering across consecutive event proposals and clamps relationship scores', () => {
     const res = simulateHistory({
       entities: SAMPLE_ACTORS,
-      events: [{ id: 'ev-0', title: 'Base', sortOrder: 100 }],
+      events: [{ id: 'ev-0', title: 'Base', sortOrder: 40 }],
       relationships: SAMPLE_RELS,
       packId: 'modern',
       stepYears: 80,

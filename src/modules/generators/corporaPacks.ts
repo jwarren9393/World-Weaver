@@ -68,7 +68,10 @@ export function loadCorporaNamesPack(): Promise<CorporaNamesPack | null> {
         cachedNames = pack;
         return pack;
       })
-      .catch(() => null);
+      .catch(() => {
+        namesPromise = null;
+        return null;
+      });
   }
   return namesPromise;
 }
@@ -82,7 +85,10 @@ export function loadCorporaWorldPack(): Promise<CorporaWorldPack | null> {
         cachedWorld = pack;
         return pack;
       })
-      .catch(() => null);
+      .catch(() => {
+        worldPromise = null;
+        return null;
+      });
   }
   return worldPromise;
 }
@@ -96,7 +102,10 @@ export function loadCorporaItemsPack(): Promise<CorporaItemsPack | null> {
         cachedItems = pack;
         return pack;
       })
-      .catch(() => null);
+      .catch(() => {
+        itemsPromise = null;
+        return null;
+      });
   }
   return itemsPromise;
 }
@@ -110,7 +119,10 @@ export function loadCorporaOraclePack(): Promise<CorporaOraclePack | null> {
         cachedOracle = pack;
         return pack;
       })
-      .catch(() => null);
+      .catch(() => {
+        oraclePromise = null;
+        return null;
+      });
   }
   return oraclePromise;
 }

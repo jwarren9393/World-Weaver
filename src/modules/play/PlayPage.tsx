@@ -121,8 +121,9 @@ export function PlayPage(): React.JSX.Element {
   const [initialDropIn, setInitialDropIn] = useState<{
     mapId: string | null;
     pinId: string | null;
+    entityId: string | null;
     dateOrder: number | null;
-  }>({ mapId: null, pinId: null, dateOrder: null });
+  }>({ mapId: null, pinId: null, entityId: null, dateOrder: null });
 
   const [maps, setMaps] = useState<MapRecord[]>([]);
   const [eras, setEras] = useState<EraRecord[]>([]);
@@ -164,6 +165,15 @@ export function PlayPage(): React.JSX.Element {
   const [persistedProposalIds, setPersistedProposalIds] = useState<Set<string>>(new Set());
 
   const streamEndRef = useRef<HTMLDivElement | null>(null);
+  const turnInFlightRef = useRef(false);
+  const foldingSessionsRef = useRef<Set<string>>(new Set());
+
+  // Cancel any active SSE stream on session switch or unmount (F-04)
+  useEffect(() => {
+    return () => {
+      nanoGptClient.cancelActiveStream();
+    };
+  }, [activeSessionId]);
 
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === activeSessionId) ?? null,
@@ -221,12 +231,13 @@ export function PlayPage(): React.JSX.Element {
     void refreshWorldData();
   }, [refreshWorldData]);
 
-  // Handle Atlas -> Play deep link (?map=&pin=&date=)
+  // Handle Atlas -> Play deep link (?map=&pin=&entity=&date=)
   useEffect(() => {
     const mapParam = searchParams.get('map');
     const pinParam = searchParams.get('pin');
+    const entityParam = searchParams.get('entity');
     const dateParam = searchParams.get('date');
-    if (mapParam || pinParam || dateParam) {
+    if (mapParam || pinParam || entityParam || dateParam) {
       const parsedDate =
         dateParam !== null && dateParam.trim() !== '' && Number.isFinite(Number(dateParam))
           ? Math.round(Number(dateParam))
@@ -234,6 +245,7 @@ export function PlayPage(): React.JSX.Element {
       setInitialDropIn({
         mapId: mapParam,
         pinId: pinParam,
+        entityId: entityParam,
         dateOrder: parsedDate,
       });
       setDropInOpen(true);
@@ -327,10 +339,11 @@ export function PlayPage(): React.JSX.Element {
   };
 
   const handleDeleteSession = async (sessionId: string) => {
-    await deletePlaySession(sessionId);
     if (activeSessionId === sessionId) {
+      nanoGptClient.cancelActiveStream();
       setActiveSessionId(null);
     }
+    await deletePlaySession(sessionId);
     await refreshWorldData();
   };
 
@@ -338,6 +351,17 @@ export function PlayPage(): React.JSX.Element {
     if (!activeSession) return;
     const updated = await savePlaySessionMeta(activeSession.id, { sceneMood: mood });
     setSessionMeta(updated);
+  };
+
+  const isMemoryNewerOrEqual = (
+    next: LivingMemoryRecord,
+    current: LivingMemoryRecord | null,
+  ): boolean => {
+    if (!current) return true;
+    const nextOrder = next.state.coveredThroughSortOrder ?? -1;
+    const currOrder = current.state.coveredThroughSortOrder ?? -1;
+    if (nextOrder !== currOrder) return nextOrder > currOrder;
+    return next.updatedAt >= current.updatedAt;
   };
 
   const triggerSilentAutoFold = useCallback(
@@ -348,6 +372,11 @@ export function PlayPage(): React.JSX.Element {
       existingMem: LivingMemoryRecord | null,
     ) => {
       if (!meta.autoFold || !aiReady) return;
+      if (foldingSessionsRef.current.has(session.id)) return;
+      foldingSessionsRef.current.add(session.id);
+      if (activeSessionIdRef.current === session.id) {
+        setFolding(true);
+      }
       try {
         const foldable = latestMessages.map((m) => ({
           id: m.id,
@@ -365,15 +394,22 @@ export function PlayPage(): React.JSX.Element {
           model: getNanoGptSettings().defaultModel,
         });
         if (nextMem && activeSessionIdRef.current === session.id) {
-          setLivingMemory(nextMem);
+          setLivingMemory((prev) => (isMemoryNewerOrEqual(nextMem, prev) ? nextMem : prev));
           setMemoryNote(null);
         }
       } catch (err) {
-        setMemoryNote(
-          err instanceof Error
-            ? `Auto-fold paused: ${err.message}`
-            : 'Auto-fold paused.',
-        );
+        if (activeSessionIdRef.current === session.id) {
+          setMemoryNote(
+            err instanceof Error
+              ? `Auto-fold paused: ${err.message}`
+              : 'Auto-fold paused.',
+          );
+        }
+      } finally {
+        foldingSessionsRef.current.delete(session.id);
+        if (activeSessionIdRef.current === session.id) {
+          setFolding(false);
+        }
       }
     },
     [aiReady, entityNameById],
@@ -385,93 +421,122 @@ export function PlayPage(): React.JSX.Element {
     rewriteDirection?: string;
     regenerateTargetId?: string;
   }) => {
-    if (!activeSession || !contextPacket || streaming) return;
+    if (!activeSession || !contextPacket || streaming || turnInFlightRef.current) return;
     if (!aiReady) {
       setPlayError('Connect your AI API key and pick a default model in Settings first.');
       return;
     }
 
+    const turnSessionId = activeSession.id;
+    const turnSession = activeSession;
+    const turnMeta = sessionMeta;
+    const turnMemory = livingMemory;
+    const turnPacket = contextPacket;
+
+    turnInFlightRef.current = true;
     setPlayError(null);
     let workingMessages = [...messages];
 
-    if (options.userContent !== undefined && options.userContent.trim()) {
-      const userMsg = await appendPlayMessage({
-        sessionId: activeSession.id,
-        role: 'user',
-        speakerEntityId: activeSession.personaEntityId,
-        content: options.userContent.trim(),
-      });
-      workingMessages = [...workingMessages, userMsg];
-      setMessages(workingMessages);
-      setComposerText('');
-    }
-
-    const targetRole: 'assistant' | 'narrator' | 'director' =
-      replyMode === 'narrator'
-        ? 'narrator'
-        : replyMode === 'director'
-          ? 'director'
-          : 'assistant';
-
-    const speakerId =
-      targetRole === 'assistant' && selectedSpeakerId ? selectedSpeakerId : null;
-    const speakerName = speakerId ? (entityNameById.get(speakerId) ?? null) : null;
-
-    // Optional Librarian retrieval for extra lore
-    let packetForTurn = contextPacket;
-    const latestQueryText =
-      options.userContent ??
-      options.rewriteDirection ??
-      workingMessages[workingMessages.length - 1]?.content ??
-      '';
-
-    if (sessionMeta.librarianEnabled && latestQueryText.trim()) {
-      const includedIds = new Set<string>();
-      for (const c of contextPacket.cast) includedIds.add(c.rootId);
-      for (const n of contextPacket.neighborhoodCards) includedIds.add(n.rootId);
-      if (contextPacket.persona) includedIds.add(contextPacket.persona.rootId);
-      if (contextPacket.anchorLocation) includedIds.add(contextPacket.anchorLocation.rootId);
-
-      const retrieved = await runLibrarianRetrieval({
-        worldId: activeSession.worldId,
-        branchId: activeSession.branchId,
-        queryText: latestQueryText,
-        alreadyIncludedRootIds: includedIds,
-        useAi: true,
-        model: aiSettings.defaultModel,
-      });
-      if (retrieved.length > 0) {
-        packetForTurn = { ...contextPacket, librarianCards: retrieved };
-        setContextPacket(packetForTurn);
-      }
-    }
-
-    const messagesForPrompt =
-      options.regenerateTargetId || options.rewriteTargetId
-        ? workingMessages.filter(
-            (m) =>
-              m.id !== options.regenerateTargetId && m.id !== options.rewriteTargetId,
-          )
-        : workingMessages;
-
-    const payload = buildPlayMessagesPayload({
-      contextPacket: packetForTurn,
-      livingMemory: livingMemory?.state ?? null,
-      messages: messagesForPrompt,
-      sceneMood: sessionMeta.sceneMood,
-      openingPremise: sessionMeta.openingPremise,
-      responseMode: replyMode,
-      targetSpeakerName: speakerName,
-      entityNameById,
-      rewriteInstruction: options.rewriteDirection,
-    });
-
-    setStreaming(true);
-    setStreamingText('');
-    setStreamingRole(targetRole);
-
-    let fullText = '';
     try {
+      if (options.userContent !== undefined && options.userContent.trim()) {
+        const userMsg = await appendPlayMessage({
+          sessionId: turnSessionId,
+          role: 'user',
+          speakerEntityId: turnSession.personaEntityId,
+          content: options.userContent.trim(),
+        });
+        workingMessages = [...workingMessages, userMsg];
+        if (activeSessionIdRef.current !== turnSessionId) return;
+        setMessages(workingMessages);
+        setComposerText('');
+      }
+
+      const swipeTargetId = options.regenerateTargetId ?? options.rewriteTargetId;
+      const targetMsg = swipeTargetId
+        ? workingMessages.find((m) => m.id === swipeTargetId)
+        : undefined;
+
+      const targetRole: 'assistant' | 'narrator' | 'director' = targetMsg
+        ? targetMsg.role === 'narrator' || targetMsg.role === 'director'
+          ? targetMsg.role
+          : 'assistant'
+        : replyMode === 'narrator'
+          ? 'narrator'
+          : replyMode === 'director'
+            ? 'director'
+            : 'assistant';
+
+      const targetResponseMode: 'character' | 'narrator' | 'director' =
+        targetRole === 'narrator'
+          ? 'narrator'
+          : targetRole === 'director'
+            ? 'director'
+            : 'character';
+
+      const speakerId = targetMsg
+        ? targetMsg.speakerEntityId
+        : targetRole === 'assistant' && selectedSpeakerId
+          ? selectedSpeakerId
+          : null;
+      const speakerName = speakerId ? (entityNameById.get(speakerId) ?? null) : null;
+
+      // Optional Librarian retrieval for extra lore (scoped per-turn, never persisted to contextPacket)
+      let packetForTurn = turnPacket;
+      const latestQueryText =
+        options.userContent ??
+        options.rewriteDirection ??
+        workingMessages[workingMessages.length - 1]?.content ??
+        '';
+
+      if (turnMeta.librarianEnabled && latestQueryText.trim()) {
+        const includedIds = new Set<string>();
+        for (const c of turnPacket.cast) includedIds.add(c.rootId);
+        for (const n of turnPacket.neighborhoodCards) includedIds.add(n.rootId);
+        if (turnPacket.persona) includedIds.add(turnPacket.persona.rootId);
+        if (turnPacket.anchorLocation) includedIds.add(turnPacket.anchorLocation.rootId);
+
+        const retrieved = await runLibrarianRetrieval({
+          worldId: turnSession.worldId,
+          branchId: turnSession.branchId,
+          queryText: latestQueryText,
+          alreadyIncludedRootIds: includedIds,
+          useAi: true,
+          model: aiSettings.defaultModel,
+        });
+        if (activeSessionIdRef.current !== turnSessionId) return;
+        if (retrieved.length > 0) {
+          packetForTurn = { ...turnPacket, librarianCards: retrieved };
+        }
+      }
+
+      // Slice history cleanly: inclusive of target for rewrite, exclusive for regenerate (F-29)
+      let messagesForPrompt = workingMessages;
+      if (options.rewriteTargetId) {
+        const idx = workingMessages.findIndex((m) => m.id === options.rewriteTargetId);
+        messagesForPrompt = idx >= 0 ? workingMessages.slice(0, idx + 1) : workingMessages;
+      } else if (options.regenerateTargetId) {
+        const idx = workingMessages.findIndex((m) => m.id === options.regenerateTargetId);
+        messagesForPrompt = idx >= 0 ? workingMessages.slice(0, idx) : workingMessages;
+      }
+
+      const payload = buildPlayMessagesPayload({
+        contextPacket: packetForTurn,
+        livingMemory: turnMemory?.state ?? null,
+        messages: messagesForPrompt,
+        sceneMood: turnMeta.sceneMood,
+        openingPremise: turnMeta.openingPremise,
+        responseMode: targetResponseMode,
+        targetSpeakerName: speakerName,
+        entityNameById,
+        rewriteInstruction: options.rewriteDirection,
+      });
+
+      if (activeSessionIdRef.current !== turnSessionId) return;
+      setStreaming(true);
+      setStreamingText('');
+      setStreamingRole(targetRole);
+
+      let fullText = '';
       await nanoGptClient.streamCompletion(
         {
           model: aiSettings.defaultModel,
@@ -480,7 +545,9 @@ export function PlayPage(): React.JSX.Element {
         {
           onDelta: (chunk) => {
             fullText += chunk;
-            setStreamingText(fullText);
+            if (activeSessionIdRef.current === turnSessionId) {
+              setStreamingText(fullText);
+            }
           },
           onComplete: (complete) => {
             fullText = complete;
@@ -488,10 +555,10 @@ export function PlayPage(): React.JSX.Element {
         },
       );
 
+      if (activeSessionIdRef.current !== turnSessionId) return;
       if (!fullText.trim()) return;
 
       let updatedList: PlayMessageRecord[];
-      const swipeTargetId = options.regenerateTargetId ?? options.rewriteTargetId;
       if (swipeTargetId) {
         const updatedMsg = await addPlayMessageSwipe(swipeTargetId, fullText.trim());
         updatedList = workingMessages.map((m) =>
@@ -499,7 +566,7 @@ export function PlayPage(): React.JSX.Element {
         );
       } else {
         const aiMsg = await appendPlayMessage({
-          sessionId: activeSession.id,
+          sessionId: turnSessionId,
           role: targetRole,
           speakerEntityId: speakerId,
           content: fullText.trim(),
@@ -507,23 +574,33 @@ export function PlayPage(): React.JSX.Element {
         updatedList = [...workingMessages, aiMsg];
       }
 
+      if (activeSessionIdRef.current !== turnSessionId) return;
       setMessages(updatedList);
       setRewritingMsgId(null);
       setRewritePrompt('');
 
-      void triggerSilentAutoFold(activeSession, sessionMeta, updatedList, livingMemory);
+      void triggerSilentAutoFold(turnSession, turnMeta, updatedList, turnMemory);
     } catch (err) {
-      if (!(err instanceof NanoGptCancelledError)) {
+      if (
+        !(err instanceof NanoGptCancelledError) &&
+        activeSessionIdRef.current === turnSessionId
+      ) {
         setPlayError(err instanceof Error ? err.message : 'Story generation failed.');
       }
     } finally {
-      setStreaming(false);
-      setStreamingText('');
+      turnInFlightRef.current = false;
+      if (activeSessionIdRef.current === turnSessionId) {
+        setStreaming(false);
+        setStreamingText('');
+      }
     }
   };
 
   const handleManualFold = async () => {
     if (!activeSession || !aiReady) return;
+    const turnSessionId = activeSession.id;
+    if (foldingSessionsRef.current.has(turnSessionId)) return;
+    foldingSessionsRef.current.add(turnSessionId);
     setFolding(true);
     setMemoryNote(null);
     try {
@@ -535,7 +612,7 @@ export function PlayPage(): React.JSX.Element {
         sortOrder: m.sortOrder,
       }));
       const next = await foldLivingMemory({
-        sessionId: activeSession.id,
+        sessionId: turnSessionId,
         branchId: activeSession.branchId,
         anchorDateOrder: activeSession.anchorDateOrder,
         messages: foldable,
@@ -543,20 +620,27 @@ export function PlayPage(): React.JSX.Element {
         model: aiSettings.defaultModel,
         force: true,
       });
+      if (activeSessionIdRef.current !== turnSessionId) return;
       if (next) {
-        setLivingMemory(next);
+        setLivingMemory((prev) => (isMemoryNewerOrEqual(next, prev) ? next : prev));
       } else {
         setMemoryNote('Not enough unfolded beats yet to summarize.');
       }
     } catch (err) {
-      setMemoryNote(err instanceof Error ? err.message : 'Living Memory fold failed.');
+      if (activeSessionIdRef.current === turnSessionId) {
+        setMemoryNote(err instanceof Error ? err.message : 'Living Memory fold failed.');
+      }
     } finally {
-      setFolding(false);
+      foldingSessionsRef.current.delete(turnSessionId);
+      if (activeSessionIdRef.current === turnSessionId) {
+        setFolding(false);
+      }
     }
   };
 
   const handleExtractCanon = async () => {
     if (!activeSession || !activeWorld || !activeBranch || !aiReady) return;
+    const turnSessionId = activeSession.id;
     setExtracting(true);
     setPlayError(null);
     try {
@@ -580,6 +664,7 @@ export function PlayPage(): React.JSX.Element {
         model: aiSettings.defaultModel,
       });
 
+      if (activeSessionIdRef.current !== turnSessionId) return;
       if (extracted.length === 0) {
         setMemoryNote('No major new canon changes detected in this scene yet.');
         return;
@@ -598,7 +683,7 @@ export function PlayPage(): React.JSX.Element {
           id: item.id,
           worldId: activeWorld.id,
           branchId: activeBranch.id,
-          sessionId: activeSession.id,
+          sessionId: turnSessionId,
           proposalKind: item.proposalKind,
           targetRef: item.targetEntityId ? { entityId: item.targetEntityId } : {},
           payload: payloadToStore,
@@ -608,14 +693,19 @@ export function PlayPage(): React.JSX.Element {
         persistedIds.add(item.id);
       }
 
+      if (activeSessionIdRef.current !== turnSessionId) return;
       setPersistedProposalIds(persistedIds);
       setProposalItems(extracted);
       setProposalSheetOpen(true);
       await refreshSessionState();
     } catch (err) {
-      setPlayError(err instanceof Error ? err.message : 'Canon extraction failed.');
+      if (activeSessionIdRef.current === turnSessionId) {
+        setPlayError(err instanceof Error ? err.message : 'Canon extraction failed.');
+      }
     } finally {
-      setExtracting(false);
+      if (activeSessionIdRef.current === turnSessionId) {
+        setExtracting(false);
+      }
     }
   };
 
@@ -628,7 +718,7 @@ export function PlayPage(): React.JSX.Element {
 
   const handleApplyProposals = async (resolved: ProposalItem[]) => {
     if (!activeWorld || !activeBranch || !activeSession) return;
-    await applyPlayProposals({
+    const result = await applyPlayProposals({
       worldId: activeWorld.id,
       branchId: activeBranch.id,
       sessionId: activeSession.id,
@@ -637,6 +727,11 @@ export function PlayPage(): React.JSX.Element {
       existingRelationships: relationships,
       persistedProposalIds,
     });
+    if (result.unresolvedSummaries.length > 0) {
+      setPlayError(
+        `Some proposals could not be matched and remain pending: ${result.unresolvedSummaries.join('; ')}`,
+      );
+    }
     await Promise.all([refreshWorldData(), refreshSessionState()]);
   };
 
@@ -717,7 +812,7 @@ export function PlayPage(): React.JSX.Element {
                 size="sm"
                 variant="primary"
                 onClick={() => {
-                  setInitialDropIn({ mapId: null, pinId: null, dateOrder: null });
+                  setInitialDropIn({ mapId: null, pinId: null, entityId: null, dateOrder: null });
                   setDropInOpen(true);
                 }}
               >
@@ -805,7 +900,7 @@ export function PlayPage(): React.JSX.Element {
               </p>
               <Button
                 onClick={() => {
-                  setInitialDropIn({ mapId: null, pinId: null, dateOrder: null });
+                  setInitialDropIn({ mapId: null, pinId: null, entityId: null, dateOrder: null });
                   setDropInOpen(true);
                 }}
               >
@@ -982,7 +1077,7 @@ export function PlayPage(): React.JSX.Element {
                           <div className="flex items-center gap-1 text-[var(--ww-text-muted)]">
                             <button
                               type="button"
-                              disabled={msg.activeSwipeIndex <= 0}
+                              disabled={streaming || msg.activeSwipeIndex <= 0}
                               onClick={() => void handleSwipe(msg.id, msg.activeSwipeIndex - 1)}
                               className="rounded p-0.5 hover:bg-[var(--ww-bg)] disabled:opacity-40 cursor-pointer"
                               aria-label="Previous swipe"
@@ -994,7 +1089,7 @@ export function PlayPage(): React.JSX.Element {
                             </span>
                             <button
                               type="button"
-                              disabled={msg.activeSwipeIndex >= msg.swipes.length - 1}
+                              disabled={streaming || msg.activeSwipeIndex >= msg.swipes.length - 1}
                               onClick={() => void handleSwipe(msg.id, msg.activeSwipeIndex + 1)}
                               className="rounded p-0.5 hover:bg-[var(--ww-bg)] disabled:opacity-40 cursor-pointer"
                               aria-label="Next swipe"
@@ -1100,28 +1195,31 @@ export function PlayPage(): React.JSX.Element {
                         )}
                         <button
                           type="button"
+                          disabled={streaming}
                           onClick={() => {
                             setEditingMsgId(msg.id);
                             setEditingMsgText(msg.content);
                           }}
                           title="Edit message"
-                          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-text)] cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-text)] disabled:opacity-40 cursor-pointer"
                         >
                           <Pencil className="h-3 w-3" /> Edit
                         </button>
                         <button
                           type="button"
+                          disabled={streaming}
                           onClick={() => void handleForkPath(msg.id)}
                           title="Branch a new story path from here"
-                          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-text)] cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-text)] disabled:opacity-40 cursor-pointer"
                         >
                           <GitBranch className="h-3 w-3" /> Path
                         </button>
                         <button
                           type="button"
+                          disabled={streaming}
                           onClick={() => void handleDeleteMessage(msg.id)}
                           title="Delete message"
-                          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-danger)] cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-[var(--ww-text-muted)] hover:bg-[var(--ww-bg)] hover:text-[var(--ww-danger)] disabled:opacity-40 cursor-pointer"
                         >
                           <Trash2 className="h-3 w-3" />
                         </button>
@@ -1467,6 +1565,7 @@ export function PlayPage(): React.JSX.Element {
         entities={entities}
         initialMapId={initialDropIn.mapId}
         initialPinId={initialDropIn.pinId}
+        initialEntityId={initialDropIn.entityId}
         initialDateOrder={initialDropIn.dateOrder}
         onClose={() => setDropInOpen(false)}
         onCreate={handleCreateSession}

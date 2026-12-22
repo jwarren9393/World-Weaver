@@ -198,15 +198,37 @@ export async function updatePerspective(
   const isCow = Boolean(activeBranchId && existing.branchId !== activeBranchId);
   const rootId = existing.overridesPerspectiveId ?? existing.id;
   let existingOverride: EntityPerspectiveRecord | null = null;
+  let nearestAncestor: EntityPerspectiveRecord | null = null;
   if (isCow && activeBranchId) {
-    const overrideRows = await dbClient.query(
-      'SELECT * FROM entity_perspectives WHERE branch_id = ? AND overrides_perspective_id = ? LIMIT 1',
-      [activeBranchId, rootId],
+    const lineage = await getBranchLineage(existing.worldId, activeBranchId, (sql, bind) =>
+      dbClient.query(sql, bind),
     );
-    existingOverride = overrideRows[0] ? mapPerspectiveRow(overrideRows[0]) : null;
+    const lineageIds = lineage.map((n) => n.id);
+    if (lineageIds.length > 0) {
+      const candidateRows = await dbClient.query(
+        `SELECT * FROM entity_perspectives
+         WHERE branch_id IN (${buildInPlaceholders(lineageIds.length)})
+           AND (id = ? OR overrides_perspective_id = ?)`,
+        [...lineageIds, rootId, rootId],
+      );
+      const candidates = candidateRows.map(mapPerspectiveRow);
+      existingOverride =
+        candidates.find(
+          (c) => c.branchId === activeBranchId && c.overridesPerspectiveId === rootId,
+        ) ?? null;
+      for (let i = lineage.length - 1; i >= 0; i -= 1) {
+        const nodeId = lineage[i]?.id;
+        if (!nodeId || nodeId === activeBranchId) continue;
+        const hit = candidates.find((c) => c.branchId === nodeId);
+        if (hit) {
+          nearestAncestor = hit;
+          break;
+        }
+      }
+    }
   }
 
-  const base = existingOverride ?? existing;
+  const base = existingOverride ?? nearestAncestor ?? existing;
   const nextKind = patch.perspectiveKind ?? base.perspectiveKind;
   const nextHolder =
     nextKind === 'objective'

@@ -73,7 +73,7 @@ export function EventModal({
       setDateLabel('');
       setSortOrder(0);
       setEndSortOrderStr('');
-      setEraId(eras[0]?.id ?? '');
+      setEraId(eras[0] ? (eras[0].overridesEraId ?? eras[0].id) : '');
       setTrack('main');
       setMapId(defaultMapId ?? '');
       setSummary('');
@@ -213,11 +213,14 @@ export function EventModal({
                 className="w-full rounded-xl border border-[var(--ww-border)] bg-[var(--ww-surface-elevated)] px-2.5 py-1.5 text-xs text-[var(--ww-text)]"
               >
                 <option value="">No Era</option>
-                {eras.map((era) => (
-                  <option key={era.id} value={era.id}>
-                    {era.name}
-                  </option>
-                ))}
+                {eras.map((era) => {
+                  const canonicalEraId = era.overridesEraId ?? era.id;
+                  return (
+                    <option key={era.id} value={canonicalEraId}>
+                      {era.name}
+                    </option>
+                  );
+                })}
               </select>
             </div>
             <div>

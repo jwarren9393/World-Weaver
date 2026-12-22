@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GitFork, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge, Button } from '../../shared';
 import { scoreToSentiment } from './graph';
@@ -36,13 +36,16 @@ export function EntityRelationsPanel({
   const [editing, setEditing] = useState<RelationshipRecord | null>(null);
   const [draft, setDraft] = useState<RelationshipDraft | null>(null);
 
+  const reqIdRef = useRef(0);
   const load = useCallback(async () => {
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     try {
       const list = await listRelationships(worldId, branchId, { entityId: subjectEntityId });
+      if (reqId !== reqIdRef.current) return;
       setItems(list);
     } finally {
-      setLoading(false);
+      if (reqId === reqIdRef.current) setLoading(false);
     }
   }, [worldId, branchId, subjectEntityId]);
 
@@ -77,13 +80,21 @@ export function EntityRelationsPanel({
     (e) => (e.overridesEntityId ?? e.id) !== subjectEntityId,
   );
 
+  const visibleItems = useMemo(
+    () =>
+      items.filter(
+        (rel) => entityMap.has(rel.sourceEntityId) && entityMap.has(rel.targetEntityId),
+      ),
+    [items, entityMap],
+  );
+
   return (
     <section className="space-y-3 rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)] p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <GitFork className="h-4 w-4 text-[var(--ww-accent)]" />
           <h3 className="font-literary text-base font-semibold text-[var(--ww-text)]">
-            Relationships ({items.length})
+            Relationships ({visibleItems.length})
           </h3>
         </div>
         <Button
@@ -119,13 +130,13 @@ export function EntityRelationsPanel({
 
       {loading ? (
         <p className="text-xs text-[var(--ww-text-muted)]">Loading relationships…</p>
-      ) : items.length === 0 ? (
+      ) : visibleItems.length === 0 ? (
         <p className="text-xs text-[var(--ww-text-muted)]">
           No recorded relationships yet. Add a family, diplomacy, or personal tie.
         </p>
       ) : (
         <div className="space-y-2">
-          {items.map((rel) => {
+          {visibleItems.map((rel) => {
             const isSource = rel.sourceEntityId === subjectEntityId;
             const otherId = isSource ? rel.targetEntityId : rel.sourceEntityId;
             const other = entityMap.get(otherId);

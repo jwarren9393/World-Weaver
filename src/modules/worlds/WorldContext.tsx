@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { dbClient, type DbStatus } from '../../core/db';
 import {
   createWorld as repoCreateWorld,
@@ -124,9 +124,12 @@ export function WorldProvider({ children }: { children: React.ReactNode }): Reac
     }
   }, [dbStatus, loadWorlds]);
 
+  const selectWorldReqRef = useRef(0);
   const selectWorld = useCallback(async (worldId: string) => {
+    const reqId = ++selectWorldReqRef.current;
     await setActiveWorldId(worldId);
     const all = await listWorlds();
+    if (reqId !== selectWorldReqRef.current) return;
     setWorlds(all);
     const chosen = all.find((w) => w.id === worldId) ?? null;
     setActiveWorld(chosen);
@@ -135,6 +138,7 @@ export function WorldProvider({ children }: { children: React.ReactNode }): Reac
         resolveWorldBranch(chosen.id),
         getWorldSettingPack(chosen.id),
       ]);
+      if (reqId !== selectWorldReqRef.current) return;
       setBranches(resolved.branches);
       setActiveBranch(resolved.activeBranch);
       setActiveSettingPackId(packId);

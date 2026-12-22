@@ -248,7 +248,9 @@ export function ProposalSheet({
       <button
         type="button"
         aria-label="Close proposal sheet"
-        onClick={onClose}
+        onClick={() => {
+          if (!applyingRef.current) onClose();
+        }}
         className="fixed inset-0 bg-black/45 backdrop-blur-[1px]"
       />
       <div className="relative z-10 flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--ww-border)] bg-[var(--ww-surface)] shadow-2xl">
@@ -262,7 +264,9 @@ export function ProposalSheet({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              if (!applyingRef.current) onClose();
+            }}
             aria-label="Close"
             className="rounded-lg p-1.5 text-[var(--ww-text-muted)] hover:bg-[var(--ww-surface-elevated)] hover:text-[var(--ww-text)] cursor-pointer"
           >
@@ -751,7 +755,14 @@ export function ProposalSheet({
             <CheckCheck className="h-4 w-4" /> Accept All Pending
           </Button>
           <div className="flex items-center gap-2">
-            <Button type="button" variant="ghost" onClick={onClose}>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={applying}
+              onClick={() => {
+                if (!applyingRef.current) onClose();
+              }}
+            >
               Cancel
             </Button>
             <Button

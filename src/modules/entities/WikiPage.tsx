@@ -363,10 +363,9 @@ export function WikiPage(): React.JSX.Element {
       );
       await refreshEntities();
       if (updated && updated.id !== selectedEntity.id) {
-        selectEntity(updated.id);
-      } else {
-        setIsEditing(false);
+        selectEntity(updated.overridesEntityId ?? updated.id);
       }
+      setIsEditing(false);
     } finally {
       setSaving(false);
     }
@@ -377,7 +376,7 @@ export function WikiPage(): React.JSX.Element {
     const updated = await updateEntity(selectedEntity.id, { status }, activeBranch.id);
     await refreshEntities();
     if (updated && updated.id !== selectedEntity.id) {
-      selectEntity(updated.id);
+      selectEntity(updated.overridesEntityId ?? updated.id);
     }
   };
 
@@ -1046,7 +1045,19 @@ export function WikiPage(): React.JSX.Element {
                     </div>
 
                     <div className="flex justify-end gap-2 pt-2">
-                      <Button variant="secondary" onClick={() => setIsEditing(false)}>
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setDraftName(selectedEntity.name);
+                          setDraftType(selectedEntity.entityType);
+                          setDraftAliases(selectedEntity.aliases.join(', '));
+                          setDraftTags(selectedEntity.tags.join(', '));
+                          setDraftSummary(selectedEntity.summary);
+                          setDraftBody(selectedEntity.body);
+                          setDraftFields({ ...selectedEntity.fields });
+                          setIsEditing(false);
+                        }}
+                      >
                         Cancel
                       </Button>
                       <Button onClick={() => void handleSaveEdit()} disabled={saving}>
@@ -1133,17 +1144,12 @@ export function WikiPage(): React.JSX.Element {
                 subjectEntityName={selectedEntity.name}
                 subjectEntityType={selectedEntity.entityType}
                 settingPackId={activeSettingPack.id}
-                availableHolders={entities.flatMap((e) => {
-                  const canonical = e.overridesEntityId ?? e.id;
-                  const base = {
-                    id: canonical,
-                    name: e.name,
-                    entityType: e.entityType,
-                  };
-                  return e.overridesEntityId
-                    ? [base, { id: e.id, name: e.name, entityType: e.entityType }]
-                    : [base];
-                })}
+                availableHolders={entities.map((e) => ({
+                  id: e.overridesEntityId ?? e.id,
+                  overridesId: e.overridesEntityId ?? undefined,
+                  name: e.name,
+                  entityType: e.entityType,
+                }))}
                 onNavigateEntity={(id) => selectEntity(id)}
               />
 

@@ -61,7 +61,12 @@ export function BranchManagerModal({
     setError(null);
     setName('');
     setSummary('');
-    setParentBranchId(activeBranch.id);
+    const forkable = branches.filter((b) => b.status === 'canon' || b.status === 'active');
+    const safeParent =
+      activeBranch.status === 'canon' || activeBranch.status === 'active'
+        ? activeBranch.id
+        : (forkable[0]?.id ?? activeBranch.id);
+    setParentBranchId(safeParent);
     setForkDateOrder(defaultForkDateOrder);
     setDiffSummary(null);
     setConfirmMergeId(null);

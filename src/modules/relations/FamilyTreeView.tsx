@@ -27,11 +27,6 @@ export function FamilyTreeView({
   onNavigateEntity,
   onGenerateTree,
 }: FamilyTreeViewProps): React.JSX.Element {
-  const familyRels = useMemo(
-    () => relationships.filter((r) => r.category === 'family'),
-    [relationships],
-  );
-
   const entityMap = useMemo(() => {
     const map = new Map<string, RelationEntitySummary>();
     for (const ent of entities) {
@@ -40,6 +35,17 @@ export function FamilyTreeView({
     }
     return map;
   }, [entities]);
+
+  const familyRels = useMemo(
+    () =>
+      relationships.filter(
+        (r) =>
+          r.category === 'family' &&
+          entityMap.has(r.sourceEntityId) &&
+          entityMap.has(r.targetEntityId),
+      ),
+    [relationships, entityMap],
+  );
 
   const spouses = familyRels.filter((r) => r.bloodlineFlag === 'spouse');
   const bloodlines = familyRels.filter((r) => r.bloodlineFlag !== 'spouse');

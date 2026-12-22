@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Dices, Eye, Plus, ShieldAlert, Trash2 } from 'lucide-react';
 import { Badge, Button, ProposalSheet, type ProposalItem } from '../../shared';
 import { generateCompetingTruthProposals } from '../generators';
@@ -17,6 +17,7 @@ import {
 
 export interface HolderOption {
   id: string;
+  overridesId?: string;
   name: string;
   entityType: string;
 }
@@ -69,21 +70,40 @@ export function PerspectivesPanel({
   const [claimSummary, setClaimSummary] = useState('');
   const [claimBody, setClaimBody] = useState('');
 
+  const reqIdRef = useRef(0);
   const load = useCallback(async () => {
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     try {
       const list = await listPerspectivesForEntity(worldId, branchId, subjectEntityId);
+      if (reqId !== reqIdRef.current) return;
       setItems(list);
     } finally {
-      setLoading(false);
+      if (reqId === reqIdRef.current) setLoading(false);
     }
   }, [worldId, branchId, subjectEntityId]);
 
   useEffect(() => {
+    setAdding(false);
+    setProposalOpen(false);
+    setProposalItems([]);
+    setClaimSummary('');
+    setClaimBody('');
+    setHolderId('');
+    setKind('objective');
+    setConfidence('fact');
     void load();
   }, [load]);
 
-  const holderMap = new Map(availableHolders.map((h) => [h.id, h]));
+  const holderMap = new Map<string, HolderOption>();
+  for (const h of availableHolders) {
+    holderMap.set(h.id, h);
+    if (h.overridesId) holderMap.set(h.overridesId, h);
+  }
+  const uniqueHolders = availableHolders.filter((h, idx, arr) => {
+    const canonical = h.overridesId ?? h.id;
+    return arr.findIndex((x) => (x.overridesId ?? x.id) === canonical) === idx;
+  });
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -226,10 +246,10 @@ export function PerspectivesPanel({
                   className="w-full rounded-lg border border-[var(--ww-border)] bg-[var(--ww-bg)] px-2.5 py-1.5 text-sm text-[var(--ww-text)]"
                 >
                   <option value="">— Unlinked / General —</option>
-                  {availableHolders
-                    .filter((h) => h.id !== subjectEntityId)
+                  {uniqueHolders
+                    .filter((h) => (h.overridesId ?? h.id) !== subjectEntityId)
                     .map((h) => (
-                      <option key={h.id} value={h.id}>
+                      <option key={h.id} value={h.overridesId ?? h.id}>
                         {h.name} ({h.entityType})
                       </option>
                     ))}
